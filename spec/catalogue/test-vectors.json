@@ -1,0 +1,421 @@
+{
+  "format_version": 1,
+  "description": "Sealrun catalogue test vectors. TEST ONLY keys: the seeds in test_keys are public and deterministic (SHA-256 of fixed labels) and MUST NEVER be trusted by a real deployment. All payloads are signed with the catalogue test key unless a vector states otherwise.",
+  "test_keys": [
+    {
+      "name": "catalogue-test",
+      "seed_hex": "7622cf680c8cebafb28aa119a2b20c92ce2ec2216cfa5d9e14770720a19d703b",
+      "public_key_base64": "4dnezxcHR4iOHr8hk+ede3XblO9aorDARNXbij1710o=",
+      "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+    },
+    {
+      "name": "unknown-test",
+      "seed_hex": "a8693bc513ffca3be256953bb21b8055bac98b38dc6e5887580e0a700adc7f69",
+      "public_key_base64": "H3P8oHPn+AKCH9s4YkEPRxk5OWIPVPanM28aCJwOFgg=",
+      "keyid": "3e9e22a1d5651615c58753d06918c875ff9df69b5495cee55fb6a0beda6be2d0"
+    }
+  ],
+  "vectors": [
+    {
+      "name": "valid-v2",
+      "description": "Correctly signed catalogue, first use.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v1+json",
+        "payload": "eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MiwiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W3siaWQiOiJzeXN0ZW0uaW5mbyIsInBsYXRmb3JtcyI6WyJsaW51eCIsIndpbmRvd3MiXSwicmlzayI6InJlYWQtb25seSIsIm1heF90aW1lb3V0X3NlY29uZHMiOjMwLCJwYXJhbWV0ZXJzIjp7InR5cGUiOiJvYmplY3QiLCJwcm9wZXJ0aWVzIjp7fSwicmVxdWlyZWQiOltdLCJhZGRpdGlvbmFsX3Byb3BlcnRpZXMiOmZhbHNlfX1dfQ==",
+        "signatures": [
+          {
+            "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+            "sig": "uffseejTFe9j5iOiltqnuCL1OkilZYnqLUOqv/86LzI7cdKBPO4sUx1AFL8UawrBzV0y7bj0I3vFO4TW/zihBA=="
+          }
+        ]
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": null,
+      "expected": {
+        "outcome": "accepted",
+        "code": null,
+        "version": 2
+      }
+    },
+    {
+      "name": "valid-empty-commands",
+      "description": "Kill-switch catalogue with no commands at version 3, after valid-v2.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v1+json",
+        "payload": "eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MywiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W119",
+        "signatures": [
+          {
+            "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+            "sig": "+M5uDpPng70c/ctXatBkh7arPVDLWJNX7iIarUYpqZ+Xp+I2OrngjHnaoH9UtlTM2CLo7iuph6Aoz6ZKFcx2Bg=="
+          }
+        ]
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": {
+        "last_accepted_version": 2,
+        "catalogue_sha256": "06475bdf1b6fc34ab337bc14d97d70e435a97b9a579c53a72d9e0ae3d2c34a7e",
+        "signer_key_id": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+        "accepted_at": "2026-01-01T00:00:00Z"
+      },
+      "expected": {
+        "outcome": "accepted",
+        "code": null,
+        "version": 3
+      }
+    },
+    {
+      "name": "valid-darwin-only",
+      "description": "Catalogue declaring only a darwin-platform command; platform refusal is the runner's job.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v1+json",
+        "payload": "eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MiwiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W3siaWQiOiJkYXJ3aW4ub25seSIsInBsYXRmb3JtcyI6WyJkYXJ3aW4iXSwicmlzayI6InJlYWQtb25seSIsIm1heF90aW1lb3V0X3NlY29uZHMiOjUsInBhcmFtZXRlcnMiOnsidHlwZSI6Im9iamVjdCIsInByb3BlcnRpZXMiOnt9LCJyZXF1aXJlZCI6W10sImFkZGl0aW9uYWxfcHJvcGVydGllcyI6ZmFsc2V9fV19",
+        "signatures": [
+          {
+            "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+            "sig": "3aw3msUV72u+R6c/sgbXBaoC4BDGFrS24ZozwA9XLEH3/P18SXNt8F+P6nmwXopDd3tkkwiJTgxVsi48p+bsAA=="
+          }
+        ]
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": null,
+      "expected": {
+        "outcome": "accepted",
+        "code": null,
+        "version": 2
+      }
+    },
+    {
+      "name": "tampered-payload",
+      "description": "valid-v2 payload with the version digit changed after signing; signature unchanged.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v1+json",
+        "payload": "eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MywiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W3siaWQiOiJzeXN0ZW0uaW5mbyIsInBsYXRmb3JtcyI6WyJsaW51eCIsIndpbmRvd3MiXSwicmlzayI6InJlYWQtb25seSIsIm1heF90aW1lb3V0X3NlY29uZHMiOjMwLCJwYXJhbWV0ZXJzIjp7InR5cGUiOiJvYmplY3QiLCJwcm9wZXJ0aWVzIjp7fSwicmVxdWlyZWQiOltdLCJhZGRpdGlvbmFsX3Byb3BlcnRpZXMiOmZhbHNlfX1dfQ==",
+        "signatures": [
+          {
+            "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+            "sig": "uffseejTFe9j5iOiltqnuCL1OkilZYnqLUOqv/86LzI7cdKBPO4sUx1AFL8UawrBzV0y7bj0I3vFO4TW/zihBA=="
+          }
+        ]
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": null,
+      "expected": {
+        "outcome": "rejected",
+        "code": "catalogue_signature_invalid",
+        "version": null
+      }
+    },
+    {
+      "name": "unknown-key",
+      "description": "valid-v2 payload signed by the unknown test key; trust store holds only the catalogue test key.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v1+json",
+        "payload": "eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MiwiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W3siaWQiOiJzeXN0ZW0uaW5mbyIsInBsYXRmb3JtcyI6WyJsaW51eCIsIndpbmRvd3MiXSwicmlzayI6InJlYWQtb25seSIsIm1heF90aW1lb3V0X3NlY29uZHMiOjMwLCJwYXJhbWV0ZXJzIjp7InR5cGUiOiJvYmplY3QiLCJwcm9wZXJ0aWVzIjp7fSwicmVxdWlyZWQiOltdLCJhZGRpdGlvbmFsX3Byb3BlcnRpZXMiOmZhbHNlfX1dfQ==",
+        "signatures": [
+          {
+            "keyid": "3e9e22a1d5651615c58753d06918c875ff9df69b5495cee55fb6a0beda6be2d0",
+            "sig": "Dgig7pGcfPP9bT7Nnb3R8qC/G7b4iRE9hb+B5JdIrbjrodTnhuNiyEcMM+e+hGONjNoBSkHmJZP7cDNPlrkpBw=="
+          }
+        ]
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": null,
+      "expected": {
+        "outcome": "rejected",
+        "code": "catalogue_unknown_key",
+        "version": null
+      }
+    },
+    {
+      "name": "downgraded",
+      "description": "Correctly signed version 1 after version 2 was accepted.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v1+json",
+        "payload": "eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MSwiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W3siaWQiOiJzeXN0ZW0uaW5mbyIsInBsYXRmb3JtcyI6WyJsaW51eCIsIndpbmRvd3MiXSwicmlzayI6InJlYWQtb25seSIsIm1heF90aW1lb3V0X3NlY29uZHMiOjMwLCJwYXJhbWV0ZXJzIjp7InR5cGUiOiJvYmplY3QiLCJwcm9wZXJ0aWVzIjp7fSwicmVxdWlyZWQiOltdLCJhZGRpdGlvbmFsX3Byb3BlcnRpZXMiOmZhbHNlfX1dfQ==",
+        "signatures": [
+          {
+            "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+            "sig": "zUvTICJkNHGQKR0IJryrMhbcd74K8o98C3iJ0sROR2eje80JzQch58uVrkeWw+YVnbGinsrUQV/6bijpR0syBg=="
+          }
+        ]
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": {
+        "last_accepted_version": 2,
+        "catalogue_sha256": "06475bdf1b6fc34ab337bc14d97d70e435a97b9a579c53a72d9e0ae3d2c34a7e",
+        "signer_key_id": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+        "accepted_at": "2026-01-01T00:00:00Z"
+      },
+      "expected": {
+        "outcome": "rejected",
+        "code": "catalogue_rollback",
+        "version": null
+      }
+    },
+    {
+      "name": "equal-version-different-hash",
+      "description": "Correctly signed version 2 with different content after a different version 2 was accepted.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v1+json",
+        "payload": "eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MiwiaXNzdWVkX2F0IjoiMjAyNi0wMi0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W3siaWQiOiJzeXN0ZW0uaW5mbyIsInBsYXRmb3JtcyI6WyJsaW51eCIsIndpbmRvd3MiXSwicmlzayI6InJlYWQtb25seSIsIm1heF90aW1lb3V0X3NlY29uZHMiOjMwLCJwYXJhbWV0ZXJzIjp7InR5cGUiOiJvYmplY3QiLCJwcm9wZXJ0aWVzIjp7fSwicmVxdWlyZWQiOltdLCJhZGRpdGlvbmFsX3Byb3BlcnRpZXMiOmZhbHNlfX1dfQ==",
+        "signatures": [
+          {
+            "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+            "sig": "gMIWZcd0wru8p4Ais/fe43/KztMwpN4n5VsINnbugcg4PD36c0R0M80ItdWH1B5gCqFF446Q9LGeyXVFwSR4Cw=="
+          }
+        ]
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": {
+        "last_accepted_version": 2,
+        "catalogue_sha256": "06475bdf1b6fc34ab337bc14d97d70e435a97b9a579c53a72d9e0ae3d2c34a7e",
+        "signer_key_id": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+        "accepted_at": "2026-01-01T00:00:00Z"
+      },
+      "expected": {
+        "outcome": "rejected",
+        "code": "catalogue_rollback",
+        "version": null
+      }
+    },
+    {
+      "name": "equal-version-same-hash",
+      "description": "valid-v2 presented again with its own prior state; accepted idempotently, state unchanged.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v1+json",
+        "payload": "eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MiwiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W3siaWQiOiJzeXN0ZW0uaW5mbyIsInBsYXRmb3JtcyI6WyJsaW51eCIsIndpbmRvd3MiXSwicmlzayI6InJlYWQtb25seSIsIm1heF90aW1lb3V0X3NlY29uZHMiOjMwLCJwYXJhbWV0ZXJzIjp7InR5cGUiOiJvYmplY3QiLCJwcm9wZXJ0aWVzIjp7fSwicmVxdWlyZWQiOltdLCJhZGRpdGlvbmFsX3Byb3BlcnRpZXMiOmZhbHNlfX1dfQ==",
+        "signatures": [
+          {
+            "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+            "sig": "uffseejTFe9j5iOiltqnuCL1OkilZYnqLUOqv/86LzI7cdKBPO4sUx1AFL8UawrBzV0y7bj0I3vFO4TW/zihBA=="
+          }
+        ]
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": {
+        "last_accepted_version": 2,
+        "catalogue_sha256": "06475bdf1b6fc34ab337bc14d97d70e435a97b9a579c53a72d9e0ae3d2c34a7e",
+        "signer_key_id": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+        "accepted_at": "2026-01-01T00:00:00Z"
+      },
+      "expected": {
+        "outcome": "accepted",
+        "code": null,
+        "version": 2
+      }
+    },
+    {
+      "name": "execution-field",
+      "description": "Command containing a script execution field, correctly signed.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v1+json",
+        "payload": "eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MiwiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W3siaWQiOiJzeXN0ZW0uaW5mbyIsInBsYXRmb3JtcyI6WyJsaW51eCJdLCJyaXNrIjoicmVhZC1vbmx5IiwibWF4X3RpbWVvdXRfc2Vjb25kcyI6MzAsInBhcmFtZXRlcnMiOnsidHlwZSI6Im9iamVjdCIsInByb3BlcnRpZXMiOnt9LCJyZXF1aXJlZCI6W10sImFkZGl0aW9uYWxfcHJvcGVydGllcyI6ZmFsc2V9LCJzY3JpcHQiOiJlY2hvIHB3bmVkIn1dfQ==",
+        "signatures": [
+          {
+            "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+            "sig": "a3T9HhnDcjhN/yXLvBOb8O6s4ugzTLfAc1Mce+UQ1xZsKqBTu42topGtGbkSce9wemtqR0sHz2Xjh60kCS4XDA=="
+          }
+        ]
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": null,
+      "expected": {
+        "outcome": "rejected",
+        "code": "catalogue_invalid",
+        "version": null
+      }
+    },
+    {
+      "name": "unknown-top-level-field",
+      "description": "Payload containing an extra expires_at top-level field, correctly signed.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v1+json",
+        "payload": "eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MiwiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W10sImV4cGlyZXNfYXQiOiIyMDI3LTAxLTAxVDAwOjAwOjAwWiJ9",
+        "signatures": [
+          {
+            "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+            "sig": "esK0ycN7ig2t5W7cGTgnP7eWHOa8SsCDAnBTV6p7WdaeYjk28h4NI+bZ/9fA6kTOPf/FqK0UVcPDL32V6DyfBA=="
+          }
+        ]
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": null,
+      "expected": {
+        "outcome": "rejected",
+        "code": "catalogue_invalid",
+        "version": null
+      }
+    },
+    {
+      "name": "wrong-payload-type",
+      "description": "payloadType set to a v2 value and signed over that wrong type with the trusted key; only the type pin rejects it.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v2+json",
+        "payload": "eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MiwiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W3siaWQiOiJzeXN0ZW0uaW5mbyIsInBsYXRmb3JtcyI6WyJsaW51eCIsIndpbmRvd3MiXSwicmlzayI6InJlYWQtb25seSIsIm1heF90aW1lb3V0X3NlY29uZHMiOjMwLCJwYXJhbWV0ZXJzIjp7InR5cGUiOiJvYmplY3QiLCJwcm9wZXJ0aWVzIjp7fSwicmVxdWlyZWQiOltdLCJhZGRpdGlvbmFsX3Byb3BlcnRpZXMiOmZhbHNlfX1dfQ==",
+        "signatures": [
+          {
+            "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+            "sig": "ok6ZvF0anuGNs0YvRT36/awonPnRiEW/ASG0KNgYjD4mIo9NxgW9uKWOkvWF8UvLE2YyB3fp8R6J5Vn0X41JAw=="
+          }
+        ]
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": null,
+      "expected": {
+        "outcome": "rejected",
+        "code": "catalogue_invalid",
+        "version": null
+      }
+    },
+    {
+      "name": "malformed-base64-payload",
+      "description": "payload is not canonical base64.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v1+json",
+        "payload": "!!!not-canonical-base64!!!",
+        "signatures": [
+          {
+            "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+            "sig": "uffseejTFe9j5iOiltqnuCL1OkilZYnqLUOqv/86LzI7cdKBPO4sUx1AFL8UawrBzV0y7bj0I3vFO4TW/zihBA=="
+          }
+        ]
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": null,
+      "expected": {
+        "outcome": "rejected",
+        "code": "catalogue_invalid",
+        "version": null
+      }
+    },
+    {
+      "name": "malformed-base64-signature",
+      "description": "sig is not canonical base64.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v1+json",
+        "payload": "eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MiwiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W3siaWQiOiJzeXN0ZW0uaW5mbyIsInBsYXRmb3JtcyI6WyJsaW51eCIsIndpbmRvd3MiXSwicmlzayI6InJlYWQtb25seSIsIm1heF90aW1lb3V0X3NlY29uZHMiOjMwLCJwYXJhbWV0ZXJzIjp7InR5cGUiOiJvYmplY3QiLCJwcm9wZXJ0aWVzIjp7fSwicmVxdWlyZWQiOltdLCJhZGRpdGlvbmFsX3Byb3BlcnRpZXMiOmZhbHNlfX1dfQ==",
+        "signatures": [
+          {
+            "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+            "sig": "!!!not-canonical-base64!!!"
+          }
+        ]
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": null,
+      "expected": {
+        "outcome": "rejected",
+        "code": "catalogue_invalid",
+        "version": null
+      }
+    },
+    {
+      "name": "zero-signatures",
+      "description": "signatures array is empty.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v1+json",
+        "payload": "eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MiwiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W3siaWQiOiJzeXN0ZW0uaW5mbyIsInBsYXRmb3JtcyI6WyJsaW51eCIsIndpbmRvd3MiXSwicmlzayI6InJlYWQtb25seSIsIm1heF90aW1lb3V0X3NlY29uZHMiOjMwLCJwYXJhbWV0ZXJzIjp7InR5cGUiOiJvYmplY3QiLCJwcm9wZXJ0aWVzIjp7fSwicmVxdWlyZWQiOltdLCJhZGRpdGlvbmFsX3Byb3BlcnRpZXMiOmZhbHNlfX1dfQ==",
+        "signatures": []
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": null,
+      "expected": {
+        "outcome": "rejected",
+        "code": "catalogue_invalid",
+        "version": null
+      }
+    },
+    {
+      "name": "two-signatures",
+      "description": "signatures array contains the valid signature twice.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v1+json",
+        "payload": "eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MiwiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W3siaWQiOiJzeXN0ZW0uaW5mbyIsInBsYXRmb3JtcyI6WyJsaW51eCIsIndpbmRvd3MiXSwicmlzayI6InJlYWQtb25seSIsIm1heF90aW1lb3V0X3NlY29uZHMiOjMwLCJwYXJhbWV0ZXJzIjp7InR5cGUiOiJvYmplY3QiLCJwcm9wZXJ0aWVzIjp7fSwicmVxdWlyZWQiOltdLCJhZGRpdGlvbmFsX3Byb3BlcnRpZXMiOmZhbHNlfX1dfQ==",
+        "signatures": [
+          {
+            "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+            "sig": "uffseejTFe9j5iOiltqnuCL1OkilZYnqLUOqv/86LzI7cdKBPO4sUx1AFL8UawrBzV0y7bj0I3vFO4TW/zihBA=="
+          },
+          {
+            "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+            "sig": "uffseejTFe9j5iOiltqnuCL1OkilZYnqLUOqv/86LzI7cdKBPO4sUx1AFL8UawrBzV0y7bj0I3vFO4TW/zihBA=="
+          }
+        ]
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": null,
+      "expected": {
+        "outcome": "rejected",
+        "code": "catalogue_invalid",
+        "version": null
+      }
+    },
+    {
+      "name": "version-zero",
+      "description": "Correctly signed payload with version 0.",
+      "envelope": {
+        "payloadType": "application/vnd.sealrun.catalogue.v1+json",
+        "payload": "eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MCwiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W119",
+        "signatures": [
+          {
+            "keyid": "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9",
+            "sig": "rGznRpzk2mQ/dWYKoxkyxUQdthx4Z+1vBqxwMHeco3+tNfgFa4cx/TvL/D/e9f2xw++UKgIFNaiTHJw+9136Cw=="
+          }
+        ]
+      },
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": null,
+      "expected": {
+        "outcome": "rejected",
+        "code": "catalogue_invalid",
+        "version": null
+      }
+    },
+    {
+      "name": "trailing-data",
+      "description": "Valid envelope followed by a second JSON value.",
+      "envelope_raw": "{\"payloadType\":\"application/vnd.sealrun.catalogue.v1+json\",\"payload\":\"eyJmb3JtYXRfdmVyc2lvbiI6MSwidmVyc2lvbiI6MiwiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJjb21tYW5kcyI6W3siaWQiOiJzeXN0ZW0uaW5mbyIsInBsYXRmb3JtcyI6WyJsaW51eCIsIndpbmRvd3MiXSwicmlzayI6InJlYWQtb25seSIsIm1heF90aW1lb3V0X3NlY29uZHMiOjMwLCJwYXJhbWV0ZXJzIjp7InR5cGUiOiJvYmplY3QiLCJwcm9wZXJ0aWVzIjp7fSwicmVxdWlyZWQiOltdLCJhZGRpdGlvbmFsX3Byb3BlcnRpZXMiOmZhbHNlfX1dfQ==\",\"signatures\":[{\"keyid\":\"31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9\",\"sig\":\"uffseejTFe9j5iOiltqnuCL1OkilZYnqLUOqv/86LzI7cdKBPO4sUx1AFL8UawrBzV0y7bj0I3vFO4TW/zihBA==\"}]} {}",
+      "trust_keyids": [
+        "31f018a19c9a71e8cd8489d18f461c321aad72592615854805cd00f231b9fee9"
+      ],
+      "prior_state": null,
+      "expected": {
+        "outcome": "rejected",
+        "code": "catalogue_invalid",
+        "version": null
+      }
+    }
+  ]
+}

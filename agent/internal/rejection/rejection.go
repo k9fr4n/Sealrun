@@ -1,0 +1,69 @@
+// Package rejection defines typed rejection errors with stable reason codes.
+//
+// Every refusal in the Sealrun trust chain is a rejection.Error carrying a
+// machine-readable snake_case code. Later issues surface the code in result
+// envelopes and write it to the audit log without reinterpreting free-text
+// messages. Codes are never renamed once shipped; new codes may be added.
+package rejection
+
+import (
+	"errors"
+	"fmt"
+)
+
+// Reason codes for the full trust chain. All codes are defined here, even
+// those first used by later issues, so later code cannot typo them.
+const (
+	CodeCatalogueMissing             = "catalogue_missing"
+	CodeCatalogueInvalid             = "catalogue_invalid"
+	CodeTrustStoreInvalid            = "trust_store_invalid"
+	CodeCatalogueStateInvalid        = "catalogue_state_invalid"
+	CodeCatalogueSignatureInvalid    = "catalogue_signature_invalid"
+	CodeCatalogueUnknownKey          = "catalogue_unknown_key"
+	CodeCatalogueRollback            = "catalogue_rollback"
+	CodeCommandNotInCatalogue        = "command_not_in_catalogue"
+	CodeCommandNotImplemented        = "command_not_implemented"
+	CodePlatformNotSupported         = "platform_not_supported"
+	CodePolicyMissing                = "policy_missing"
+	CodePolicyInvalid                = "policy_invalid"
+	CodePolicyCommandNotAllowed      = "policy_command_not_allowed"
+	CodePolicySensitiveNotAuthorised = "policy_sensitive_not_authorised"
+	CodeParametersInvalid            = "parameters_invalid"
+	CodeAuditUnavailable             = "audit_unavailable"
+	CodeExecutionFailed              = "execution_failed"
+	CodeExecutionTimeout             = "execution_timeout"
+	CodeOutputTooLarge               = "output_too_large"
+)
+
+// Error is a typed rejection carrying a stable reason code.
+type Error struct {
+	Code    string // stable machine-readable reason code
+	Message string // human-readable detail; contains no secrets or values
+}
+
+// Error returns exactly "<code>: <message>".
+func (e *Error) Error() string {
+	if e == nil {
+		return ": "
+	}
+	return e.Code + ": " + e.Message
+}
+
+// New creates a rejection error with the given code, formatting the message
+// with fmt.Sprintf.
+func New(code, format string, args ...any) *Error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// CodeOf returns the reason code of err, unwrapping with errors.As, or ""
+// for nil or non-rejection errors.
+func CodeOf(err error) string {
+	if err == nil {
+		return ""
+	}
+	var target *Error
+	if errors.As(err, &target) && target != nil {
+		return target.Code
+	}
+	return ""
+}

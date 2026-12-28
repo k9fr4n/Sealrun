@@ -2,7 +2,7 @@
 
 Sealrun is a lightweight, open-source, cross-platform Go agent for system inventory and remote operations. It is independent of any central backoffice: the agent and any compatible server communicate through an open, documented, versioned protocol (outbound-only HTTPS/mTLS in standard mode), using a signed command catalogue, a local policy veto, and operator-signed authorisation for sensitive operations — so that a compromised server cannot invent commands.
 
-> **Current status: phase 0 (design).** The threat model and architecture decisions are documented; there is no code yet. No feature described in the linked documents should be read as existing.
+> **Current status: v0.1 in development — skeleton and CI only; no catalogue/policy/command yet, not deployable.** The threat model and architecture decisions are documented, and the repository now contains a minimal Go skeleton with `--help`/`--version` only. No feature described in the linked documents should be read as existing yet. Per ADR 0004, v0.1 is an architecture proof, not production software.
 
 ## Key principles
 
@@ -25,6 +25,44 @@ Results follow the reverse path. Command implementations are compiled into the a
 ## Security model summary
 
 The exact promise, attackers considered and accepted residual powers of a compromised server are defined in the [threat model](docs/THREAT_MODEL.md). In short: a compromised server — or any actor controlling the transport — cannot make an agent execute a command unless it is implemented in the binary, declared in a trusted signed catalogue (anti-rollback), allowed by the immutable-by-the-server local policy, valid against its declared schema, and, beyond read-only, backed by an operator-signed authorisation bound to the machine, command, parameters, expiry and a unique nonce. Trust roots (catalogue, operator, update, enrolment CA) are separate; no private signing key resides on the operational server.
+
+## Build and test
+
+Requirements: Go, at the version recorded in `go.mod` (the single source of truth for CI). The project uses only the Go standard library, and builds with `CGO_ENABLED=0`.
+
+From the repository root, on Linux or macOS:
+
+```bash
+gofmt -l .
+go vet ./...
+CGO_ENABLED=0 go build ./...
+CGO_ENABLED=0 go test ./... -count=1
+go list -m all
+CGO_ENABLED=0 go build -trimpath -o /tmp/sealrun ./agent/cmd/sealrun
+/tmp/sealrun --help
+/tmp/sealrun --version
+/tmp/sealrun --nonsense; echo $?
+```
+
+On Windows PowerShell:
+
+```powershell
+gofmt -l .
+go vet ./...
+$env:CGO_ENABLED = "0"; go build ./...
+$env:CGO_ENABLED = "0"; go test ./... -count=1
+go list -m all
+$env:CGO_ENABLED = "0"; go build -trimpath -o sealrun.exe ./agent/cmd/sealrun
+.\sealrun.exe --help
+.\sealrun.exe --version
+.\sealrun.exe --nonsense; $LASTEXITCODE
+```
+
+To stamp a version and commit into a build with linker flags:
+
+```bash
+CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=0.1.0 -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=<sha>" -o sealrun ./agent/cmd/sealrun
+```
 
 ## Documentation
 

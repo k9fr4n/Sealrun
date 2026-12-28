@@ -1,5 +1,15 @@
 # Sealrun
 
+> **Phase 0 — conception.** Le modèle de menace et les décisions
+> d'architecture qui fondent la sécurité du projet sont documentés dans
+> [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) et les ADR
+> [0001](docs/adr/0001-catalogue-manifeste-autorisation.md),
+> [0002](docs/adr/0002-racines-de-confiance.md),
+> [0003](docs/adr/0003-modele-de-privileges.md),
+> [0004](docs/adr/0004-perimetre-v0-1.md) et
+> [0005](docs/adr/0005-licence-apache-2-0.md).
+> Signalement de vulnérabilités : [SECURITY.md](SECURITY.md).
+
 # 1. Présentation du projet
 
 ## 1.1 Objectif
@@ -98,7 +108,7 @@ Standards retenus :
 | Format | JSON |
 | Description API | OpenAPI |
 | Authentification machine | mTLS |
-| Signature | JWS / Ed25519 |
+| Signature | Enveloppe DSSE / Ed25519 (ADR 0002) |
 | Validation des données | JSON Schema |
 | Identifiants | UUID |
 | Horodatage | RFC 3339 |
@@ -183,9 +193,25 @@ Le principe est le suivant :
 
 **Un serveur compromis ne doit pas pouvoir inventer une nouvelle commande et la faire exécuter sur les machines.**
 
+La promesse exacte, les attaquants considérés et les pouvoirs résiduels
+acceptés d'un serveur compromis (déclenchement des commandes read-only
+autorisées, exfiltration de l'inventaire correspondant, déni de service par
+saturation — bornés par la politique locale, des quotas et un rate-limit
+local) sont définis dans le [modèle de menace](docs/THREAT_MODEL.md).
+
+Les racines de confiance sont **séparées** (ADR 0002) : clés distinctes pour
+le catalogue, l'autorisation opérateur, la mise à jour du binaire et la CA
+d'enrôlement. Aucune clé privée de signature ne réside sur le serveur
+opérationnel. La compromission d'une racine ne compromet pas les autres.
+
 ## 6.1 Catalogue de commandes signé
 
-Les commandes autorisées sont définies dans un catalogue indépendant.
+Les commandes autorisées sont déclarées dans un catalogue indépendant.
+Le catalogue est un **manifeste d'autorisation**, pas un mécanisme de
+déploiement de code (ADR 0001) : les implémentations des commandes sont
+compilées dans le binaire de l'agent, et le catalogue ne contient jamais de
+script ni de définition d'exécution. Une commande doit être à la fois
+présente dans le binaire et déclarée au catalogue pour pouvoir s'exécuter.
 
 Exemple :
 
@@ -214,18 +240,19 @@ Chaque commande possède :
 - Un niveau de risque.
 - Un schéma de paramètres.
 - Une durée maximale d'exécution.
-- Une définition propre à chaque OS.
 
 Le catalogue complet est signé avec une clé privée de confiance conservée hors du serveur opérationnel.
 
 L'agent embarque les clés publiques autorisées.
 
 Il doit vérifier :
-- La signature.
+- La signature (enveloppe DSSE / Ed25519, ADR 0002).
 - La version du catalogue.
 - L'intégrité du contenu.
 - La compatibilité de la plateforme.
-- L'absence de rollback.
+- L'absence de rollback : la dernière version acceptée est persistée
+  localement et toute version inférieure est rejetée, même correctement
+  signée.
 
 ## 6.2 Exécution autorisée
 
@@ -239,7 +266,10 @@ Il transmet uniquement :
 - Le nonce.
 - La signature requise.
 
-Les paramètres sont validés avec JSON Schema et ne doivent jamais être concaténés directement dans un script.
+Les paramètres sont validés avec JSON Schema et ne doivent jamais être
+concaténés dans une ligne de commande ou un script. Les exécuteurs natifs
+sont privilégiés ; PowerShell, lorsqu'il est inévitable, ne reçoit que des
+paramètres typés et validés, jamais de texte libre issu du serveur.
 
 ## 6.3 Politique locale
 
@@ -301,8 +331,11 @@ Une signature de catalogue seule ne constitue pas une autorisation d'exécution.
 ## 6.5 Protection de l'exécution
 
 L'agent doit :
-- Utiliser un compte à privilèges minimaux.
-- Ne pas utiliser SYSTEM/root par défaut.
+- Tourner sous un compte non privilégié dédié, jamais SYSTEM/root
+  (ADR 0003).
+- Déléguer les opérations exigeant des privilèges à un helper privilégié
+  minimal et séparé, qui ne reçoit que des requêtes typées et validées,
+  jamais de commande libre.
 - Appliquer un timeout à chaque exécution.
 - Limiter la consommation de ressources.
 - Limiter les sorties stdout/stderr.
@@ -324,25 +357,28 @@ Exemple :
 
 | Commande logique | Windows | Linux |
 |---|---|---|
-| system.info | PowerShell | /proc, uname |
-| storage.volumes | Get-Volume | lsblk, df |
-| services.list | Get-Service | systemctl |
-| network.interfaces | Get-NetAdapter | ip |
-| processes.list | Get-Process | ps |
+| system.info | API natives | /proc, uname |
+| storage.volumes | API natives | /proc, statfs |
+| services.list | API natives (SCM) | systemd (D-Bus) |
+| network.interfaces | API natives | netlink |
+| processes.list | API natives | /proc |
+
+Les implémentations sont compilées dans le binaire (ADR 0001) et
+privilégient les API natives ; PowerShell ou le shell ne sont utilisés qu'en
+dernier recours, avec des paramètres typés et validés, sans concaténation.
 
 Le serveur ne doit pas connaître les différences d'implémentation.
 
 ## 7.2 Exécuteurs
 
-Prévoir une architecture extensible :
+Prévoir une architecture extensible, interne au binaire :
 
-- PowerShellExecutor.
-- ShellExecutor.
-- NativeExecutor.
+- NativeExecutor (par défaut).
+- PowerShellExecutor (dernier recours, paramètres typés uniquement).
 
-L'agent choisit automatiquement l'exécuteur adapté.
-
-Les commandes natives sont privilégiées lorsque cela permet de limiter les dépendances et les risques.
+Il n'y a pas d'exécuteur shell générique : aucune commande du catalogue ne
+peut se traduire en ligne de commande libre. Les commandes natives sont
+privilégiées lorsque cela permet de limiter les dépendances et les risques.
 
 ## 7.3 Paramètres
 
@@ -460,9 +496,15 @@ Prévoir :
 - Limite de taille des résultats.
 - Gestion des erreurs.
 - Gestion des processus enfants.
-- Protection contre les doublons.
+- Protection contre les doublons et le rejeu.
 
-Une opération déjà exécutée ne doit pas être rejouée automatiquement après une reconnexion sans vérification de son état.
+L'agent persiste l'état des jobs et des nonces traités (reçu, en cours,
+terminé, rejeté) de façon à survivre à un crash ou à une reconnexion. Un
+job déjà terminé n'est jamais réexécuté : sa retransmission retourne le
+résultat connu ou un rejet explicite. Un job interrompu par un crash est
+marqué comme tel ; sa reprise exige une nouvelle autorisation pour les
+opérations sensibles. L'expiration est une défense en profondeur ; la
+protection principale est cet état persistant.
 
 ## 9.3 Journaux
 
@@ -530,10 +572,10 @@ Configuration externe YAML.
 Emplacements par défaut :
 
 Windows :
-`C:\ProgramData\OpenAgent\config.yaml`
+`C:\ProgramData\Sealrun\config.yaml`
 
 Linux :
-`/etc/openagent/config.yaml`
+`/etc/sealrun/config.yaml`
 
 Exemple :
 
@@ -621,7 +663,7 @@ La compatibilité protocolaire doit être distincte de la compatibilité des cap
 # 15. Organisation du dépôt
 
 ```text
-openagent/
+sealrun/
 ├── spec/
 │   ├── protocol/
 │   ├── schemas/
@@ -653,19 +695,30 @@ openagent/
 
 # 16. Roadmap
 
-## Phase 1 — Agent standalone
+## Phase 0 — Modèle de menace et décisions d'architecture
 
-- Architecture Go.
-- Support Windows et Linux.
-- Configuration YAML.
-- Inventaire système.
-- Catalogue signé.
-- Vérification Ed25519.
-- Policy Engine.
-- Exécution locale de commandes autorisées.
-- Logs locaux.
+- [Modèle de menace](docs/THREAT_MODEL.md) : promesse précise, attaquants,
+  pouvoirs résiduels acceptés.
+- ADR 0001 à 0005 : catalogue-manifeste, racines de confiance séparées,
+  modèle de privilèges, périmètre v0.1, licence.
 
-Objectif : démontrer qu'un agent fonctionne sans serveur.
+Objectif : figer les décisions de sécurité avant d'écrire le code qu'elles
+contraignent.
+
+## Phase 1 — v0.1 : tranche verticale standalone
+
+- Binaire Go Windows et Linux, CI sur les deux plateformes.
+- Une seule commande, `system.info`, implémentée nativement.
+- Catalogue signé vérifié (DSSE / Ed25519), anti-rollback persistant.
+- Politique locale read-only.
+- Résultat JSON structuré, journal d'audit local.
+- Tests négatifs obligatoires : catalogue altéré, clé inconnue, catalogue
+  rétrogradé, commande absente du catalogue, commande interdite par la
+  politique locale, paramètres hors schéma.
+
+Objectif : prouver la chaîne de confiance de bout en bout, sans serveur
+(ADR 0004). Hors périmètre v0.1 : enrôlement, mTLS, serveur, mises à jour,
+relay/offline, packaging en service.
 
 ## Phase 2 — Protocole et communication
 
@@ -680,8 +733,10 @@ Objectif : démontrer qu'un agent fonctionne sans serveur.
 
 Objectif : connecter un agent à n'importe quel serveur compatible.
 
-## Phase 3 — Sécurité avancée
+## Phase 3 — Sécurité avancée et production
 
+- Helper privilégié minimal (ADR 0003) et premières commandes sensibles.
+- Packaging en service Windows et Linux, compte non privilégié.
 - Autorisations signées par opérateur.
 - Rotation et révocation.
 - Gestion des clés.
@@ -702,23 +757,24 @@ Objectif : rendre le déploiement adapté à des environnements de production.
 
 # 17. Critères d'acceptation
 
-La première version est considérée comme fonctionnelle lorsque :
+La v0.1 (ADR 0004) est considérée comme fonctionnelle lorsque :
 
-1. Un agent peut être installé sur Windows et Linux.
-2. Il fonctionne comme un service système.
-3. Il ne nécessite aucun port entrant.
-4. Il peut fonctionner sans serveur.
-5. Il collecte les informations système.
-6. Il vérifie un catalogue signé.
-7. Il rejette un catalogue invalide ou rétrogradé.
-8. Il refuse une commande absente du catalogue.
-9. Il refuse une commande non autorisée par la politique locale.
-10. Il valide les paramètres avant exécution.
-11. Il retourne des résultats structurés.
-12. Il conserve un journal local des opérations.
-13. Il peut communiquer avec un serveur via HTTPS et mTLS.
-14. Il résiste aux tentatives de rejeu.
-15. Il peut être implémenté par un tiers à partir de la documentation du protocole.
+1. Le binaire fonctionne sous Windows et Linux, en CI sur les deux.
+2. Il fonctionne sans serveur, en standalone.
+3. Il collecte les informations système (`system.info`).
+4. Il vérifie un catalogue signé.
+5. Il rejette un catalogue altéré, signé par une clé inconnue, ou
+   rétrogradé.
+6. Il refuse une commande absente du catalogue.
+7. Il refuse une commande non autorisée par la politique locale.
+8. Il valide les paramètres avant exécution et refuse ceux hors schéma.
+9. Il retourne des résultats structurés.
+10. Il conserve un journal local des exécutions et des rejets, avec motifs.
+
+Critères des phases suivantes : installation en service système sans port
+entrant, communication HTTPS et mTLS avec un serveur, résistance au rejeu
+avec état persistant, implémentation par un tiers à partir de la
+documentation du protocole.
 
 # 18. Philosophie du projet
 

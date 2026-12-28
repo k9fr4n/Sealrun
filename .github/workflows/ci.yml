@@ -4,9 +4,19 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
 
 permissions:
   contents: read
+
+# Pinned tool versions for the govulncheck and staticcheck jobs.
+# Bump procedure (manual; Dependabot cannot bump these pins): see
+# README.md, "Vulnerability and static analysis gates" under
+# "Build and test".
+env:
+  GOVULNCHECK_VERSION: v1.11.0
+  STATICCHECK_VERSION: 2026.2.2
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -138,3 +148,101 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: go build ./...
+
+  govulncheck:
+    name: govulncheck (${{ matrix.goos }}/${{ matrix.goarch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+          - goos: windows
+            goarch: arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: false
+
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}
+
+      - name: Print and assert govulncheck version
+        run: |
+          version_output="$("$(go env GOPATH)/bin/govulncheck" -version)"
+          printf '%s\n' "$version_output"
+          case "$version_output" in
+            *"govulncheck@${GOVULNCHECK_VERSION}"*) ;;
+            *)
+              echo "govulncheck version mismatch: want govulncheck@${GOVULNCHECK_VERSION}" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Run govulncheck
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
+  staticcheck:
+    name: staticcheck (${{ matrix.goos }}/${{ matrix.goarch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+          - goos: windows
+            goarch: arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: false
+
+      - name: Install staticcheck
+        run: go install honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}
+
+      - name: Print and assert staticcheck version
+        run: |
+          version_output="$("$(go env GOPATH)/bin/staticcheck" -version)"
+          printf '%s\n' "$version_output"
+          case "$version_output" in
+            *"staticcheck ${STATICCHECK_VERSION} ("*) ;;
+            *)
+              echo "staticcheck version mismatch: want staticcheck ${STATICCHECK_VERSION}" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Run staticcheck
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          "$(go env GOPATH)/bin/staticcheck" ./...

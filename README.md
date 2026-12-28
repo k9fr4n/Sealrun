@@ -64,6 +64,68 @@ To stamp a version and commit into a build with linker flags:
 CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=0.1.0 -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=<sha>" -o sealrun ./agent/cmd/sealrun
 ```
 
+### Vulnerability and static analysis gates
+
+CI runs two additional gates on push, on pull requests, and weekly by
+schedule (cron `17 6 * * 1`, Mondays 06:17 UTC; scheduled runs execute
+on the default branch only):
+
+- `govulncheck` (`golang.org/x/vuln/cmd/govulncheck`), source mode,
+  text format — fails on any reachable vulnerability finding.
+- `staticcheck` (`honnef.co/go/tools/cmd/staticcheck`) — fails on any
+  finding. Its check set is pinned in the root `staticcheck.conf`:
+  `checks = ["all", "-ST1000"]`.
+
+Each gate is a matrix over linux/windows × amd64/arm64 running on
+`ubuntu-latest` with `GOOS`/`GOARCH` set per leg. Any finding fails
+the job; there is no error-swallowing, output filtering or
+suppression.
+
+The exact tool versions are pinned as workflow-level environment
+variables at the top of `.github/workflows/ci.yml`
+(`GOVULNCHECK_VERSION`, `STATICCHECK_VERSION`). The tools are
+installed outside the module with `go install <pkg>@<pin>`; they
+never enter Sealrun's `go.mod`/`go.sum`.
+
+Run them locally with the same pins, from the repository root, on
+Linux or macOS:
+
+```bash
+go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+"$(go env GOPATH)/bin/govulncheck" -version
+"$(go env GOPATH)/bin/staticcheck" -version
+GOOS=linux   GOARCH=amd64 CGO_ENABLED=0 "$(go env GOPATH)/bin/govulncheck" ./...
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$(go env GOPATH)/bin/govulncheck" ./...
+GOOS=linux   GOARCH=amd64 CGO_ENABLED=0 "$(go env GOPATH)/bin/staticcheck" ./...
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$(go env GOPATH)/bin/staticcheck" ./...
+```
+
+Windows PowerShell equivalents (same pins; set `GOOS`/`GOARCH` per
+leg, `arm64` is also a CI leg):
+
+```powershell
+go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+& "$(go env GOPATH)\bin\govulncheck.exe" -version
+& "$(go env GOPATH)\bin\staticcheck.exe" -version
+$env:GOOS = "windows"; $env:GOARCH = "amd64"; $env:CGO_ENABLED = "0"
+& "$(go env GOPATH)\bin\govulncheck.exe" ./...
+& "$(go env GOPATH)\bin\staticcheck.exe" ./...
+```
+
+Tool bumps are manual. Dependabot cannot bump `go install` pins in
+workflow environment variables, and the tools must not be moved into
+`go.mod` to make it do so. Procedure: confirm the latest stable
+release of each tool (no pre-release, no pseudo-version) compatible
+with the Go version in `go.mod`; bump the env pin in
+`.github/workflows/ci.yml` in a dedicated small PR and update the
+example commands above to match; expect a new tool version to
+possibly flag existing code — fix trivial findings in that PR or
+report non-trivial ones, never weaken a gate to get green. Review
+the pins monthly and whenever the Go version in `go.mod` moves
+(staticcheck releases support a bounded Go version range).
+
 ## Documentation
 
 - [Roadmap and detailed plan](docs/ROADMAP.md) — full project plan, phases and acceptance criteria.

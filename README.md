@@ -2,7 +2,7 @@
 
 Sealrun is a lightweight, open-source, cross-platform Go agent for system inventory and remote operations. It is independent of any central backoffice: the agent and any compatible server communicate through an open, documented, versioned protocol (outbound-only HTTPS/mTLS in standard mode), using a signed command catalogue, a local policy veto, and operator-signed authorisation for sensitive operations — so that a compromised server cannot invent commands.
 
-> **Current status: v0.1 in development — skeleton and CI only; no catalogue/policy/command yet, not deployable.** The threat model and architecture decisions are documented, and the repository now contains a minimal Go skeleton with `--help`/`--version` only. No feature described in the linked documents should be read as existing yet. Per ADR 0004, v0.1 is an architecture proof, not production software.
+> **Current status: v0.1 in development — skeleton, CI and the signed-catalogue library only; still no `run` command, no policy and no audit log yet, not deployable.** The catalogue format (DSSE/Ed25519 envelope), its verification library (strict payload validation, trusted-key lookup and anti-rollback) and published test vectors now exist — see the [catalogue format specification](spec/catalogue/README.md). The CLI is still `--help`/`--version` only: nothing executes and nothing is logged yet; wiring the `run` command is a later v0.1 step. No feature beyond the catalogue library should be read as existing yet. Per ADR 0004, v0.1 is an architecture proof, not production software.
 
 ## Key principles
 

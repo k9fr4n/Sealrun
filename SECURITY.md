@@ -1,35 +1,21 @@
-# Politique de sécurité
+# Security Policy
 
-Sealrun est un agent d'administration de machines : sa sécurité est sa
-raison d'être. Merci de signaler les vulnérabilités de façon responsable.
+Sealrun is a machine administration agent: its security is its core purpose. Please report vulnerabilities responsibly.
 
-## Signaler une vulnérabilité
+## Reporting a vulnerability
 
-- **Ne divulguez pas publiquement** une vulnérabilité avant qu'un correctif
-  soit disponible : pas d'issue publique, pas de pull request décrivant la
-  faille, pas de publication externe.
-- Utilisez le signalement privé de GitHub : onglet **Security** du dépôt →
-  **Report a vulnerability** (GitHub Security Advisories).
-- Décrivez le scénario d'attaque, les versions concernées, et si possible
-  une preuve de concept minimale. Précisez quel attaquant du
-  [modèle de menace](docs/THREAT_MODEL.md) est concerné (serveur compromis,
-  réseau, catalogue, opérateur, utilisateur local, agent compromis).
+- **Do not publicly disclose** a vulnerability before a fix is available: no public issue, no pull request describing the flaw, no external publication.
+- Use GitHub's private reporting: the repository's **Security** tab → **Report a vulnerability** (GitHub Security Advisories).
+- Describe the attack scenario, the affected versions, and if possible a minimal proof of concept. State which attacker in the [threat model](docs/THREAT_MODEL.md) is concerned (compromised server, network, catalogue, operator, local user, compromised agent).
 
-## Ce que vous pouvez attendre
+## What you can expect
 
-- Un accusé de réception du mainteneur dès que possible.
-- Une évaluation de l'impact au regard du modèle de menace : une faille qui
-  brise la promesse de sécurité documentée est traitée en priorité maximale.
-- Une divulgation coordonnée : publication de l'avis de sécurité une fois le
-  correctif disponible, avec crédit au rapporteur s'il le souhaite.
+- Acknowledgement from the maintainer as soon as possible.
+- An assessment of the impact against the threat model: a flaw that breaks the documented security promise is treated with maximum priority.
+- Coordinated disclosure: publication of the security advisory once the fix is available, with credit to the reporter if they wish.
 
-## Périmètre
+## Scope
 
-Sont dans le périmètre : l'agent, le helper privilégié, le format du
-catalogue et des autorisations, la vérification des signatures, la
-politique locale, l'anti-rejeu et l'anti-rollback, la chaîne de mise à jour.
+In scope: the agent, the privileged helper, the catalogue and authorisation formats, signature verification, local policy, anti-replay and anti-rollback, and the update chain.
 
-Sont hors périmètre : les scénarios explicitement exclus du modèle de
-menace (compromission noyau ou administrateur local de la machine, attaques
-physiques), ainsi que la sécurité des serveurs tiers implémentant le
-protocole.
+Out of scope: scenarios explicitly excluded from the threat model (kernel or local administrator compromise of the machine, physical attacks), as well as the security of third-party servers implementing the protocol.

@@ -1,197 +1,117 @@
-# Modèle de menace Sealrun
+# Sealrun Threat Model
 
-Statut : phase 0, document de conception. Ce modèle décrit ce que Sealrun
-promet, ce qu'il ne promet pas, et sous quelles hypothèses. Toute évolution
-du protocole ou de l'agent qui modifie une de ces propriétés doit mettre ce
-document à jour dans la même pull request.
+Status: phase 0, design document. This model describes what Sealrun promises, what it does not promise, and under which assumptions. Any change to the protocol or the agent that modifies one of these properties must update this document in the same pull request.
 
-## 1. Promesse de sécurité
+## 1. Security promise
 
-La promesse de Sealrun est précise et vérifiable :
+Sealrun's promise is precise and verifiable:
 
-> Un serveur compromis — ou tout acteur contrôlant le transport — ne peut
-> pas faire exécuter par un agent Sealrun une commande qui ne satisfait pas
-> **toutes** les conditions suivantes :
+> A compromised server — or any actor controlling the transport — cannot cause a Sealrun agent to execute a command that does not satisfy **all** of the following conditions:
 >
-> 1. la commande est **implémentée dans le binaire de l'agent** installé sur
->    la machine (ADR 0001) ;
-> 2. elle figure dans un **catalogue signé** par une clé de catalogue de
->    confiance, dont la version est supérieure ou égale à la dernière
->    version acceptée par l'agent (anti-rollback, ADR 0002) ;
-> 3. elle est **autorisée par la politique locale** de la machine, que le
->    serveur ne peut pas modifier ;
-> 4. ses paramètres satisfont le **schéma** déclaré dans le catalogue ;
-> 5. si elle dépasse le read-only, elle porte une **autorisation signée par
->    un opérateur habilité**, liée à la machine cible, à la commande, à ses
->    paramètres, à une expiration et à un nonce unique non rejoué.
+> 1. the command is **implemented in the installed agent binary** on the machine (ADR 0001);
+> 2. it appears in a **signed catalogue** by a trusted catalogue key, whose version is greater than or equal to the last version accepted by the agent (anti-rollback, ADR 0002);
+> 3. it is **authorised by the machine's local policy**, which the server cannot modify;
+> 4. its parameters satisfy the **schema** declared in the catalogue;
+> 5. if it goes beyond read-only, it carries an **authorisation signed by an authorised operator**, bound to the target machine, the command, its parameters, an expiry and a unique, non-replayed nonce.
 
-Corollaires vérifiables par des tests négatifs (ADR 0004) : un catalogue
-altéré est rejeté, un catalogue rétrogradé est rejeté, une commande absente
-du catalogue est refusée, une commande interdite par la politique locale est
-refusée, des paramètres hors schéma sont refusés, un job rejoué est refusé.
+Verifiable corollaries through negative tests (ADR 0004): a tampered catalogue is rejected, a downgraded catalogue is rejected, a command absent from the catalogue is refused, a command forbidden by local policy is refused, parameters outside the schema are refused, a replayed job is refused.
 
-Ce que la promesse **ne** dit pas : elle ne dit pas qu'un serveur compromis
-est sans pouvoir. Voir la section 5, « pouvoirs résiduels acceptés ».
+What the promise does **not** say: it does not say that a compromised server is powerless. See section 5, "accepted residual powers".
 
-## 2. Actifs à protéger
+## 2. Assets to protect
 
-- **Intégrité d'exécution** de la machine administrée : aucune exécution de
-  code ou d'opération non autorisée.
-- **Confidentialité des données collectées** : inventaire système, résultats
-  de commandes, journaux locaux.
-- **Clés privées locales** : identité machine (mTLS), jamais exportées.
-- **Clés de confiance** : catalogue, opérateur, mise à jour, CA
-  d'enrôlement (séparées, ADR 0002).
-- **Politique locale et état anti-rejeu** : version de catalogue acceptée,
-  nonces et jobs déjà traités, journal d'audit.
-- **Disponibilité de la machine** : l'agent ne doit pas devenir un vecteur
-  de déni de service local (CPU, mémoire, disque, processus enfants).
+- **Execution integrity** of the managed machine: no execution of unauthorised code or operations.
+- **Confidentiality of collected data**: system inventory, command results, local logs.
+- **Local private keys**: machine identity (mTLS), never exported.
+- **Trust keys**: catalogue, operator, update, enrolment CA (separate, ADR 0002).
+- **Local policy and anti-replay state**: accepted catalogue version, nonces and jobs already processed, audit log.
+- **Machine availability**: the agent must not become a local denial-of-service vector (CPU, memory, disk, child processes).
 
-## 3. Hypothèses explicites
+## 3. Explicit assumptions
 
-1. Le système d'exploitation de la machine administrée n'est pas compromis
-   au niveau noyau ou administrateur local. Un attaquant root/SYSTEM sur la
-   machine est hors périmètre : il peut remplacer le binaire, la politique
-   et l'état local.
-2. Le binaire de l'agent installé est authentique (signature de mise à
-   jour vérifiée, ADR 0002) et ses clés publiques de confiance embarquées
-   sont celles prévues par l'administrateur.
-3. Les clés privées de catalogue, d'opérateur et de mise à jour sont
-   conservées hors du serveur opérationnel ; leur compromission est traitée
-   comme un scénario distinct (section 4), pas comme un cas nominal.
-4. L'horloge de la machine est approximativement correcte. Les expirations
-   sont une défense en profondeur ; la protection principale contre le rejeu
-   est l'état persistant (nonce/job), pas l'horloge.
-5. L'administrateur local qui écrit la politique locale est de confiance ;
-   la politique locale est un veto, pas une frontière contre lui.
-6. Les implémentations de commandes compilées dans l'agent sont revues :
-   une commande read-only ne doit avoir aucun effet de bord, y compris via
-   ses paramètres.
+1. The operating system of the managed machine is not compromised at kernel or local administrator level. An attacker with root/SYSTEM on the machine is out of scope: they can replace the binary, the policy and local state.
+2. The installed agent binary is authentic (update signature verified, ADR 0002) and its embedded trusted public keys are those intended by the administrator.
+3. The private keys for the catalogue, operator and updates are kept off the operational server; their compromise is treated as a distinct scenario (section 4), not as a nominal case.
+4. The machine's clock is approximately correct. Expiries are defence in depth; the principal protection against replay is persistent state (nonce/job), not the clock.
+5. The local administrator who writes the local policy is trusted; the local policy is a veto, not a boundary against them.
+6. Command implementations compiled into the agent are reviewed: a read-only command must have no side effect, including via its parameters.
 
-## 4. Attaquants et scénarios
+## 4. Attackers and scenarios
 
-### 4.1 Serveur compromis
+### 4.1 Compromised server
 
-L'attaquant contrôle entièrement le serveur auquel l'agent se connecte :
-il choisit les jobs proposés, leurs paramètres, leur rythme, et lit tous
-les résultats renvoyés. Il ne possède ni la clé de catalogue, ni les clés
-opérateur, ni la clé de mise à jour.
+The attacker fully controls the server the agent connects to: they choose the proposed jobs, their parameters, their pace, and read all returned results. They hold neither the catalogue key, nor the operator keys, nor the update key.
 
-- Il ne peut pas inventer une commande, ni modifier le catalogue, ni
-  contourner la politique locale, ni autoriser une opération sensible
-  (section 1).
-- Ses pouvoirs résiduels sont réels et énumérés en section 5.
+- They cannot invent a command, nor modify the catalogue, nor bypass local policy, nor authorise a sensitive operation (section 1).
+- Their residual powers are real and are enumerated in section 5.
 
-### 4.2 Attaquant réseau (MITM, DNS, relais malveillant)
+### 4.2 Network attacker (MITM, DNS, malicious relay)
 
-L'attaquant contrôle le chemin réseau entre l'agent et le serveur, y
-compris un éventuel relais (mode Relay).
+The attacker controls the network path between the agent and the server, including a possible relay (Relay mode).
 
-- Le mTLS authentifie le serveur et la machine ; le transport n'est jamais
-  une source de confiance : chaque job et chaque catalogue sont vérifiés
-  cryptographiquement indépendamment du canal.
-- L'attaquant peut bloquer ou retarder le trafic (déni de service réseau,
-  accepté), rejouer des messages capturés (contré par l'état anti-rejeu
-  persistant et les expirations), ou tenter de présenter un catalogue plus
-  ancien (contré par l'anti-rollback).
+- mTLS authenticates the server and the machine; the transport is never a source of trust: every job and every catalogue are verified cryptographically independently of the channel.
+- The attacker can block or delay traffic (network denial of service, accepted), replay captured messages (countered by persistent anti-replay state and expiries), or attempt to present an older catalogue (countered by anti-rollback).
 
-### 4.3 Catalogue malveillant ou rétrogradé
+### 4.3 Malicious or downgraded catalogue
 
-Un catalogue forgé, altéré, signé par une clé inconnue, ou authentique mais
-plus ancien que la dernière version acceptée (par exemple réintroduisant
-une commande retirée pour cause de vulnérabilité).
+A forged, tampered catalogue signed by an unknown key, or an authentic but older catalogue than the last accepted version (for example reintroducing a command withdrawn due to a vulnerability).
 
-- Signature invalide ou clé inconnue : rejet, journalisation du motif.
-- Version inférieure à la version persistée localement : rejet, même si la
-  signature est valide.
-- Le catalogue ne contient aucune définition d'exécution (ADR 0001) : même
-  un catalogue signé valide ne peut qu'autoriser des commandes déjà
-  présentes dans le binaire.
+- Invalid signature or unknown key: rejection, logging of the reason.
+- Version lower than the locally persisted version: rejection, even if the signature is valid.
+- The catalogue contains no execution definition (ADR 0001): even a validly signed catalogue can only authorise commands already present in the binary.
 
-### 4.4 Opérateur malveillant ou clé opérateur compromise
+### 4.4 Malicious operator or compromised operator key
 
-L'attaquant possède une clé d'autorisation opérateur valide.
+The attacker holds a valid operator authorisation key.
 
-- Il peut autoriser les opérations sensibles que cette clé est habilitée à
-  autoriser, sur les machines où la politique locale les permet. C'est un
-  pouvoir par conception : la clé opérateur est une racine de confiance.
-- Mitigations : clés opérateur par périmètre (équipe, parc, niveau de
-  risque), durées d'autorisation courtes, liaison stricte machine +
-  commande + paramètres + nonce, journal d'audit local de chaque
-  autorisation utilisée, procédure de révocation documentée (ADR 0002).
-- Une clé opérateur compromise ne donne ni le catalogue, ni les mises à
-  jour, ni l'enrôlement de nouvelles machines : les racines sont séparées.
+- They can authorise the sensitive operations that this key is entitled to authorise, on machines where local policy permits them. This is a power by design: the operator key is a trust root.
+- Mitigations: operator keys scoped by perimeter (team, fleet, risk level), short authorisation lifetimes, strict binding of machine + command + parameters + nonce, local audit log of every authorisation used, documented revocation procedure (ADR 0002).
+- A compromised operator key grants neither the catalogue, nor updates, nor enrolment of new machines: the roots are separate.
 
-### 4.5 Utilisateur local non privilégié
+### 4.5 Non-privileged local user
 
-Un compte local sans privilèges sur la machine administrée.
+A local account without privileges on the managed machine.
 
-- Il ne peut ni lire la clé privée machine, ni modifier la politique
-  locale, le catalogue accepté, l'état anti-rejeu ou le journal d'audit
-  (permissions fichiers du compte de service, ADR 0003).
-- Il ne peut pas utiliser l'agent comme élévation de privilèges : l'agent
-  tourne non privilégié et le helper privilégié ne reçoit que des requêtes
-  typées et validées, jamais de commande libre (ADR 0003).
-- Le mode standalone local applique les mêmes règles de confiance que le
-  mode distant ; il n'est pas un contournement.
+- They can neither read the machine private key, nor modify the local policy, the accepted catalogue, the anti-replay state or the audit log (file permissions of the service account, ADR 0003).
+- They cannot use the agent as a privilege escalation: the agent runs non-privileged and the privileged helper receives only typed and validated requests, never a free command (ADR 0003).
+- Local standalone mode applies the same trust rules as remote mode; it is not a bypass.
 
-### 4.6 Agent compromis
+### 4.6 Compromised agent
 
-Le binaire ou le processus agent est compromis (vulnérabilité d'exécution,
-dépendance compromise).
+The agent binary or process is compromised (execution vulnerability, compromised dependency).
 
-- Hors promesse pour la machine concernée : un agent compromis peut
-  mentir sur ses résultats et abuser des droits de son compte de service.
-- Containment par conception : compte non privilégié, helper minimal
-  séparé, aucune clé de signature globale sur la machine (seule la clé
-  d'identité machine y réside, révocable côté serveur), limites de
-  ressources et de sortie.
-- La chaîne de build et de mise à jour signée (ADR 0002) est la défense
-  principale ; elle doit être traitée comme une surface critique.
+- Out of promise for the machine concerned: a compromised agent can lie about its results and abuse the rights of its service account.
+- Containment by design: non-privileged account, separate minimal helper, no global signing key on the machine (only the machine identity key resides there, revocable on the server side), resource and output limits.
+- The signed build and update chain (ADR 0002) is the principal defence; it must be treated as a critical surface.
 
-## 5. Pouvoirs résiduels acceptés d'un serveur compromis
+## 5. Accepted residual powers of a compromised server
 
-Ces pouvoirs sont **acceptés et documentés**, pas niés. Les réduire est un
-objectif de conception ; les prétendre inexistants serait faux.
+These powers are **accepted and documented**, not denied. Reducing them is a design objective; pretending they do not exist would be false.
 
-| Pouvoir résiduel | Description | Mitigations |
+| Residual power | Description | Mitigations |
 |---|---|---|
-| Déclenchement read-only | Déclencher à volonté les commandes read-only autorisées par le catalogue et la politique locale | Politique locale restrictive par défaut ; rate-limit local par commande et global ; quotas de jobs |
-| Exfiltration d'inventaire | Lire tout ce que les commandes read-only autorisées retournent (inventaire, volumes, services, processus selon politique) | Politique locale : n'autoriser que le nécessaire ; classification du risque par commande dans le catalogue ; journalisation locale de chaque collecte |
-| Déni de service par saturation | Inonder l'agent de jobs, de gros paramètres ou de catalogues à vérifier | Limites locales : concurrence maximale, taille de paramètres et de résultats, timeouts, backoff, rejet sans exécution au-delà des quotas |
-| Refus de service | Ne plus proposer de jobs, ne plus relayer les résultats, retenir un catalogue plus récent | Accepté : l'agent reste fonctionnel en standalone ; l'anti-rollback empêche le retour en arrière, pas la rétention |
-| Observation des métadonnées | Connaître le rythme de connexion, la version d'agent, les capacités annoncées | Minimiser les capacités annoncées au nécessaire ; pas de secret dans le heartbeat |
+| Read-only triggering | Triggering at will the read-only commands authorised by the catalogue and local policy | Restrictive local policy by default; local rate limit per command and globally; job quotas |
+| Inventory exfiltration | Reading everything the authorised read-only commands return (inventory, volumes, services, processes according to policy) | Local policy: authorise only what is necessary; risk classification per command in the catalogue; local logging of every collection |
+| Denial of service by saturation | Flooding the agent with jobs, large parameters or catalogues to verify | Local limits: maximum concurrency, parameter and result sizes, timeouts, backoff, rejection without execution beyond quotas |
+| Refusal of service | No longer proposing jobs, no longer relaying results, withholding a newer catalogue | Accepted: the agent remains functional standalone; anti-rollback prevents moving backwards, not withholding |
+| Metadata observation | Knowing the connection rhythm, agent version, announced capabilities | Minimise announced capabilities to what is necessary; no secret in the heartbeat |
 
-En revanche, un serveur compromis ne peut **pas** : exécuter une commande
-absente du catalogue ou du binaire, dépasser le read-only sans autorisation
-opérateur signée, modifier la politique locale, rétrograder le catalogue,
-rejouer un job déjà traité, pousser une mise à jour, ni enrôler une
-nouvelle machine.
+By contrast, a compromised server **cannot**: execute a command absent from the catalogue or the binary, exceed read-only without a signed operator authorisation, modify local policy, downgrade the catalogue, replay an already processed job, push an update, nor enrol a new machine.
 
-## 6. Anti-rejeu et idempotence
+## 6. Anti-replay and idempotence
 
-- Chaque job porte un identifiant unique et un nonce ; l'agent persiste
-  l'état des jobs traités (reçu, en cours, terminé, rejeté) avant et après
-  exécution, de façon à survivre à un crash ou à une reconnexion.
-- Un job déjà terminé n'est jamais réexécuté : sa retransmission retourne
-  le résultat connu ou un rejet explicite, jamais une seconde exécution.
-- Un job interrompu par un crash est marqué comme tel ; sa reprise éventuelle
-  exige une nouvelle autorisation pour les opérations sensibles.
-- Les nonces d'autorisation opérateur sont à usage unique et persistés
-  jusqu'à expiration de l'autorisation correspondante.
+- Every job carries a unique identifier and a nonce; the agent persists the state of processed jobs (received, running, completed, rejected) before and after execution, so as to survive a crash or a reconnection.
+- A job that has already completed is never re-executed: its retransmission returns the known result or an explicit rejection, never a second execution.
+- A job interrupted by a crash is marked as such; any resumption requires new authorisation for sensitive operations.
+- Operator authorisation nonces are single-use and persisted until expiry of the corresponding authorisation.
 
-## 7. Hors périmètre
+## 7. Out of scope
 
-- Compromission du noyau ou d'un compte administrateur/root de la machine.
-- Attaques physiques et canaux auxiliaires matériels.
-- Sécurité du backoffice lui-même (interface, base de données, comptes
-  utilisateurs du serveur) : Sealrun définit le contrat agent, pas le
-  serveur.
-- Confidentialité des résultats une fois transmis à un serveur légitime :
-  c'est la responsabilité de l'exploitant du serveur.
+- Compromise of the kernel or of a local administrator/root account of the machine.
+- Physical attacks and hardware side channels.
+- Security of the backoffice itself (interface, database, server user accounts): Sealrun defines the agent contract, not the server.
+- Confidentiality of results once transmitted to a legitimate server: this is the responsibility of the server operator.
 
-## 8. Révision
+## 8. Revision
 
-Ce document est revu à chaque phase de la roadmap et à chaque ajout de
-commande dépassant le read-only. Les tests négatifs de la v0.1 (ADR 0004)
-sont la première vérification automatisée des sections 1 et 5.
+This document is reviewed at each roadmap phase and at each addition of a command exceeding read-only. The v0.1 negative tests (ADR 0004) are the first automated verification of sections 1 and 5.

@@ -1,0 +1,10 @@
+/sealrun
+/sealrun.exe
+*.exe
+*.test
+*.out
+/dist/
+.DS_Store
+.idea/
+.vscode/
+.env

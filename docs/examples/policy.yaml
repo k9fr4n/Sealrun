@@ -1,0 +1,20 @@
+# Example Sealrun local policy.
+#
+# This file ships in the repository as documentation only. It is not
+# installed, embedded or read automatically, and it is never used as a
+# fallback: a machine without a policy refuses everything.
+#
+# To use it, copy it to the policy location for your operating system
+# (Linux: /etc/sealrun/policy.yaml; Windows:
+# %ProgramData%\Sealrun\policy.yaml), edit it with a text editor, and
+# protect it with the permissions documented in docs/policy.md: only
+# administrators may write it.
+version: 1
+mode: read-only
+allowed_commands:
+  - system.info
+limits:
+  max_parallel_jobs: 1
+  default_timeout_seconds: 30
+  max_timeout_seconds: 300
+  max_output_bytes: 1048576

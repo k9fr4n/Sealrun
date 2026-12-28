@@ -1,0 +1,625 @@
+// Package policy implements the read-only local policy: the
+// machine-local veto, independent of the server and of the catalogue,
+// that decides which catalogue commands may run on this machine and
+// within which limits.
+//
+// Loading is fail-closed. A missing policy file is policy_missing;
+// every other defect (unreadable or non-regular file, oversize file,
+// invalid UTF-8 or BOM, YAML syntax or structure errors, unknown
+// fields, duplicate keys, anchors, aliases, merge keys, explicit
+// tags, multiple documents, schema or bounds violations) is
+// policy_invalid. On any error Load and Parse return a nil *Policy:
+// there is no fallback policy, no partially filled policy and no
+// degraded mode. An invalid or missing policy therefore refuses all
+// execution; the runner (a later issue) must refuse execution when
+// loading fails.
+//
+// A Policy is immutable after load: its fields are unexported, there
+// are no setters, AllowedCommands returns a copy and Limits returns a
+// value. This package contains no logging, no goroutines, no network
+// access, no environment access and no global state, and no code path
+// writes to the policy file: the local administrator edits the file
+// with a text editor, and a change takes effect on the next process
+// invocation.
+package policy
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
+	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"gopkg.in/yaml.v3"
+)
+
+// Mode is the policy mode: read-only or operate.
+type Mode string
+
+// Policy modes. Both modes refuse sensitive commands in v0.1: there is
+// no operator authorisation mechanism yet, so operate grants nothing
+// beyond read-only today. The distinction is parsed and preserved so
+// the file format does not change when the mechanism arrives.
+const (
+	ModeReadOnly Mode = "read-only"
+	ModeOperate  Mode = "operate"
+)
+
+// Limits holds the validated policy limits, after defaults have been
+// applied to omitted optional fields.
+type Limits struct {
+	// MaxParallelJobs bounds concurrent executions (1..16, default 1).
+	MaxParallelJobs int
+	// DefaultTimeoutSeconds is validated (1..3600, default 30) but
+	// reserved for future job duration requests: it has no effect on
+	// execution in v0.1.
+	DefaultTimeoutSeconds int
+	// MaxTimeoutSeconds caps every command timeout (1..3600, default 300).
+	MaxTimeoutSeconds int
+	// MaxOutputBytes bounds serialised output size (1024..67108864,
+	// default 1048576).
+	MaxOutputBytes int
+}
+
+// Policy is a validated local policy. It is immutable after load: all
+// fields are unexported and there is no setter or reload API.
+type Policy struct {
+	mode            Mode
+	allowedCommands []string
+	allowedSet      map[string]struct{}
+	limits          Limits
+}
+
+// Decision is the outcome of Authorize. ReasonCode is empty if and
+// only if Allowed is true; on refusal it equals the code of the
+// returned rejection error.
+type Decision struct {
+	// Allowed reports whether the command may run.
+	Allowed bool
+	// ReasonCode is the rejection reason code, or "" when allowed.
+	ReasonCode string
+}
+
+const (
+	maxPolicyBytes     = 65536
+	maxAllowedCommands = 256
+	maxCommandIDLength = 128
+
+	defaultMaxParallelJobs       = 1
+	defaultDefaultTimeoutSeconds = 30
+	defaultMaxTimeoutSeconds     = 300
+	defaultMaxOutputBytes        = 1048576
+
+	minMaxParallelJobs = 1
+	maxMaxParallelJobs = 16
+	minTimeoutSeconds  = 1
+	maxTimeoutSeconds  = 3600
+	minMaxOutputBytes  = 1024
+	maxMaxOutputBytes  = 67108864
+)
+
+// Load reads, strictly validates and returns the policy at path. It
+// follows symlinks (configuration management legitimately symlinks
+// config); the target must be a regular file of at most 65536 bytes.
+// A missing file (including a dangling symlink or a missing parent
+// directory) fails with policy_missing; an empty path, a non-regular
+// file, an unreadable or oversize file and every content defect fail
+// with policy_invalid. On any error the returned policy is nil.
+func Load(path string) (*Policy, error) {
+	if path == "" {
+		return nil, policyInvalid("policy path is empty")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, policyMissing()
+		}
+		return nil, policyInvalid("cannot stat policy file")
+	}
+	// Stat follows symlinks, so a symlink to a regular file is
+	// acceptable; a directory, device or FIFO is not.
+	if info.IsDir() || !info.Mode().IsRegular() {
+		return nil, policyInvalid("policy path is not a regular file")
+	}
+	if info.Size() > maxPolicyBytes {
+		return nil, policyInvalid("file exceeds 65536 bytes")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, policyMissing()
+		}
+		return nil, policyInvalid("cannot read policy file")
+	}
+	defer func() { _ = file.Close() }()
+	// Read at most one byte past the cap so the size limit holds even
+	// if the file grows between stat and read.
+	data, err := io.ReadAll(io.LimitReader(file, maxPolicyBytes+1))
+	if err != nil {
+		return nil, policyInvalid("cannot read policy file")
+	}
+	if len(data) > maxPolicyBytes {
+		return nil, policyInvalid("file exceeds 65536 bytes")
+	}
+	return Parse(data)
+}
+
+// Parse strictly validates policy bytes and returns the validated
+// policy. It applies the same size, UTF-8, BOM and schema rules as
+// Load. On any error the returned policy is nil. Parse neither
+// retains nor mutates the caller's slice.
+func Parse(data []byte) (*Policy, error) {
+	if len(data) > maxPolicyBytes {
+		return nil, policyInvalid("file exceeds 65536 bytes")
+	}
+	if bytes.HasPrefix(data, []byte{0xEF, 0xBB, 0xBF}) {
+		return nil, policyInvalid("UTF-8 BOM is not allowed")
+	}
+	if !utf8.Valid(data) {
+		return nil, policyInvalid("invalid UTF-8")
+	}
+	// Work on a copy so the caller's slice is never retained.
+	copied := append([]byte(nil), data...)
+	if err := structuralPass(copied); err != nil {
+		return nil, err
+	}
+	raw, err := typedPass(copied)
+	if err != nil {
+		return nil, err
+	}
+	return validate(raw)
+}
+
+// Mode returns the policy mode, or "" for a nil policy.
+func (p *Policy) Mode() Mode {
+	if p == nil {
+		return ""
+	}
+	return p.mode
+}
+
+// AllowedCommands returns a copy of the allowed command IDs in file
+// order, or nil for a nil policy. Mutating the returned slice does
+// not affect the policy.
+func (p *Policy) AllowedCommands() []string {
+	if p == nil {
+		return nil
+	}
+	out := make([]string, len(p.allowedCommands))
+	copy(out, p.allowedCommands)
+	return out
+}
+
+// Limits returns a value copy of the validated limits (with defaults
+// applied), or the zero Limits for a nil policy.
+func (p *Policy) Limits() Limits {
+	if p == nil {
+		return Limits{}
+	}
+	return p.limits
+}
+
+// Authorize decides whether cmd may run under this policy, checking
+// in this precedence order: (1) the command descriptor is well-formed
+// (catalogue_invalid otherwise), (2) the command ID is listed
+// (policy_command_not_allowed otherwise), (3) the risk is acceptable
+// in v0.1. Sensitive commands are refused in both modes in v0.1 with
+// policy_sensitive_not_authorised: operate grants nothing beyond
+// read-only until an operator authorisation mechanism exists. A nil
+// policy refuses with policy_missing. On refusal the error code
+// equals Decision.ReasonCode; on allow the error is nil and
+// ReasonCode is empty. Platforms and Parameters are ignored: they
+// belong to the catalogue and runner gates.
+func (p *Policy) Authorize(cmd catalogue.Command) (Decision, error) {
+	if p == nil {
+		return refuse(rejection.CodePolicyMissing, "policy file is missing")
+	}
+	if !validDescriptor(cmd) {
+		return refuse(rejection.CodeCatalogueInvalid, "catalogue command descriptor is invalid")
+	}
+	if _, ok := p.allowedSet[cmd.ID]; !ok {
+		// The ID is echoed only here, after it has passed the
+		// descriptor (ID pattern) check above.
+		return refuse(rejection.CodePolicyCommandNotAllowed,
+			"command %q is not allowed by local policy", cmd.ID)
+	}
+	if cmd.Risk == "sensitive" {
+		if p.mode == ModeOperate {
+			return refuse(rejection.CodePolicySensitiveNotAuthorised,
+				"command %q is sensitive and operator authorisation is not available in this version", cmd.ID)
+		}
+		return refuse(rejection.CodePolicySensitiveNotAuthorised,
+			"command %q is sensitive and policy mode is read-only", cmd.ID)
+	}
+	return Decision{Allowed: true, ReasonCode: ""}, nil
+}
+
+// EffectiveTimeout returns min(cmd.MaxTimeoutSeconds,
+// limits.MaxTimeoutSeconds) seconds, for a well-formed descriptor and
+// a non-nil policy; it returns 0 otherwise (nil policy or malformed
+// descriptor). DefaultTimeoutSeconds plays no part in the computation
+// in v0.1. A zero timeout must never be treated as "no timeout": the
+// runner authorises first and never executes on a refusal or on a
+// zero effective timeout. No policy value can make the result exceed
+// the catalogue maximum.
+func (p *Policy) EffectiveTimeout(cmd catalogue.Command) time.Duration {
+	if p == nil || !validDescriptor(cmd) {
+		return 0
+	}
+	seconds := cmd.MaxTimeoutSeconds
+	if p.limits.MaxTimeoutSeconds < seconds {
+		seconds = p.limits.MaxTimeoutSeconds
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+func refuse(code, format string, args ...any) (Decision, error) {
+	return Decision{Allowed: false, ReasonCode: code}, rejection.New(code, format, args...)
+}
+
+func policyMissing() error {
+	return rejection.New(rejection.CodePolicyMissing, "policy file is missing")
+}
+
+// policyInvalid builds a policy_invalid rejection whose message names
+// the field or rule but never the offending value, file content or
+// raw parser error text.
+func policyInvalid(rule string) error {
+	return rejection.New(rejection.CodePolicyInvalid, "policy is invalid: %s", rule)
+}
+
+// validDescriptor reports whether a catalogue command descriptor is
+// well-formed enough for policy decisions: the ID matches the command
+// ID pattern, the risk is exactly "read-only" or "sensitive", and the
+// catalogue timeout is within 1..3600. It guards programming errors
+// in callers; a verified catalogue from the catalogue package can
+// never produce a malformed descriptor.
+func validDescriptor(cmd catalogue.Command) bool {
+	if !isCommandIDPattern(cmd.ID) {
+		return false
+	}
+	if cmd.Risk != "read-only" && cmd.Risk != "sensitive" {
+		return false
+	}
+	if cmd.MaxTimeoutSeconds < 1 || cmd.MaxTimeoutSeconds > 3600 {
+		return false
+	}
+	return true
+}
+
+// isCommandIDPattern reports whether s matches
+// ^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$.
+func isCommandIDPattern(s string) bool {
+	if s == "" {
+		return false
+	}
+	segments := strings.Split(s, ".")
+	if len(segments) < 2 {
+		return false
+	}
+	for _, segment := range segments {
+		if segment == "" {
+			return false
+		}
+		if segment[0] < 'a' || segment[0] > 'z' {
+			return false
+		}
+		for i := 1; i < len(segment); i++ {
+			c := segment[i]
+			if !('a' <= c && c <= 'z' || '0' <= c && c <= '9') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+type rawLimits struct {
+	MaxParallelJobs       *int `yaml:"max_parallel_jobs"`
+	DefaultTimeoutSeconds *int `yaml:"default_timeout_seconds"`
+	MaxTimeoutSeconds     *int `yaml:"max_timeout_seconds"`
+	MaxOutputBytes        *int `yaml:"max_output_bytes"`
+}
+
+type rawPolicy struct {
+	Version         *int       `yaml:"version"`
+	Mode            *string    `yaml:"mode"`
+	AllowedCommands *[]string  `yaml:"allowed_commands"`
+	Limits          *rawLimits `yaml:"limits"`
+}
+
+// structuralPass decodes the bytes into a YAML node tree and rejects
+// every structural defect the typed decoder cannot reliably reject:
+// syntax via the parser, empty or multiple documents, a non-mapping
+// root, anchors, aliases, merge keys, explicit tags, non-string or
+// complex mapping keys, duplicate keys, unknown fields at the two
+// known levels, and field values whose YAML tag or spelling is not
+// the pinned decimal-integer or string form (which also rejects
+// explicit nulls, quoted numbers, floats, booleans and unit suffixes).
+func structuralPass(data []byte) error {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	var doc yaml.Node
+	if err := dec.Decode(&doc); err != nil {
+		if err == io.EOF {
+			return policyInvalid("empty document")
+		}
+		return policyInvalid("invalid YAML syntax")
+	}
+	var extra yaml.Node
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return policyInvalid("multiple documents are not allowed")
+		}
+		return policyInvalid("invalid YAML syntax")
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 {
+		return policyInvalid("top level must be a mapping")
+	}
+	root := doc.Content[0]
+	if err := walkNodes(root); err != nil {
+		return err
+	}
+	if root.Kind != yaml.MappingNode || root.Tag != "!!map" {
+		return policyInvalid("top level must be a mapping")
+	}
+	for i := 0; i < len(root.Content); i += 2 {
+		key := root.Content[i].Value
+		value := root.Content[i+1]
+		switch key {
+		case "version":
+			if err := checkDecimalInt(value, "version must be a decimal integer"); err != nil {
+				return err
+			}
+		case "mode":
+			if err := checkString(value, "mode must be a string"); err != nil {
+				return err
+			}
+		case "allowed_commands":
+			if err := checkStringSequence(value); err != nil {
+				return err
+			}
+		case "limits":
+			if err := checkLimits(value); err != nil {
+				return err
+			}
+		default:
+			return policyInvalid("unknown field")
+		}
+	}
+	return nil
+}
+
+// walkNodes rejects anchors, aliases, explicit tags, merge keys,
+// non-string or complex mapping keys and duplicate mapping keys
+// anywhere in the tree.
+func walkNodes(node *yaml.Node) error {
+	if node == nil {
+		return nil
+	}
+	if node.Anchor != "" {
+		return policyInvalid("anchor is not allowed")
+	}
+	if node.Kind == yaml.AliasNode || node.Alias != nil {
+		return policyInvalid("alias is not allowed")
+	}
+	if node.Style&yaml.TaggedStyle != 0 {
+		return policyInvalid("explicit tag is not allowed")
+	}
+	switch node.Kind {
+	case yaml.MappingNode:
+		seen := make(map[string]struct{}, len(node.Content)/2)
+		for i := 0; i < len(node.Content); i += 2 {
+			key := node.Content[i]
+			value := node.Content[i+1]
+			if key.Tag == "!!merge" {
+				return policyInvalid("merge key is not allowed")
+			}
+			if key.Kind != yaml.ScalarNode || key.Tag != "!!str" {
+				return policyInvalid("mapping key must be a string")
+			}
+			if err := walkNodes(key); err != nil {
+				return err
+			}
+			if _, dup := seen[key.Value]; dup {
+				return policyInvalid("duplicate key")
+			}
+			seen[key.Value] = struct{}{}
+			if err := walkNodes(value); err != nil {
+				return err
+			}
+		}
+	case yaml.SequenceNode:
+		for _, child := range node.Content {
+			if err := walkNodes(child); err != nil {
+				return err
+			}
+		}
+	case yaml.ScalarNode:
+		// Leaf: anchor, alias and tag checks above suffice.
+	default:
+		return policyInvalid("invalid YAML structure")
+	}
+	return nil
+}
+
+func checkDecimalInt(node *yaml.Node, rule string) error {
+	if node.Kind != yaml.ScalarNode || node.Tag != "!!int" || !isDecimalInteger(node.Value) {
+		return policyInvalid(rule)
+	}
+	return nil
+}
+
+func checkString(node *yaml.Node, rule string) error {
+	if node.Kind != yaml.ScalarNode || node.Tag != "!!str" {
+		return policyInvalid(rule)
+	}
+	return nil
+}
+
+func checkStringSequence(node *yaml.Node) error {
+	if node.Kind != yaml.SequenceNode || node.Tag != "!!seq" {
+		return policyInvalid("allowed_commands must be a list")
+	}
+	for _, entry := range node.Content {
+		if entry.Kind != yaml.ScalarNode || entry.Tag != "!!str" {
+			return policyInvalid("allowed_commands entries must be strings")
+		}
+	}
+	return nil
+}
+
+func checkLimits(node *yaml.Node) error {
+	if node.Kind != yaml.MappingNode || node.Tag != "!!map" {
+		return policyInvalid("limits must be a mapping")
+	}
+	for i := 0; i < len(node.Content); i += 2 {
+		key := node.Content[i].Value
+		value := node.Content[i+1]
+		switch key {
+		case "max_parallel_jobs", "default_timeout_seconds",
+			"max_timeout_seconds", "max_output_bytes":
+			if err := checkDecimalInt(value, key+" must be a decimal integer"); err != nil {
+				return err
+			}
+		default:
+			return policyInvalid("unknown field")
+		}
+	}
+	return nil
+}
+
+// isDecimalInteger reports whether s matches ^-?(0|[1-9][0-9]*)$:
+// decimal integers only, no hex, octal, signs other than a leading
+// minus, underscores, fractions or unit suffixes.
+func isDecimalInteger(s string) bool {
+	if s == "" {
+		return false
+	}
+	i := 0
+	if s[0] == '-' {
+		if len(s) == 1 {
+			return false
+		}
+		i = 1
+	}
+	if s[i] == '0' {
+		return len(s) == i+1
+	}
+	if s[i] < '1' || s[i] > '9' {
+		return false
+	}
+	for ; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// typedPass decodes the same bytes with strict known-fields decoding
+// into pointer fields (so presence vs absence is observable) and
+// confirms there is no second document.
+func typedPass(data []byte) (*rawPolicy, error) {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	var raw rawPolicy
+	if err := dec.Decode(&raw); err != nil {
+		if err == io.EOF {
+			return nil, policyInvalid("empty document")
+		}
+		return nil, policyInvalid("invalid YAML syntax")
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return nil, policyInvalid("multiple documents are not allowed")
+		}
+		return nil, policyInvalid("invalid YAML syntax")
+	}
+	return &raw, nil
+}
+
+// validate applies required-field, enum, ID, duplicate, count and
+// bounds rules to the typed decoding, then defaults.
+func validate(raw *rawPolicy) (*Policy, error) {
+	if raw.Version == nil {
+		return nil, policyInvalid("version is required")
+	}
+	if *raw.Version != 1 {
+		return nil, policyInvalid("version must be 1")
+	}
+	if raw.Mode == nil {
+		return nil, policyInvalid("mode is required")
+	}
+	mode := Mode(*raw.Mode)
+	if mode != ModeReadOnly && mode != ModeOperate {
+		return nil, policyInvalid("mode must be read-only or operate")
+	}
+	if raw.AllowedCommands == nil {
+		return nil, policyInvalid("allowed_commands is required")
+	}
+	allowed := *raw.AllowedCommands
+	if len(allowed) > maxAllowedCommands {
+		return nil, policyInvalid("allowed_commands exceeds 256 entries")
+	}
+	allowedSet := make(map[string]struct{}, len(allowed))
+	for _, id := range allowed {
+		if len(id) > maxCommandIDLength || !isCommandIDPattern(id) {
+			return nil, policyInvalid("allowed_commands contains an invalid command ID")
+		}
+		if _, dup := allowedSet[id]; dup {
+			return nil, policyInvalid("duplicate entry in allowed_commands")
+		}
+		allowedSet[id] = struct{}{}
+	}
+	limits := Limits{
+		MaxParallelJobs:       defaultMaxParallelJobs,
+		DefaultTimeoutSeconds: defaultDefaultTimeoutSeconds,
+		MaxTimeoutSeconds:     defaultMaxTimeoutSeconds,
+		MaxOutputBytes:        defaultMaxOutputBytes,
+	}
+	if raw.Limits != nil {
+		if raw.Limits.MaxParallelJobs != nil {
+			v := *raw.Limits.MaxParallelJobs
+			if v < minMaxParallelJobs || v > maxMaxParallelJobs {
+				return nil, policyInvalid("max_parallel_jobs is outside 1..16")
+			}
+			limits.MaxParallelJobs = v
+		}
+		if raw.Limits.DefaultTimeoutSeconds != nil {
+			v := *raw.Limits.DefaultTimeoutSeconds
+			if v < minTimeoutSeconds || v > maxTimeoutSeconds {
+				return nil, policyInvalid("default_timeout_seconds is outside 1..3600")
+			}
+			limits.DefaultTimeoutSeconds = v
+		}
+		if raw.Limits.MaxTimeoutSeconds != nil {
+			v := *raw.Limits.MaxTimeoutSeconds
+			if v < minTimeoutSeconds || v > maxTimeoutSeconds {
+				return nil, policyInvalid("max_timeout_seconds is outside 1..3600")
+			}
+			limits.MaxTimeoutSeconds = v
+		}
+		if raw.Limits.MaxOutputBytes != nil {
+			v := *raw.Limits.MaxOutputBytes
+			if v < minMaxOutputBytes || v > maxMaxOutputBytes {
+				return nil, policyInvalid("max_output_bytes is outside 1024..67108864")
+			}
+			limits.MaxOutputBytes = v
+		}
+	}
+	if limits.DefaultTimeoutSeconds > limits.MaxTimeoutSeconds {
+		return nil, policyInvalid("default_timeout_seconds must not exceed max_timeout_seconds")
+	}
+	copied := make([]string, len(allowed))
+	copy(copied, allowed)
+	return &Policy{
+		mode:            mode,
+		allowedCommands: copied,
+		allowedSet:      allowedSet,
+		limits:          limits,
+	}, nil
+}

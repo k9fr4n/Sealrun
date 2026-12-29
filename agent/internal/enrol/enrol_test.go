@@ -1,6 +1,7 @@
 package enrol
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/json"
@@ -129,7 +130,7 @@ func TestRunMalformedTokenAuditedNoNetworkShape(t *testing.T) {
 	stateDir := t.TempDir()
 	opts := baseOptions(stateDir)
 	opts.TokenReader = strings.NewReader("short")
-	res := Run(nil, opts)
+	res := Run(context.Background(), opts)
 	if res.ExitCode != 3 || res.Code != rejection.CodeEnrolmentRejected {
 		t.Fatalf("result = %+v, want exit 3 enrolment_rejected", res)
 	}
@@ -149,7 +150,7 @@ func TestRunAuditUnavailableBeforeIdentity(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(stateDir, "audit.log"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	res := Run(nil, baseOptions(stateDir))
+	res := Run(context.Background(), baseOptions(stateDir))
 	if res.ExitCode != 3 || res.Code != rejection.CodeAuditUnavailable {
 		t.Fatalf("result = %+v, want exit 3 audit_unavailable", res)
 	}
@@ -164,7 +165,7 @@ func TestRunConfigErrorAuditedWhenStateKnown(t *testing.T) {
 	opts := baseOptions(stateDir)
 	opts.ConfigError = rejection.New(rejection.CodeConfigMissing, "config file is missing")
 	opts.AuditStateDir = stateDir
-	res := Run(nil, opts)
+	res := Run(context.Background(), opts)
 	if res.ExitCode != 3 || res.Code != rejection.CodeConfigMissing {
 		t.Fatalf("result = %+v, want exit 3 config_missing", res)
 	}
@@ -179,7 +180,7 @@ func TestRunConfigErrorNoAuditStateNoEntry(t *testing.T) {
 	opts := baseOptions(stateDir)
 	opts.ConfigError = rejection.New(rejection.CodeConfigInvalid, "config is invalid: server.url is invalid")
 	opts.AuditStateDir = ""
-	res := Run(nil, opts)
+	res := Run(context.Background(), opts)
 	if res.ExitCode != 3 || res.Code != rejection.CodeConfigInvalid {
 		t.Fatalf("result = %+v, want exit 3 config_invalid", res)
 	}

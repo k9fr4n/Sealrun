@@ -85,9 +85,6 @@ func runExchangeAndPersist(ctx context.Context, opts Options, in exchangeInput) 
 		fingerprint:    cfg.Server.CAFingerprint,
 		nowFn:          opts.now,
 	}
-	if proxyURL != nil && proxyURL.Scheme == "https" {
-		verifier.proxyHostname = proxyURL.Hostname()
-	}
 	transport := buildTransport(proxyURL, verifier)
 	client := &http.Client{
 		Transport: transport,

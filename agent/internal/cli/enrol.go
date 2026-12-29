@@ -41,8 +41,15 @@ type enrolSuccessOutput struct {
 }
 
 func runEnrol(rest []string, stdout, stderr io.Writer, seams phase2Seams, goos, goarch string) int {
-	if handled, code := helpHandled(rest, stdout, stderr); handled {
-		return code
+	// Help is handled locally (not via helpHandled) so an extra
+	// argument after --help is never echoed: it could be a token
+	// value mistakenly placed on the command line.
+	if len(rest) > 0 && (rest[0] == "--help" || rest[0] == "-h") {
+		if len(rest) > 1 {
+			return usageError(stderr, "unexpected argument after --help")
+		}
+		fmt.Fprint(stdout, usageText)
+		return 0
 	}
 	values, tokenStdin, forceReenrol, ok, code := parseEnrolFlags(rest, stderr)
 	if !ok {

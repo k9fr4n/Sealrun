@@ -1,6 +1,7 @@
 package enrol
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -103,7 +104,7 @@ func TestHappyPathArtefactsAuditAndRequest(t *testing.T) {
 	opts := baseOptions(stateDir)
 	opts.Config.Server.URL = fx.url()
 	opts.Config.Server.CAFingerprint = fx.fingerprint()
-	res := Run(nil, opts)
+	res := Run(context.Background(), opts)
 
 	if res.ExitCode != 0 || res.Status != "enrolled" {
 		t.Fatalf("result = %+v, want enrolled exit 0", res)
@@ -236,7 +237,7 @@ func TestHappyPathTokenFile(t *testing.T) {
 	opts.Config.Server.CAFingerprint = fx.fingerprint()
 	opts.TokenReader = nil
 	opts.TokenFilePath = tokenPath
-	res := Run(nil, opts)
+	res := Run(context.Background(), opts)
 	if res.ExitCode != 0 {
 		t.Fatalf("result = %+v, want enrolled", res)
 	}
@@ -260,7 +261,7 @@ func TestAlreadyEnrolledRefusalNoNetwork(t *testing.T) {
 	opts.Config.Server.URL = fx.url()
 	opts.Config.Server.CAFingerprint = fx.fingerprint()
 	opts.TokenReader = strings.NewReader(strings.Repeat("z", 24))
-	res2 := Run(nil, opts)
+	res2 := Run(context.Background(), opts)
 	if res2.ExitCode != 3 || res2.Code != rejection.CodeEnrolmentRejected {
 		t.Fatalf("second result = %+v, want exit 3 enrolment_rejected", res2)
 	}
@@ -289,7 +290,7 @@ func TestForceReenrolSwapsAndReusesIdentity(t *testing.T) {
 	opts.Config.Server.URL = fx.url()
 	opts.Config.Server.CAFingerprint = fx.fingerprint()
 	opts.ForceReenrol = true
-	res2 := Run(nil, opts)
+	res2 := Run(context.Background(), opts)
 	if res2.ExitCode != 0 || res2.MachineID != firstMachine {
 		t.Fatalf("force result = %+v, want enrolled same machine", res2)
 	}
@@ -340,7 +341,7 @@ func TestFailedForceLeavesOldIntact(t *testing.T) {
 			opts.Config.Server.URL = fx.url()
 			opts.Config.Server.CAFingerprint = fx.fingerprint()
 			opts.ForceReenrol = true
-			res2 := Run(nil, opts)
+			res2 := Run(context.Background(), opts)
 			if res2.ExitCode == 0 {
 				t.Fatalf("force result = %+v, want failure", res2)
 			}
@@ -392,7 +393,7 @@ func TestCorruptEnrolmentVariants(t *testing.T) {
 			opts := baseOptions(stateDir)
 			opts.Config.Server.URL = fx.url()
 			opts.Config.Server.CAFingerprint = fx.fingerprint()
-			res2 := Run(nil, opts)
+			res2 := Run(context.Background(), opts)
 			if res2.ExitCode != 3 || res2.Code != rejection.CodeIdentityInvalid {
 				t.Fatalf("result = %+v, want exit 3 identity_invalid", res2)
 			}
@@ -426,7 +427,7 @@ func TestCorruptForceRecovery(t *testing.T) {
 	opts.Config.Server.URL = fx.url()
 	opts.Config.Server.CAFingerprint = fx.fingerprint()
 	opts.ForceReenrol = true
-	res2 := Run(nil, opts)
+	res2 := Run(context.Background(), opts)
 	if res2.ExitCode != 0 {
 		t.Fatalf("force recovery = %+v, want enrolled", res2)
 	}
@@ -448,7 +449,7 @@ func TestStagingAndPreviousRecovery(t *testing.T) {
 		opts := baseOptions(stateDir)
 		opts.Config.Server.URL = fx.url()
 		opts.Config.Server.CAFingerprint = fx.fingerprint()
-		res := Run(nil, opts)
+		res := Run(context.Background(), opts)
 		if res.ExitCode != 0 {
 			t.Fatalf("res = %+v", res)
 		}
@@ -470,7 +471,7 @@ func TestStagingAndPreviousRecovery(t *testing.T) {
 		opts := baseOptions(stateDir)
 		opts.Config.Server.URL = fx.url()
 		opts.Config.Server.CAFingerprint = fx.fingerprint()
-		res2 := Run(nil, opts)
+		res2 := Run(context.Background(), opts)
 		if res2.ExitCode != 3 || res2.Code != rejection.CodeEnrolmentRejected {
 			t.Fatalf("res2 = %+v, want already-enrolled refusal after restore", res2)
 		}
@@ -494,7 +495,7 @@ func TestStagingAndPreviousRecovery(t *testing.T) {
 		opts := baseOptions(stateDir)
 		opts.Config.Server.URL = fx.url()
 		opts.Config.Server.CAFingerprint = fx.fingerprint()
-		res2 := Run(nil, opts)
+		res2 := Run(context.Background(), opts)
 		if res2.ExitCode != 3 || res2.Code != rejection.CodeEnrolmentRejected {
 			t.Fatalf("res2 = %+v, want refusal", res2)
 		}
@@ -515,7 +516,7 @@ func TestStagingAndPreviousRecovery(t *testing.T) {
 		opts := baseOptions(stateDir)
 		opts.Config.Server.URL = fx.url()
 		opts.Config.Server.CAFingerprint = fx.fingerprint()
-		res := Run(nil, opts)
+		res := Run(context.Background(), opts)
 		if res.ExitCode != 3 || res.Code != rejection.CodeIdentityInvalid {
 			t.Fatalf("res = %+v, want identity_invalid", res)
 		}
@@ -551,7 +552,7 @@ func TestPersistenceFailureInjection(t *testing.T) {
 		opts.Config.Server.URL = fx.url()
 		opts.Config.Server.CAFingerprint = fx.fingerprint()
 		opts.persistHook = failAt("write-files")
-		res := Run(nil, opts)
+		res := Run(context.Background(), opts)
 		if res.ExitCode != 1 || res.Code != rejection.CodeEnrolmentRejected {
 			t.Fatalf("res = %+v, want exit 1 failed", res)
 		}
@@ -570,7 +571,7 @@ func TestPersistenceFailureInjection(t *testing.T) {
 		opts.Config.Server.CAFingerprint = fx.fingerprint()
 		opts.ForceReenrol = true
 		opts.persistHook = failAt("swap-new")
-		res2 := Run(nil, opts)
+		res2 := Run(context.Background(), opts)
 		if res2.ExitCode != 1 {
 			t.Fatalf("res2 = %+v, want exit 1", res2)
 		}
@@ -604,15 +605,12 @@ func TestSuccessAuditWriteFailure(t *testing.T) {
 		}
 		return &failingAuditWriter{inner: real}, nil
 	}
-	res := Run(nil, opts)
+	res := Run(context.Background(), opts)
 	if res.ExitCode != 1 || res.Code != rejection.CodeAuditUnavailable {
 		t.Fatalf("res = %+v, want exit 1 audit_unavailable", res)
 	}
 	if !strings.Contains(res.Message, "persisted but could not be audited") {
 		t.Errorf("message = %q, want plain persisted-but-not-audited statement", res.Message)
-	}
-	if !res.persisted {
-		t.Error("result does not record persistence")
 	}
 	if st, _, _ := checkExisting(stateDir); st != enrolmentValid {
 		t.Errorf("artefacts after audit-write failure = %v, want valid persisted", st)
@@ -625,7 +623,7 @@ func TestSuccessAuditWriteFailure(t *testing.T) {
 	opts2 := baseOptions(stateDir)
 	opts2.Config.Server.URL = fx.url()
 	opts2.Config.Server.CAFingerprint = fx.fingerprint()
-	res2 := Run(nil, opts2)
+	res2 := Run(context.Background(), opts2)
 	if res2.ExitCode != 3 || res2.Code != rejection.CodeEnrolmentRejected {
 		t.Fatalf("rerun = %+v, want already-enrolled refusal", res2)
 	}
@@ -640,7 +638,7 @@ func TestAuditUnavailableFixtureSeesNoRequest(t *testing.T) {
 	opts := baseOptions(stateDir)
 	opts.Config.Server.URL = fx.url()
 	opts.Config.Server.CAFingerprint = fx.fingerprint()
-	res := Run(nil, opts)
+	res := Run(context.Background(), opts)
 	if res.ExitCode != 3 || res.Code != rejection.CodeAuditUnavailable {
 		t.Fatalf("res = %+v, want exit 3 audit_unavailable", res)
 	}

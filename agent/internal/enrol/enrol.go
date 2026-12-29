@@ -139,7 +139,6 @@ type Result struct {
 	Code                string
 	Message             string
 	ExitCode            int
-	persisted           bool
 }
 
 func (o Options) now() time.Time {

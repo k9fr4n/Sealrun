@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 )
 
@@ -37,18 +36,17 @@ var errServerUntrusted = errors.New("enrol: server untrusted")
 // the origin and no plaintext path.
 type peerVerifier struct {
 	originHostname string
-	proxyHostname  string // https-proxy hostname, "" otherwise
 	fingerprint    string
 	nowFn          func() time.Time
 
 	originFailed bool
-	proxyFailed  bool
 }
 
+// verifyConnection is the tls.Config.VerifyConnection hook. The
+// https-proxy handshake (when configured) is established
+// separately by the proxy dialer with its own config, so this
+// hook only ever sees origin connections.
 func (v *peerVerifier) verifyConnection(cs tls.ConnectionState) error {
-	if v.proxyHostname != "" && strings.EqualFold(cs.ServerName, v.proxyHostname) {
-		return v.verifyProxy(cs)
-	}
 	return v.verifyOrigin(cs)
 }
 
@@ -91,32 +89,6 @@ func (v *peerVerifier) verifyOrigin(cs tls.ConnectionState) error {
 		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}); err != nil {
 		return fail(err)
-	}
-	return nil
-}
-
-// verifyProxy validates an https proxy's own certificate for the
-// proxy hostname only (system roots). This never extends to the
-// origin, whose fingerprint pinning above is unchanged. A proxy
-// TLS failure is a transport failure, not server_untrusted.
-func (v *peerVerifier) verifyProxy(cs tls.ConnectionState) error {
-	if len(cs.PeerCertificates) == 0 {
-		v.proxyFailed = true
-		return errors.New("enrol: proxy presented no certificate")
-	}
-	intermediates := x509.NewCertPool()
-	for _, cert := range cs.PeerCertificates[1:] {
-		intermediates.AddCert(cert)
-	}
-	leaf := cs.PeerCertificates[0]
-	if _, err := leaf.Verify(x509.VerifyOptions{
-		Intermediates: intermediates,
-		DNSName:       v.proxyHostname,
-		CurrentTime:   v.nowFn(),
-		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}); err != nil {
-		v.proxyFailed = true
-		return fmt.Errorf("enrol: proxy TLS verification failed: %v", err)
 	}
 	return nil
 }

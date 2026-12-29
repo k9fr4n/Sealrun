@@ -165,6 +165,8 @@ sealrun enrol (--token-file PATH | --token-stdin) [--config PATH] [--state-dir P
 
 ## What happens, in order
 
+Implemented order (fail-closed at every step):
+
 1. Load config (`config_missing`/`config_invalid` → failure;
    audited as `enrolment_failure` when a state directory is
    known without the config — the `--state-dir` flag, or the OS
@@ -172,7 +174,17 @@ sealrun enrol (--token-file PATH | --token-stdin) [--config PATH] [--state-dir P
    directory is guessed for a present-but-invalid config; that
    documented interpretation is the one place the audit path
    cannot be derived. No identity creation, no network.)
-2. Crash recovery of staging/previous directories (below), then
+2. **Open the audit log** (`<state>/audit.log`, v0.1
+   limits/rotation, state dir created `0700` if absent) and
+   verify it before any network use — and before recovery,
+   identity creation or token reading. If it cannot be opened:
+   `audit_unavailable`, exit 3, no network, token not read — an
+   enrolment that cannot be audited must not happen. (This
+   takes precedence over the already-enrolled/corrupt checks
+   below when the log is unavailable: no entry can be written
+   either way, and the CLI says so.) From here, every outcome
+   writes exactly one audit entry.
+3. Crash recovery of staging/previous directories (below), then
    check existing enrolment: valid + no `--force-reenrol` →
    `enrolment_rejected`; corrupt/partial → `identity_invalid`
    (no repair). With `--force-reenrol`, a corrupt enrolment
@@ -180,12 +192,6 @@ sealrun enrol (--token-file PATH | --token-stdin) [--config PATH] [--state-dir P
    (the documented administrator recovery); a missing/invalid
    identity still fails closed, because the identity is reused,
    never regenerated.
-3. **Open the audit log** (`<state>/audit.log`, v0.1
-   limits/rotation, state dir created `0700` if absent) and
-   verify it before anything else that matters. If it cannot be
-   opened: `audit_unavailable`, exit 3, no network, token not
-   read — an enrolment that cannot be audited must not happen.
-   From here, every outcome writes exactly one audit entry.
 4. Ensure identity (`identity.Ensure`): create if absent, reuse
    if present, `identity_invalid` if partial/corrupt.
 5. Read and shape-validate the token (above).

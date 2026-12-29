@@ -414,14 +414,6 @@ func bundleContainsFingerprint(bundle []*x509.Certificate, fingerprint string) b
 	return false
 }
 
-func certCountFingerprint(certs []*x509.Certificate) string {
-	if len(certs) == 0 {
-		return ""
-	}
-	sum := sha256.Sum256(certs[0].Raw)
-	return hex.EncodeToString(sum[:])
-}
-
 // certBindsIdentity checks the client-certificate identity
 // binding: public key, CN and the single SAN URI, and no other
 // SANs.

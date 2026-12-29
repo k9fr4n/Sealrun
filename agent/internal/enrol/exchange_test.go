@@ -1,6 +1,7 @@
 package enrol
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -32,7 +33,7 @@ func runAgainstFixture(t *testing.T, fx *enrolFixture, mutateOpts func(*Options)
 	// Ensure the same state dir in both places.
 	opts.StateDir = stateDir
 	opts.Config.Paths.StateDir = stateDir
-	res := Run(nil, opts)
+	res := Run(context.Background(), opts)
 	return res, stateDir
 }
 
@@ -257,7 +258,7 @@ func TestTransportConnectionRefused(t *testing.T) {
 	opts.Config.Server.URL = url
 	opts.Config.Server.CAFingerprint = fx.fingerprint()
 	opts.Config.Polling.RequestTimeoutSeconds = 5
-	res := Run(nil, opts)
+	res := Run(context.Background(), opts)
 	if res.ExitCode != 1 || res.Code != rejection.CodeEnrolmentRejected {
 		t.Fatalf("result = %+v, want exit 1 enrolment_rejected (transport)", res)
 	}

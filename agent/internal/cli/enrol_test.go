@@ -351,6 +351,7 @@ func TestEnrolCLITokenFlagAndSourcesUsage(t *testing.T) {
 		{"extra positional secret", []string{"enrol", "--token-stdin", secret}, nil},
 		{"unknown flag", []string{"enrol", "--token-stdin", "--bogus", "x"}, nil},
 		{"env token is not a source", []string{"enrol"}, map[string]string{"SEALRUN_TOKEN": secret, "TOKEN": secret}},
+		{"help extra secret not echoed", []string{"enrol", "--help", secret}, nil},
 		{"duplicated token-file", []string{"enrol", "--token-file", "a", "--token-file", "b"}, nil},
 	}
 	for _, tc := range cases {

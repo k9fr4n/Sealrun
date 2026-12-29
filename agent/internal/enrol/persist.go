@@ -62,7 +62,7 @@ func persistAndFinish(opts Options, in exchangeInput, validated validatedRespons
 		if werr := in.sess.write(failure{}, true); werr != nil {
 			return Result{
 				Status: "rejected", Code: rejection.CodeAuditUnavailable,
-				Message: msgPersistedNoAudit, ExitCode: 1, persisted: true,
+				Message: msgPersistedNoAudit, ExitCode: 1,
 			}
 		}
 		return Result{
@@ -73,17 +73,16 @@ func persistAndFinish(opts Options, in exchangeInput, validated validatedRespons
 			CertificateNotAfter: validated.certNotAfter,
 			EnrolmentDir:        paths.EnrolmentDir(in.stateDir),
 			ExitCode:            0,
-			persisted:           true,
 		}
 	case persistFailedAfterSwap:
 		fail := failedFailure(rejection.CodeEnrolmentRejected, msgPersistedNoClean)
 		if werr := in.sess.write(fail, false); werr != nil {
 			return Result{
 				Status: "rejected", Code: rejection.CodeAuditUnavailable,
-				Message: msgPersistedNoAudit, ExitCode: 1, persisted: true,
+				Message: msgPersistedNoAudit, ExitCode: 1,
 			}
 		}
-		res := Result{Status: "rejected", Code: fail.code, Message: fail.message, ExitCode: fail.exit, persisted: true}
+		res := Result{Status: "rejected", Code: fail.code, Message: fail.message, ExitCode: fail.exit}
 		return res
 	default:
 		return in.finishFailure(failedFailure(rejection.CodeEnrolmentRejected, msgPersistFailed))

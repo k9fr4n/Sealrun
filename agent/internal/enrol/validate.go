@@ -31,8 +31,6 @@ type validatedResponse struct {
 	jobKey              []byte
 	jobKeyID            string
 	certNotAfter        string
-	clientCertPEM       []byte
-	caBundlePEM         []byte
 	jobSigningPublicKey string
 }
 

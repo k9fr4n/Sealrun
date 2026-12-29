@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 var pipeCounter int
@@ -42,14 +43,25 @@ func applyPlatformIdentities(t *testing.T, cfg *Config, dir string, correctPeer 
 	}
 }
 
-// dialHelper opens a raw connection to the test pipe.
+// dialHelper opens a raw connection to the test pipe. A
+// one-instance pipe has no listen backlog: while the helper
+// handles the previous connection (or between instances)
+// CreateFile fails with FILE_NOT_FOUND/PIPE_BUSY instead of
+// queueing, so dialling retries briefly — the same bounded
+// connect-retry the production client performs.
 func dialHelper(t *testing.T, cfg Config) net.Conn {
 	t.Helper()
-	file, err := os.OpenFile(cfg.PipeName, os.O_RDWR, 0)
-	if err != nil {
-		t.Fatalf("dial helper pipe: %v", err)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		file, err := os.OpenFile(cfg.PipeName, os.O_RDWR, 0)
+		if err == nil {
+			return &pipeConn{file: file, name: cfg.PipeName}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("dial helper pipe: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
-	return &pipeConn{file: file, name: cfg.PipeName}
 }
 
 // endpointExists reports whether a pipe instance answers. On

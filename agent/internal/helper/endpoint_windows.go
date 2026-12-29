@@ -198,7 +198,16 @@ func (l *windowsListener) Accept() (acceptedConn, error) {
 // authenticate impersonates the pipe client only long enough
 // to read its token SID, checks the client PID image, and
 // always reverts impersonation before returning.
+//
+// The OS thread is locked for the whole impersonation window:
+// impersonation is per-thread state, and Go may otherwise
+// migrate the goroutine to another OS thread between
+// ImpersonateNamedPipeClient and OpenThreadToken/RevertToSelf
+// (async preemption), which would read the wrong token and
+// leak impersonation on the abandoned thread.
 func (l *windowsListener) authenticate(handle uintptr) (PeerIdentity, bool) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	var pid uint32
 	r1, _, _ := procGetNamedPipeClientProcessID.Call(handle, uintptr(unsafe.Pointer(&pid)))
 	pidKnown := r1 != 0

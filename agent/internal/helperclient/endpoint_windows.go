@@ -17,39 +17,23 @@ func checkEndpointShape(endpoint string) error {
 }
 
 func dialPinnedEndpoint(endpoint string, timeout time.Duration) (net.Conn, error) {
-	// Opening a named pipe blocks until a server instance is
-	// available; run it raced against the connect timeout so
-	// a missing helper surfaces as helper_unavailable instead
-	// of an unbounded wait. A timed-out open may still
-	// complete in the background and is closed immediately.
-	type result struct {
-		conn net.Conn
-		err  error
-	}
-	ch := make(chan result, 1)
-	go func() {
+	// A one-instance named pipe has no listen backlog: while
+	// the helper handles the previous connection (or between
+	// instances) CreateFile fails with FILE_NOT_FOUND or
+	// PIPE_BUSY instead of queueing. Retry the *connect*
+	// (never the request) until the connect deadline; a
+	// missing helper still surfaces as helper_unavailable
+	// within the timeout.
+	deadline := time.Now().Add(timeout)
+	for {
 		file, err := os.OpenFile(endpoint, os.O_RDWR, 0)
-		if err != nil {
-			ch <- result{err: err}
-			return
+		if err == nil {
+			return &pipeConn{file: file, name: endpoint}, nil
 		}
-		ch <- result{conn: &pipeConn{file: file, name: endpoint}}
-	}()
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case res := <-ch:
-		if res.err != nil {
-			return nil, res.err
+		if time.Now().After(deadline) {
+			return nil, err
 		}
-		return res.conn, nil
-	case <-timer.C:
-		go func() {
-			if res := <-ch; res.conn != nil {
-				_ = res.conn.Close()
-			}
-		}()
-		return nil, unavailable("connect timeout")
+		time.Sleep(25 * time.Millisecond)
 	}
 }
 

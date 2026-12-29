@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/k9fr4n/sealrun/agent/internal/helper"
@@ -54,9 +55,17 @@ func applyIntegrationIdentities(t *testing.T, cfg *helper.Config, dir string) {
 }
 
 func dialIntegrationEndpoint(cfg helper.Config) (net.Conn, error) {
-	file, err := os.OpenFile(cfg.PipeName, os.O_RDWR, 0)
-	if err != nil {
-		return nil, err
+	// One-instance pipe: retry the connect briefly while the
+	// helper finishes the previous connection (no backlog).
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		file, err := os.OpenFile(cfg.PipeName, os.O_RDWR, 0)
+		if err == nil {
+			return &pipeConn{file: file, name: cfg.PipeName}, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, err
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
-	return &pipeConn{file: file, name: cfg.PipeName}, nil
 }

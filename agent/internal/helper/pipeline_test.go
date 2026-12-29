@@ -108,9 +108,11 @@ func TestHelperWrongPeerRefusedBeforeParsing(t *testing.T) {
 	env := validEnvelope(t, clock, "svc1", nil)
 	req := standardRequest(clock, "svc1", env)
 	conn := dialHelper(t, cfg)
-	if err := helperipc.WriteFrame(conn, frameOf(t, req)); err != nil {
-		t.Fatal(err)
-	}
+	// The server may close before or during the write on
+	// Windows (peer refusal races the client write); either
+	// way the assertions below are: no response frame, one
+	// refusal audit entry, no dispatch.
+	_ = helperipc.WriteFrame(conn, frameOf(t, req))
 	if _, err := helperipc.ReadFrame(conn); err == nil {
 		t.Fatal("wrong peer received a response frame, want connection closed with no response")
 	}

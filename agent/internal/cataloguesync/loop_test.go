@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -147,6 +148,18 @@ func TestHintAtOrBelowLocalTriggersNothing(t *testing.T) {
 	})
 }
 
+// TestHintStormBoundedByMinimumInterval proves the pinned
+// property — attempts never start more often than once per
+// minimum interval — under a hint storm. The floor is measured
+// between attempt STARTS (the loop's trigger floor is
+// lastAttemptStartedAt + minTrigger), observed through the status
+// timestamp recordAttempt stamps at each attempt entry. Server
+// RECEIPT times must not be used for the spacing assertion: the
+// first attempt pays a cold dial+TLS handshake after its start
+// while follow-ups reuse the warm connection, so under -race the
+// first receipt-to-receipt gap shrinks by the handshake latency
+// (measured 46–55ms against an 80ms floor, always at index 1)
+// even though attempt starts honour the floor exactly.
 func TestHintStormBoundedByMinimumInterval(t *testing.T) {
 	e := newEnv(t)
 	e.syncer.interval = time.Hour
@@ -154,13 +167,46 @@ func TestHintStormBoundedByMinimumInterval(t *testing.T) {
 	e.syncer.minTrigger = floor
 	e.fx.serveStatus(http.StatusNotModified, nil)
 
+	// Record attempt starts by sampling the status timestamp the
+	// production code already stamps. Sampling can only miss an
+	// intermediate start (merging two gaps into a larger one),
+	// never invent a smaller gap, so the assertion stays sound
+	// under race-detector scheduling delays. No production hook.
+	var startsMu sync.Mutex
+	var starts []time.Time
+	recordStart := func() {
+		at := e.syncer.Status().LastSyncAttemptAt
+		if at.IsZero() {
+			return
+		}
+		startsMu.Lock()
+		defer startsMu.Unlock()
+		if len(starts) == 0 || !starts[len(starts)-1].Equal(at) {
+			starts = append(starts, at)
+		}
+	}
+	stopPoll := make(chan struct{})
+	pollDone := make(chan struct{})
+	go func() {
+		defer close(pollDone)
+		ticker := time.NewTicker(time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopPoll:
+				return
+			case <-ticker.C:
+				recordStart()
+			}
+		}
+	}()
+
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		e.syncer.Run(ctx)
 		close(done)
 	}()
-	defer func() { cancel(); <-done }()
 
 	waitFor(t, "initial attempt", func() bool {
 		_, c := e.fx.counts()
@@ -172,20 +218,38 @@ func TestHintStormBoundedByMinimumInterval(t *testing.T) {
 		e.syncer.TriggerHint(999)
 		time.Sleep(5 * time.Millisecond)
 	}
-	times := e.fx.catalogueTimes()
-	if len(times) < 2 {
-		t.Fatalf("storm produced only %d attempts, want initial + bounded follow-ups", len(times))
+	cancel()
+	<-done
+	close(stopPoll)
+	<-pollDone
+	recordStart()
+
+	startsMu.Lock()
+	recorded := append([]time.Time(nil), starts...)
+	startsMu.Unlock()
+	if len(recorded) < 2 {
+		t.Fatalf("storm produced only %d attempt starts, want initial + bounded follow-ups", len(recorded))
 	}
-	for i := 1; i < len(times); i++ {
-		gap := times[i].Sub(times[i-1])
+	for i := 1; i < len(recorded); i++ {
+		gap := recorded[i].Sub(recorded[i-1])
+		// Timer/clock granularity epsilon only (10ms against an
+		// 80ms floor); the mechanism itself guarantees
+		// start-to-start spacing >= floor.
 		if gap < floor-10*time.Millisecond {
-			t.Fatalf("attempt gap %v at %d below the %v floor (hint storm not bounded)", gap, i, floor)
+			t.Fatalf("attempt-start gap %v at %d below the %v floor (hint storm not bounded)", gap, i, floor)
 		}
 	}
-	// In 600ms at an 80ms floor there can be at most ~9 attempts.
-	if len(times) > 12 {
-		t.Errorf("storm attempts = %d in 600ms, want bounded by the floor", len(times))
+	// Server-observed receipts stay bounded in count: in 600ms at
+	// an 80ms floor there can be at most ~9 fetches.
+	times := e.fx.catalogueTimes()
+	if len(times) < 2 {
+		t.Fatalf("storm produced only %d server receipts, want initial + bounded follow-ups", len(times))
 	}
+	if len(times) > 12 {
+		t.Errorf("storm receipts = %d in 600ms, want bounded by the floor", len(times))
+	}
+	t.Logf("attempt starts: %d recorded, first start gap %v; server receipts: %d",
+		len(recorded), recorded[1].Sub(recorded[0]), len(times))
 }
 
 func TestConcurrentTriggersSingleFlightCoalesced(t *testing.T) {

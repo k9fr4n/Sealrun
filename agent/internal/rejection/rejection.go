@@ -33,6 +33,29 @@ const (
 	CodeExecutionFailed              = "execution_failed"
 	CodeExecutionTimeout             = "execution_timeout"
 	CodeOutputTooLarge               = "output_too_large"
+
+	// Phase-2 codes, exactly as registered in the protocol
+	// specification (spec/protocol/README.md section 10). All 14 are
+	// defined now so later issues cannot typo them; defining a
+	// constant is not implementing the feature. The agent
+	// configuration and machine identity issue produces only
+	// config_missing, config_invalid, identity_missing and
+	// identity_invalid; the remaining codes are reserved for their
+	// owning sibling issues.
+	CodeConfigMissing       = "config_missing"
+	CodeConfigInvalid       = "config_invalid"
+	CodeIdentityMissing     = "identity_missing"
+	CodeIdentityInvalid     = "identity_invalid"
+	CodeEnrolmentRejected   = "enrolment_rejected"
+	CodeServerUntrusted     = "server_untrusted"
+	CodeJobInvalid          = "job_invalid"
+	CodeJobSignatureInvalid = "job_signature_invalid"
+	CodeJobUnknownKey       = "job_unknown_key"
+	CodeJobWrongTarget      = "job_wrong_target"
+	CodeJobExpired          = "job_expired"
+	CodeJobReplay           = "job_replay"
+	CodeJobStateInvalid     = "job_state_invalid"
+	CodeResultQueueFull     = "result_queue_full"
 )
 
 // Error is a typed rejection carrying a stable reason code.

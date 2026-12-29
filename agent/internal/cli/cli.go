@@ -6,6 +6,12 @@
 // anti-rollback state file and the audit log (via the runner). The CLI
 // contains no audit logic: it passes the resolved audit path and its
 // explicitness through to the runner.
+//
+// The phase-2 forms are local only: config validate reads only the
+// configuration file, identity init additionally writes the machine
+// identity files under the resolved state directory, and identity show
+// reads only the identity. None of them enrols, opens a network
+// connection or reads configuration from the environment.
 package cli
 
 import (
@@ -26,6 +32,9 @@ import (
 
 const usageText = `Usage: sealrun [--help|--version]
        sealrun run <command-id> [--catalogue PATH] [--trust-dir PATH] [--policy PATH] [--state-dir PATH] [--audit-log PATH] [--params JSON]
+       sealrun config validate [--config PATH]
+       sealrun identity init [--config PATH] [--state-dir PATH]
+       sealrun identity show [--config PATH] [--state-dir PATH]
 
 Sealrun agent — standalone v0.1 development build
 
@@ -38,7 +47,19 @@ Run:
   Execute one command from the signed catalogue. Execution requires a
   signed catalogue, a trust directory and a local policy (fail-closed).
   --audit-log defaults to <state-dir>/audit.log.
-  system.info is the only command in this build.
+  For run, system.info is the only command in this build.
+
+Configuration and machine identity (local only; no enrolment or network behaviour yet):
+  sealrun config validate [--config PATH]
+  Validate the agent configuration and print a one-line JSON summary.
+  --config defaults to the OS default configuration file. Creates nothing.
+  sealrun identity init [--config PATH] [--state-dir PATH]
+  sealrun identity show [--config PATH] [--state-dir PATH]
+  Create the machine identity if absent (init) or print its public
+  summary (show). State directory resolution: --state-dir first, then
+  config paths.state_dir, then the OS default. An explicitly named
+  --config file must load or the command fails. The private key is
+  never printed.
 `
 
 // RunFlagNames are the only flags accepted by the run grammar.
@@ -73,31 +94,9 @@ func registerCommands(reg *commands.Registry) error {
 func runFull(args []string, stdout, stderr io.Writer, goos, goarch string,
 	defaultConfigDir, defaultStateDir func() (string, error),
 	register func(*commands.Registry) error) int {
-	if len(args) == 0 {
-		fmt.Fprint(stdout, usageText)
-		return 0
-	}
-
-	switch args[0] {
-	case "--help", "-h", "help":
-		if len(args) > 1 {
-			return unexpectedArgument(stderr, args[1])
-		}
-		fmt.Fprint(stdout, usageText)
-		return 0
-	case "--version", "-version", "version":
-		if len(args) > 1 {
-			return unexpectedArgument(stderr, args[1])
-		}
-		fmt.Fprintln(stdout, buildinfo.VersionLine(goos, goarch))
-		return 0
-	case "run":
-		return runCommand(args[1:], stdout, stderr, goos, defaultConfigDir, defaultStateDir, register)
-	default:
-		fmt.Fprintf(stderr, "sealrun: unknown argument %q\n", args[0])
-		fmt.Fprint(stderr, usageText)
-		return 2
-	}
+	return runFullWithPhase2(args, stdout, stderr, goos, goarch,
+		defaultConfigDir, defaultStateDir, register,
+		realPhase2Seams(defaultConfigDir, defaultStateDir))
 }
 
 func unexpectedArgument(stderr io.Writer, arg string) int {

@@ -18,6 +18,9 @@ func TestFileNameConstants(t *testing.T) {
 		{"policy", PolicyFileName, "policy.yaml"},
 		{"catalogue state", CatalogueStateFileName, "catalogue-state.json"},
 		{"audit log", AuditLogFileName, "audit.log"},
+		{"config file", ConfigFileName, "config.yaml"},
+		{"identity dir", IdentityDirName, "identity"},
+		{"enrolment dir", EnrolmentDirName, "enrolment"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -72,6 +75,27 @@ func TestDecide(t *testing.T) {
 			}
 			if stateDir != tc.wantState {
 				t.Errorf("state = %q, want %q", stateDir, tc.wantState)
+			}
+		})
+	}
+}
+
+func TestPhase2PathHelpers(t *testing.T) {
+	configDir := filepath.Join("root", "config")
+	stateDir := filepath.Join("root", "state")
+	tests := []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"config file", ConfigFile(configDir), filepath.Join(configDir, "config.yaml")},
+		{"identity dir", IdentityDir(stateDir), filepath.Join(stateDir, "identity")},
+		{"enrolment dir", EnrolmentDir(stateDir), filepath.Join(stateDir, "enrolment")},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.got != tc.want {
+				t.Errorf("got %q, want %q", tc.got, tc.want)
 			}
 		})
 	}

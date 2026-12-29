@@ -2,7 +2,7 @@
 
 Sealrun is a lightweight, open-source, cross-platform Go agent for system inventory and remote operations. It is independent of any central backoffice: the agent and any compatible server communicate through an open, documented, versioned protocol (outbound-only HTTPS/mTLS in standard mode), using a signed command catalogue, a local policy veto, and operator-signed authorisation for sensitive operations — so that a compromised server cannot invent commands.
 
-> **Current status: v0.1 trust chain proven; phase 2 protocol specified.** The standalone binary verifies a signed catalogue (anti-rollback), applies a read-only local policy, runs `system.info`, and logs every execution and rejection; the six mandatory negative tests (tampered/unknown-key/downgraded catalogue, command absent from the catalogue, policy-forbidden command, parameters outside the schema) plus a positive control run end-to-end against the real binary in Windows and Linux CI. v0.1 is an architecture proof: it is **not deployable** — no server, enrolment, transport, updates or service packaging yet (ADR 0004). Phase 2 (`spec/protocol/`, protocol v1: OpenAPI, JSON Schemas, conformance vectors and examples) is **specified but not implemented**: the agent does not yet speak the protocol, no server exists, and nothing in this repository is deployable against a phase 2 server.
+> **Current status: v0.1 trust chain proven; phase 2 protocol specified, with local configuration and machine identity implemented.** The standalone binary verifies a signed catalogue (anti-rollback), applies a read-only local policy, runs `system.info`, and logs every execution and rejection; the six mandatory negative tests (tampered/unknown-key/downgraded catalogue, command absent from the catalogue, policy-forbidden command, parameters outside the schema) plus a positive control run end-to-end against the real binary in Windows and Linux CI. v0.1 is an architecture proof: it is **not deployable** — no server, enrolment, transport, updates or service packaging yet (ADR 0004). Phase 2 (`spec/protocol/`, protocol v1: OpenAPI, JSON Schemas, conformance vectors and examples) is specified, and its first implementation slice now exists locally: strict agent-configuration loading/validation (`sealrun config validate`) and machine identity generation/storage (`sealrun identity init` / `sealrun identity show`, see [`docs/configuration.md`](docs/configuration.md)). The agent still cannot enrol or talk to a server — there is no enrolment, network behaviour, heartbeat, catalogue sync or remote job execution yet, no server exists, and nothing in this repository is deployable against a phase 2 server.
 
 ## Key principles
 
@@ -143,8 +143,12 @@ absent: `--catalogue <config>/catalogue.json`, `--trust-dir
 <state>`, where `<config>`/`<state>` are the OS-standard locations from
 the `paths` package (`%ProgramData%\Sealrun\` plus `state\` on Windows,
 `/etc/sealrun/` plus `/var/lib/sealrun/` on Linux). `--params` defaults
-to `{}`. There is no configuration file and no environment-variable
-configuration; path overrides are CLI flags only.
+to `{}`. For `run` there is no agent-configuration-file lookup and no
+environment-variable configuration; path overrides are CLI flags only.
+(The phase-2 `config validate` and `identity init`/`show` commands do
+read `config.yaml` — see [`docs/configuration.md`](docs/configuration.md);
+they perform no enrolment or network behaviour and create identity
+material only via the explicit `identity init`.)
 
 Execution is **fail-closed**: it requires a signed catalogue in the
 trust directory, anti-rollback acceptance, the command declared in the
@@ -187,7 +191,8 @@ lives.
 ## Documentation
 
 - [`docs/system-info.md`](docs/system-info.md) — the `run` pipeline, result envelope, `system.info` fields and enforcement limits.
-- [`spec/protocol/`](spec/protocol/README.md) — phase 2 protocol v1 specification (OpenAPI, JSON Schemas, conformance vectors, examples). Specification only: the agent does not yet implement it.
+- [`docs/configuration.md`](docs/configuration.md) — phase-2 agent configuration (`config.yaml` schema, defaults and bounds, out-of-band `ca_fingerprint` provisioning, proxy rule) and machine identity files/permissions. Local only: no enrolment or network behaviour exists yet.
+- [`spec/protocol/`](spec/protocol/README.md) — phase 2 protocol v1 specification (OpenAPI, JSON Schemas, conformance vectors, examples). The specification is implemented locally for configuration and machine identity only; the agent does not yet enrol or speak the protocol on the wire.
 - [Roadmap and detailed plan](docs/ROADMAP.md) — full project plan, phases and acceptance criteria.
 - [Threat model](docs/THREAT_MODEL.md) — security promise, assumptions, attackers and scenarios.
 - Architecture Decision Records:

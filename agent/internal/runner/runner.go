@@ -132,6 +132,7 @@ var fixedMessages = map[string]string{
 	rejection.CodeExecutionTimeout:             "command execution timed out",
 	rejection.CodeOutputTooLarge:               "command output exceeds the local policy limit",
 	rejection.CodeAuditUnavailable:             "audit log is unavailable",
+	rejection.CodeJobStateInvalid:              "job state is invalid",
 }
 
 // auditWriter is the seam between the runner and the audit log.

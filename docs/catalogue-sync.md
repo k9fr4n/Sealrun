@@ -239,7 +239,17 @@ old snapshot in memory, and let the next sync repair via
 idempotent re-acceptance. The anti-rollback state is never deleted
 or rewritten backwards to "match" the old file: state only ever
 moves forward. A leftover `catalogue.json.tmp-*` after a crash is
-inert and ignored, as in v0.1.
+inert and ignored, as in v0.1. One Windows-specific transient
+belongs here: `os.Rename` cannot replace a destination file that
+another process currently holds open, so a concurrent reader
+(e.g. a standalone `sealrun run` starting at that instant) can
+make step 3 fail with access denied. That lands in exactly this
+fail-closed path — old file and snapshot kept, state already
+advanced, next sync repairs — never in a partial install. The
+serve process itself does not hold `catalogue.json` open while
+installing (its bounded reads close before the fetch), and the
+atomicity test stresses this contention explicitly on both
+operating systems.
 
 ## Snapshot holder (the API the job issue consumes)
 

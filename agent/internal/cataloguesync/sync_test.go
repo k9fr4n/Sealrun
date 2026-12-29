@@ -717,8 +717,29 @@ func TestInstallAtomicityReader(t *testing.T) {
 		served[string(envV)] = true
 		mu.Unlock()
 		e.fx.serveEnvelope(envV)
-		if out := e.syncer.attempt(context.Background()); out.kind != kindAccepted {
-			t.Fatalf("v%d attempt kind = %v code %q", v, out.kind, out.reasonCode)
+		// On Windows the rename over catalogue.json fails with
+		// access denied while the reader goroutine holds the file
+		// open (MoveFileEx cannot replace an open destination).
+		// The attempt then fails closed as
+		// catalogue_state_invalid after persisting state, exactly
+		// the pinned install-failure path, and the next attempt
+		// repairs idempotently once the reader's handle closes.
+		// Retry only that code; the no-partial-read assertion
+		// below is unaffected and remains strict on both OSes.
+		accepted := false
+		for try := 0; try < 200 && !accepted; try++ {
+			out := e.syncer.attempt(context.Background())
+			switch {
+			case out.kind == kindAccepted:
+				accepted = true
+			case out.kind == kindRejected && out.reasonCode == rejection.CodeCatalogueStateInvalid:
+				time.Sleep(2 * time.Millisecond)
+			default:
+				t.Fatalf("v%d attempt kind = %v code %q, want accepted (or transient catalogue_state_invalid under reader contention)", v, out.kind, out.reasonCode)
+			}
+		}
+		if !accepted {
+			t.Fatalf("v%d never accepted under reader contention", v)
 		}
 	}
 	close(stop)

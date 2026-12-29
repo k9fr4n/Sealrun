@@ -177,7 +177,8 @@ func (l *windowsListener) Accept() (acceptedConn, error) {
 	l.mu.Lock()
 	l.current = handle
 	l.mu.Unlock()
-	_, _, cerr := procConnectNamedPipe.Call(handle)
+	// ConnectNamedPipe(handle, overlapped=NULL): synchronous.
+	_, _, cerr := procConnectNamedPipe.Call(handle, 0)
 	l.mu.Lock()
 	l.current = 0
 	l.mu.Unlock()
@@ -377,16 +378,17 @@ func stringSecurityDescriptor(sddl string) (*byte, error) {
 		return nil, err
 	}
 	var sdPtr *byte
-	var retLen uint32
-	// Revision 1, DACL_SECURITY_INFORMATION (0x4). A real
-	// return-length pointer is passed (not nil) and the SDDL
-	// allocation is kept alive across the call.
+	var sdSize uint32
+	// Exactly four arguments: (StringSecurityDescriptor,
+	// StringSDRevision=1, *SecurityDescriptor out,
+	// *SecurityDescriptorSize out). There is no
+	// SecurityInformation parameter on this API; passing one
+	// shifts the out-pointer into the size slot (write to 0x4).
 	r1, _, lerr := procConvertStringSecurityDescriptorW.Call(
 		uintptr(unsafe.Pointer(sddlPtr)),
 		1,
-		0x4,
 		uintptr(unsafe.Pointer(&sdPtr)),
-		uintptr(unsafe.Pointer(&retLen)),
+		uintptr(unsafe.Pointer(&sdSize)),
 	)
 	runtime.KeepAlive(sddlPtr)
 	runtime.KeepAlive(sdPtr)

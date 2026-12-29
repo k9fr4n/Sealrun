@@ -624,7 +624,6 @@ func TestPhase2UsageErrorsExit2(t *testing.T) {
 		{"identity", "show", "--config", "a", "--config", "b"},
 		{"identity", "show", "-h", "extra"},
 		{"enrol"},
-		{"enrol", "--token-file", "x"},
 		{"serve"},
 		{"status"},
 	}

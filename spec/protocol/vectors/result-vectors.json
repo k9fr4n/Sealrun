@@ -1,0 +1,144 @@
+{
+  "description": "Sealrun protocol v1 result conformance vectors. TEST-ONLY machine key derived from the public deterministic seed printed in spec/protocol/README.md; anyone can reproduce the private key. The idempotency key (job_id plus payload SHA-256) is computed, never carried as a payload field.",
+  "vectors": [
+    {
+      "name": "valid-signed-result",
+      "description": "Valid DSSE result envelope signed by the pinned TEST-ONLY machine key; expected_result_sha256 is the SHA-256 of the exact payload bytes.",
+      "kind": "valid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.result.v1+json",
+        "payload": "eyJhZ2VudF92ZXJzaW9uIjoiMC4xLjAtdGVzdCIsImNhdGFsb2d1ZV92ZXJzaW9uIjoxLCJjb21tYW5kX2lkIjoic3lzdGVtLmluZm8iLCJkYXRhIjp7Im9zIjoibGludXgifSwiZXJyb3IiOm51bGwsImV4aXRfY29kZSI6MCwiZmluaXNoZWRfYXQiOiIyMDI2LTEyLTI5VDEwOjAwOjAyWiIsImpvYl9pZCI6IjliMWMyZDNlLTRmNWEtNGI2Yy04ZDdlLTAwMDAwMDAwMDAwMSIsIm1hY2hpbmVfaWQiOiIzZjZiMmMxZS04YTRkLTRlNWYtOWEwYi0xYzJkM2U0ZjVhNmIiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSIsInN0YXJ0ZWRfYXQiOiIyMDI2LTEyLTI5VDEwOjAwOjAwWiIsInN0YXR1cyI6InN1Y2Nlc3MiLCJzdGRlcnIiOiIiLCJzdGRvdXQiOiIifQ==",
+        "signatures": [
+          {
+            "keyid": "9d4bfbb01e492ed13105679bc341c2907fa0aac6dc4595ca3bca9c8b3c5317aa",
+            "sig": "5SKsQemO1xqqAxGqDr65vRJBbCZBY/lnyGLaclyuWB9NP15NEuDnq7SwsplJCW68HZyIq0ElUgp2TxIh8GqlCQ=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "accept"
+      },
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "gnDrXDbxTDkJa5/YK4c5qUIN9MQek3phn+Mq7S85lq4=",
+      "pinned_key_id": "9d4bfbb01e492ed13105679bc341c2907fa0aac6dc4595ca3bca9c8b3c5317aa",
+      "expected_result_sha256": "4454d5157c02eca58c7c933532eb03886c00b029bee17e78b263aaa6e1fe0741"
+    },
+    {
+      "name": "tampered-payload",
+      "description": "Payload changed after signing; original signature kept.",
+      "kind": "invalid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.result.v1+json",
+        "payload": "eyJhZ2VudF92ZXJzaW9uIjoiMC4xLjAtdGVzdCIsImNhdGFsb2d1ZV92ZXJzaW9uIjoxLCJjb21tYW5kX2lkIjoic3lzdGVtLmluZm8iLCJkYXRhIjp7Im9zIjoiVEVTVC1PTkxZLVRBTVBFUkVEIn0sImVycm9yIjpudWxsLCJleGl0X2NvZGUiOjAsImZpbmlzaGVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMloiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwicHJvdG9jb2xfdmVyc2lvbiI6IjEiLCJzdGFydGVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJzdGF0dXMiOiJzdWNjZXNzIiwic3RkZXJyIjoiIiwic3Rkb3V0IjoiIn0=",
+        "signatures": [
+          {
+            "keyid": "9d4bfbb01e492ed13105679bc341c2907fa0aac6dc4595ca3bca9c8b3c5317aa",
+            "sig": "5SKsQemO1xqqAxGqDr65vRJBbCZBY/lnyGLaclyuWB9NP15NEuDnq7SwsplJCW68HZyIq0ElUgp2TxIh8GqlCQ=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_signature_invalid"
+      },
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "gnDrXDbxTDkJa5/YK4c5qUIN9MQek3phn+Mq7S85lq4=",
+      "pinned_key_id": "9d4bfbb01e492ed13105679bc341c2907fa0aac6dc4595ca3bca9c8b3c5317aa"
+    },
+    {
+      "name": "wrong-key",
+      "description": "Envelope signed by an unknown TEST-ONLY key with its own keyid.",
+      "kind": "invalid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.result.v1+json",
+        "payload": "eyJhZ2VudF92ZXJzaW9uIjoiMC4xLjAtdGVzdCIsImNhdGFsb2d1ZV92ZXJzaW9uIjoxLCJjb21tYW5kX2lkIjoic3lzdGVtLmluZm8iLCJkYXRhIjp7Im9zIjoibGludXgifSwiZXJyb3IiOm51bGwsImV4aXRfY29kZSI6MCwiZmluaXNoZWRfYXQiOiIyMDI2LTEyLTI5VDEwOjAwOjAyWiIsImpvYl9pZCI6IjliMWMyZDNlLTRmNWEtNGI2Yy04ZDdlLTAwMDAwMDAwMDAwMSIsIm1hY2hpbmVfaWQiOiIzZjZiMmMxZS04YTRkLTRlNWYtOWEwYi0xYzJkM2U0ZjVhNmIiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSIsInN0YXJ0ZWRfYXQiOiIyMDI2LTEyLTI5VDEwOjAwOjAwWiIsInN0YXR1cyI6InN1Y2Nlc3MiLCJzdGRlcnIiOiIiLCJzdGRvdXQiOiIifQ==",
+        "signatures": [
+          {
+            "keyid": "3e9e22a1d5651615c58753d06918c875ff9df69b5495cee55fb6a0beda6be2d0",
+            "sig": "q2ZscjSyhes8UllFzbq8X9unKveO1fHSmoCAKYPHKGkkGAHwgKWXCcMzCEKW3mcuVtvNREyTk8KyWtVCduePCQ=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_unknown_key"
+      },
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "gnDrXDbxTDkJa5/YK4c5qUIN9MQek3phn+Mq7S85lq4=",
+      "pinned_key_id": "9d4bfbb01e492ed13105679bc341c2907fa0aac6dc4595ca3bca9c8b3c5317aa"
+    },
+    {
+      "name": "idempotency-hash-conflict",
+      "description": "Server already recorded a different payload hash for this job_id (prior_result_sha256); first accepted result wins.",
+      "kind": "invalid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.result.v1+json",
+        "payload": "eyJhZ2VudF92ZXJzaW9uIjoiMC4xLjAtdGVzdCIsImNhdGFsb2d1ZV92ZXJzaW9uIjoxLCJjb21tYW5kX2lkIjoic3lzdGVtLmluZm8iLCJkYXRhIjp7Im9zIjoibGludXgifSwiZXJyb3IiOm51bGwsImV4aXRfY29kZSI6MCwiZmluaXNoZWRfYXQiOiIyMDI2LTEyLTI5VDEwOjAwOjAyWiIsImpvYl9pZCI6IjliMWMyZDNlLTRmNWEtNGI2Yy04ZDdlLTAwMDAwMDAwMDAwMSIsIm1hY2hpbmVfaWQiOiIzZjZiMmMxZS04YTRkLTRlNWYtOWEwYi0xYzJkM2U0ZjVhNmIiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSIsInN0YXJ0ZWRfYXQiOiIyMDI2LTEyLTI5VDEwOjAwOjAwWiIsInN0YXR1cyI6InN1Y2Nlc3MiLCJzdGRlcnIiOiIiLCJzdGRvdXQiOiIifQ==",
+        "signatures": [
+          {
+            "keyid": "9d4bfbb01e492ed13105679bc341c2907fa0aac6dc4595ca3bca9c8b3c5317aa",
+            "sig": "5SKsQemO1xqqAxGqDr65vRJBbCZBY/lnyGLaclyuWB9NP15NEuDnq7SwsplJCW68HZyIq0ElUgp2TxIh8GqlCQ=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_replay"
+      },
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "gnDrXDbxTDkJa5/YK4c5qUIN9MQek3phn+Mq7S85lq4=",
+      "pinned_key_id": "9d4bfbb01e492ed13105679bc341c2907fa0aac6dc4595ca3bca9c8b3c5317aa",
+      "prior_result_sha256": "fb969be4c543f275c069e471d09b4a6d576f817bb0ccec84b3d1841d6f889945"
+    },
+    {
+      "name": "error-non-null-on-success",
+      "description": "status success with a non-null error object, correctly signed.",
+      "kind": "invalid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.result.v1+json",
+        "payload": "eyJhZ2VudF92ZXJzaW9uIjoiMC4xLjAtdGVzdCIsImNhdGFsb2d1ZV92ZXJzaW9uIjoxLCJjb21tYW5kX2lkIjoic3lzdGVtLmluZm8iLCJkYXRhIjp7Im9zIjoibGludXgifSwiZXJyb3IiOnsiY29kZSI6ImV4ZWN1dGlvbl9mYWlsZWQiLCJtZXNzYWdlIjoiVEVTVC1PTkxZIG11c3Qgbm90IGFwcGVhciBvbiBzdWNjZXNzIn0sImV4aXRfY29kZSI6MCwiZmluaXNoZWRfYXQiOiIyMDI2LTEyLTI5VDEwOjAwOjAyWiIsImpvYl9pZCI6IjliMWMyZDNlLTRmNWEtNGI2Yy04ZDdlLTAwMDAwMDAwMDAwMSIsIm1hY2hpbmVfaWQiOiIzZjZiMmMxZS04YTRkLTRlNWYtOWEwYi0xYzJkM2U0ZjVhNmIiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSIsInN0YXJ0ZWRfYXQiOiIyMDI2LTEyLTI5VDEwOjAwOjAwWiIsInN0YXR1cyI6InN1Y2Nlc3MiLCJzdGRlcnIiOiIiLCJzdGRvdXQiOiIifQ==",
+        "signatures": [
+          {
+            "keyid": "9d4bfbb01e492ed13105679bc341c2907fa0aac6dc4595ca3bca9c8b3c5317aa",
+            "sig": "p+KshyNNoEs3Xrl6stD4F9sP70o6fmZDrsUEiTsbdv136O8Wp69VCXW7Q3MGC2qaX6URSdg2tA0FYl17u7ZxBg=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_invalid"
+      },
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "gnDrXDbxTDkJa5/YK4c5qUIN9MQek3phn+Mq7S85lq4=",
+      "pinned_key_id": "9d4bfbb01e492ed13105679bc341c2907fa0aac6dc4595ca3bca9c8b3c5317aa"
+    },
+    {
+      "name": "exit-code-2-present",
+      "description": "exit_code 2 never appears in a result payload, correctly signed.",
+      "kind": "invalid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.result.v1+json",
+        "payload": "eyJhZ2VudF92ZXJzaW9uIjoiMC4xLjAtdGVzdCIsImNhdGFsb2d1ZV92ZXJzaW9uIjoxLCJjb21tYW5kX2lkIjoic3lzdGVtLmluZm8iLCJkYXRhIjp7Im9zIjoibGludXgifSwiZXJyb3IiOm51bGwsImV4aXRfY29kZSI6MiwiZmluaXNoZWRfYXQiOiIyMDI2LTEyLTI5VDEwOjAwOjAyWiIsImpvYl9pZCI6IjliMWMyZDNlLTRmNWEtNGI2Yy04ZDdlLTAwMDAwMDAwMDAwMSIsIm1hY2hpbmVfaWQiOiIzZjZiMmMxZS04YTRkLTRlNWYtOWEwYi0xYzJkM2U0ZjVhNmIiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSIsInN0YXJ0ZWRfYXQiOiIyMDI2LTEyLTI5VDEwOjAwOjAwWiIsInN0YXR1cyI6InN1Y2Nlc3MiLCJzdGRlcnIiOiIiLCJzdGRvdXQiOiIifQ==",
+        "signatures": [
+          {
+            "keyid": "9d4bfbb01e492ed13105679bc341c2907fa0aac6dc4595ca3bca9c8b3c5317aa",
+            "sig": "2ygdWXzGqkFLR2MHq0oWZLRvfi4cKbuqOxMwWCyAYs9/8dd58cly+REWALBfDsGoIcb7GNp/AJiMskWDbJz+BA=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_invalid"
+      },
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "gnDrXDbxTDkJa5/YK4c5qUIN9MQek3phn+Mq7S85lq4=",
+      "pinned_key_id": "9d4bfbb01e492ed13105679bc341c2907fa0aac6dc4595ca3bca9c8b3c5317aa"
+    }
+  ]
+}

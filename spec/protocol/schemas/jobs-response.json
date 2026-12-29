@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "required": ["protocol_version", "server_time", "jobs"],
+  "properties": {
+    "protocol_version": {"const": "1"},
+    "server_time": {"type": "string", "format": "date-time"},
+    "jobs": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {"$ref": "dsse-envelope.json"}
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,28 @@
+{
+  "type": "object",
+  "required": ["protocol_version", "machine_id", "agent_version", "catalogue_version", "uptime_seconds", "jobs", "capabilities", "sent_at"],
+  "properties": {
+    "protocol_version": {"const": "1"},
+    "machine_id": {"type": "string", "format": "uuid"},
+    "agent_version": {"type": "string", "minLength": 1, "maxLength": 64},
+    "catalogue_version": {"type": "integer", "minimum": 0},
+    "uptime_seconds": {"type": "integer", "minimum": 0},
+    "jobs": {
+      "type": "object",
+      "required": ["completed_total", "rejected_total", "failed_total"],
+      "properties": {
+        "completed_total": {"type": "integer", "minimum": 0},
+        "rejected_total": {"type": "integer", "minimum": 0},
+        "failed_total": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "capabilities": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$"}
+    },
+    "sent_at": {"type": "string", "format": "date-time"}
+  },
+  "additionalProperties": false
+}

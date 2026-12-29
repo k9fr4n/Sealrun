@@ -1,0 +1,150 @@
+{
+  "description": "Sealrun protocol v1 common error-body conformance vectors. TEST-ONLY data; no key material is needed for this family.",
+  "vectors": [
+    {
+      "name": "valid-enrolment_rejected",
+      "description": "Valid error body for the wire code enrolment_rejected.",
+      "kind": "valid",
+      "schema": "error.json",
+      "message": {
+        "error": {
+          "code": "enrolment_rejected",
+          "message": "diagnostic only; clients branch on code and HTTP status",
+          "retryable": false
+        },
+        "protocol_version": "1",
+        "request_id": "a1b2c3d4-5e6f-4a7b-9c8d-7e6f5a4b3c2d"
+      },
+      "expected": {
+        "outcome": "accept"
+      }
+    },
+    {
+      "name": "valid-job_invalid",
+      "description": "Valid error body for the wire code job_invalid.",
+      "kind": "valid",
+      "schema": "error.json",
+      "message": {
+        "error": {
+          "code": "job_invalid",
+          "message": "diagnostic only; clients branch on code and HTTP status",
+          "retryable": false
+        },
+        "protocol_version": "1",
+        "request_id": "a1b2c3d4-5e6f-4a7b-9c8d-7e6f5a4b3c2d"
+      },
+      "expected": {
+        "outcome": "accept"
+      }
+    },
+    {
+      "name": "valid-job_signature_invalid",
+      "description": "Valid error body for the wire code job_signature_invalid.",
+      "kind": "valid",
+      "schema": "error.json",
+      "message": {
+        "error": {
+          "code": "job_signature_invalid",
+          "message": "diagnostic only; clients branch on code and HTTP status",
+          "retryable": false
+        },
+        "protocol_version": "1",
+        "request_id": "a1b2c3d4-5e6f-4a7b-9c8d-7e6f5a4b3c2d"
+      },
+      "expected": {
+        "outcome": "accept"
+      }
+    },
+    {
+      "name": "valid-job_unknown_key",
+      "description": "Valid error body for the wire code job_unknown_key.",
+      "kind": "valid",
+      "schema": "error.json",
+      "message": {
+        "error": {
+          "code": "job_unknown_key",
+          "message": "diagnostic only; clients branch on code and HTTP status",
+          "retryable": false
+        },
+        "protocol_version": "1",
+        "request_id": "a1b2c3d4-5e6f-4a7b-9c8d-7e6f5a4b3c2d"
+      },
+      "expected": {
+        "outcome": "accept"
+      }
+    },
+    {
+      "name": "valid-job_wrong_target",
+      "description": "Valid error body for the wire code job_wrong_target.",
+      "kind": "valid",
+      "schema": "error.json",
+      "message": {
+        "error": {
+          "code": "job_wrong_target",
+          "message": "diagnostic only; clients branch on code and HTTP status",
+          "retryable": false
+        },
+        "protocol_version": "1",
+        "request_id": "a1b2c3d4-5e6f-4a7b-9c8d-7e6f5a4b3c2d"
+      },
+      "expected": {
+        "outcome": "accept"
+      }
+    },
+    {
+      "name": "valid-job_expired",
+      "description": "Valid error body for the wire code job_expired.",
+      "kind": "valid",
+      "schema": "error.json",
+      "message": {
+        "error": {
+          "code": "job_expired",
+          "message": "diagnostic only; clients branch on code and HTTP status",
+          "retryable": false
+        },
+        "protocol_version": "1",
+        "request_id": "a1b2c3d4-5e6f-4a7b-9c8d-7e6f5a4b3c2d"
+      },
+      "expected": {
+        "outcome": "accept"
+      }
+    },
+    {
+      "name": "valid-job_replay",
+      "description": "Valid error body for the wire code job_replay.",
+      "kind": "valid",
+      "schema": "error.json",
+      "message": {
+        "error": {
+          "code": "job_replay",
+          "message": "diagnostic only; clients branch on code and HTTP status",
+          "retryable": false
+        },
+        "protocol_version": "1",
+        "request_id": "a1b2c3d4-5e6f-4a7b-9c8d-7e6f5a4b3c2d"
+      },
+      "expected": {
+        "outcome": "accept"
+      }
+    },
+    {
+      "name": "unknown-code",
+      "description": "Error body with a code outside the closed registry (the generic bad_request code is forbidden).",
+      "kind": "invalid",
+      "schema": "error.json",
+      "message": {
+        "error": {
+          "code": "bad_request",
+          "message": "diagnostic only; clients branch on code and HTTP status",
+          "retryable": false
+        },
+        "protocol_version": "1",
+        "request_id": "a1b2c3d4-5e6f-4a7b-9c8d-7e6f5a4b3c2d"
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_invalid"
+      }
+    }
+  ]
+}

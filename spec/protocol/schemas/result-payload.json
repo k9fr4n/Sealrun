@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "required": ["protocol_version", "job_id", "machine_id", "command_id", "catalogue_version", "status", "exit_code", "started_at", "finished_at", "stdout", "stderr", "data", "agent_version", "error"],
+  "properties": {
+    "protocol_version": {"const": "1"},
+    "job_id": {"type": "string", "format": "uuid"},
+    "machine_id": {"type": "string", "format": "uuid"},
+    "command_id": {"type": "string", "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+$", "maxLength": 64},
+    "catalogue_version": {"type": "integer", "minimum": 0},
+    "status": {"enum": ["success", "failed", "timeout", "rejected"]},
+    "exit_code": {"enum": [0, 1, 3]},
+    "started_at": {"type": "string", "format": "date-time"},
+    "finished_at": {"type": "string", "format": "date-time"},
+    "stdout": {"type": "string"},
+    "stderr": {"type": "string"},
+    "data": {},
+    "agent_version": {"type": "string", "minLength": 1, "maxLength": 64},
+    "error": {}
+  },
+  "additionalProperties": false
+}

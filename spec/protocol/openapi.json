@@ -1,0 +1,108 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Sealrun protocol v1",
+    "version": "1",
+    "description": "Sealrun agent-server protocol v1. Specification only: no agent or server implementation speaks this protocol yet. All paths are under the /v1 base path. Bodies are strict JSON; unknown fields are rejected."
+  },
+  "paths": {
+    "/v1/enrol": {
+      "post": {
+        "operationId": "enrol",
+        "summary": "Enrolment and machine certificate issuance",
+        "description": "Bearer enrolment token in the Authorization header plus pinned-CA TLS. The token travels only in that header, never in the body, URL, logs or errors.",
+        "security": [{"enrolmentToken": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "./schemas/enrol-request.json"}}}
+        },
+        "responses": {
+          "201": {"description": "Enrolled; certificate and pinned trust material issued", "content": {"application/json": {"schema": {"$ref": "./schemas/enrol-response.json"}}}},
+          "400": {"description": "Malformed enrolment request", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}},
+          "401": {"description": "Enrolment token invalid, expired or replayed (indistinguishable)", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}},
+          "409": {"description": "Machine already enrolled", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}},
+          "429": {"description": "Rate limited; Retry-After header carries seconds", "headers": {"Retry-After": {"schema": {"type": "integer"}}}, "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}},
+          "default": {"description": "Server fault", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}}
+        }
+      }
+    },
+    "/v1/heartbeat": {
+      "post": {
+        "operationId": "heartbeat",
+        "summary": "Heartbeat and minimal agent state",
+        "description": "Liveness plus minimal state over mTLS. The response may carry clamped timing/catalogue hints only; it never pushes commands, URLs, configuration or policy.",
+        "security": [{"machineCertificate": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "./schemas/heartbeat-request.json"}}}
+        },
+        "responses": {
+          "200": {"description": "Heartbeat accepted", "content": {"application/json": {"schema": {"$ref": "./schemas/heartbeat-response.json"}}}},
+          "400": {"description": "Malformed heartbeat", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}},
+          "default": {"description": "Server fault", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}}
+        }
+      }
+    },
+    "/v1/catalogue": {
+      "get": {
+        "operationId": "getCatalogue",
+        "summary": "Signed catalogue synchronisation",
+        "description": "Returns the v0.1 DSSE catalogue envelope byte-for-byte. Conditional requests use If-None-Match with the quoted lowercase-hex SHA-256 of the accepted catalogue payload as validator.",
+        "security": [{"machineCertificate": []}],
+        "parameters": [
+          {"name": "If-None-Match", "in": "header", "required": false, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "Catalogue envelope (verify signature and anti-rollback before accepting; the channel adds no trust)", "content": {"application/json": {"schema": {"$ref": "./schemas/catalogue-response.json"}}}},
+          "304": {"description": "Accepted catalogue is current; empty body"},
+          "default": {"description": "Server fault", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}}
+        }
+      }
+    },
+    "/v1/jobs": {
+      "get": {
+        "operationId": "pollJobs",
+        "summary": "Job poll (batch)",
+        "description": "Polling only: returns immediately with zero to ten DSSE job envelopes. Each envelope payload validates against the JobPayload component schema after base64 decoding.",
+        "security": [{"machineCertificate": []}],
+        "responses": {
+          "200": {"description": "Job batch", "content": {"application/json": {"schema": {"$ref": "./schemas/jobs-response.json"}}}},
+          "default": {"description": "Server fault", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}}
+        }
+      }
+    },
+    "/v1/jobs/{job_id}/result": {
+      "post": {
+        "operationId": "submitResult",
+        "summary": "Result submission (idempotent)",
+        "description": "The body is one DSSE envelope signed with the machine identity key; its payload validates against the ResultPayload component schema after base64 decoding.",
+        "security": [{"machineCertificate": []}],
+        "parameters": [
+          {"name": "job_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "./schemas/dsse-envelope.json"}}}
+        },
+        "responses": {
+          "200": {"description": "Result stored", "content": {"application/json": {"schema": {"$ref": "./schemas/result-ack.json"}}}},
+          "409": {"description": "Duplicate (same payload hash, idempotent success) or conflict (different payload hash; the acknowledgement echoes the originally recorded result_sha256)", "content": {"application/json": {"schema": {"$ref": "./schemas/result-ack.json"}}}},
+          "400": {"description": "Malformed result or envelope", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}},
+          "403": {"description": "Result for another machine or job", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}},
+          "410": {"description": "Result outside its validity window", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}},
+          "default": {"description": "Server fault", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}}
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "enrolmentToken": {"type": "apiKey", "name": "Authorization", "in": "header", "description": "Bearer enrolment token on POST /v1/enrol only"},
+      "machineCertificate": {"type": "mutualTLS", "description": "Machine client certificate issued at enrolment on every endpoint except POST /v1/enrol"}
+    },
+    "schemas": {
+      "JobPayload": {"$ref": "./schemas/job-payload.json"},
+      "ResultPayload": {"$ref": "./schemas/result-payload.json"}
+    }
+  }
+}

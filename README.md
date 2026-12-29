@@ -2,7 +2,7 @@
 
 Sealrun is a lightweight, open-source, cross-platform Go agent for system inventory and remote operations. It is independent of any central backoffice: the agent and any compatible server communicate through an open, documented, versioned protocol (outbound-only HTTPS/mTLS in standard mode), using a signed command catalogue, a local policy veto, and operator-signed authorisation for sensitive operations — so that a compromised server cannot invent commands.
 
-> **Current status: v0.1 trust chain proven.** The standalone binary verifies a signed catalogue (anti-rollback), applies a read-only local policy, runs `system.info`, and logs every execution and rejection; the six mandatory negative tests (tampered/unknown-key/downgraded catalogue, command absent from the catalogue, policy-forbidden command, parameters outside the schema) plus a positive control run end-to-end against the real binary in Windows and Linux CI. v0.1 is an architecture proof: it is **not deployable** — no server, enrolment, transport, updates or service packaging yet (ADR 0004).
+> **Current status: v0.1 trust chain proven; phase 2 protocol specified.** The standalone binary verifies a signed catalogue (anti-rollback), applies a read-only local policy, runs `system.info`, and logs every execution and rejection; the six mandatory negative tests (tampered/unknown-key/downgraded catalogue, command absent from the catalogue, policy-forbidden command, parameters outside the schema) plus a positive control run end-to-end against the real binary in Windows and Linux CI. v0.1 is an architecture proof: it is **not deployable** — no server, enrolment, transport, updates or service packaging yet (ADR 0004). Phase 2 (`spec/protocol/`, protocol v1: OpenAPI, JSON Schemas, conformance vectors and examples) is **specified but not implemented**: the agent does not yet speak the protocol, no server exists, and nothing in this repository is deployable against a phase 2 server.
 
 ## Key principles
 
@@ -187,6 +187,7 @@ lives.
 ## Documentation
 
 - [`docs/system-info.md`](docs/system-info.md) — the `run` pipeline, result envelope, `system.info` fields and enforcement limits.
+- [`spec/protocol/`](spec/protocol/README.md) — phase 2 protocol v1 specification (OpenAPI, JSON Schemas, conformance vectors, examples). Specification only: the agent does not yet implement it.
 - [Roadmap and detailed plan](docs/ROADMAP.md) — full project plan, phases and acceptance criteria.
 - [Threat model](docs/THREAT_MODEL.md) — security promise, assumptions, attackers and scenarios.
 - Architecture Decision Records:

@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "required": ["protocol_version", "job_id", "result_sha256", "status", "server_time"],
+  "properties": {
+    "protocol_version": {"const": "1"},
+    "job_id": {"type": "string", "format": "uuid"},
+    "result_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "status": {"enum": ["stored", "duplicate"]},
+    "server_time": {"type": "string", "format": "date-time"}
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "required": ["protocol_version", "machine_id", "client_certificate_pem", "ca_bundle_pem", "job_signing_public_key", "job_signing_key_id", "server_time", "certificate_not_after"],
+  "properties": {
+    "protocol_version": {"const": "1"},
+    "machine_id": {"type": "string", "format": "uuid"},
+    "client_certificate_pem": {"type": "string", "minLength": 1},
+    "ca_bundle_pem": {"type": "string", "minLength": 1},
+    "job_signing_public_key": {"type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9+/]+={0,2}$"},
+    "job_signing_key_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "server_time": {"type": "string", "format": "date-time"},
+    "certificate_not_after": {"type": "string", "format": "date-time"}
+  },
+  "additionalProperties": false
+}

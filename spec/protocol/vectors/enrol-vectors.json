@@ -1,0 +1,201 @@
+{
+  "description": "Sealrun protocol v1 enrolment conformance vectors. TEST-ONLY keys and token: private keys are derived from the public deterministic seeds printed in spec/protocol/README.md (job-signing, machine, unknown and enrolment-CA roles) and may be reproduced by anyone. A real deployment must never trust them.",
+  "vectors": [
+    {
+      "name": "valid-request",
+      "description": "Valid enrolment request: correct CSR (CN and single SAN URI), correct token shape in Authorization header.",
+      "kind": "valid",
+      "schema": "enrol-request.json",
+      "message": {
+        "agent_version": "0.1.0-test",
+        "arch": "arm64",
+        "csr_pem": "-----BEGIN CERTIFICATE REQUEST-----\nMIIBBTCBuAIBADAvMS0wKwYDVQQDEyQzZjZiMmMxZS04YTRkLTRlNWYtOWEwYi0x\nYzJkM2U0ZjVhNmIwKjAFBgMrZXADIQCCcOtcNvFMOQlrn9grhzmpQg30xB6TemGf\n4yrtLzmWrqBWMFQGCSqGSIb3DQEJDjFHMEUwQwYDVR0RBDwwOoY4dXJuOnNlYWxy\ndW46bWFjaGluZTozZjZiMmMxZS04YTRkLTRlNWYtOWEwYi0xYzJkM2U0ZjVhNmIw\nBQYDK2VwA0EAIwlEq561jBnZfowBLAWZgFxmAf+8EAolWRTisIMdBVi0f/l0z3En\nwpJ7wUvT5P+w0I7f3xFe1ZyTY+mV19b3Cg==\n-----END CERTIFICATE REQUEST-----\n",
+        "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+        "platform": "linux",
+        "protocol_version": "1"
+      },
+      "expected": {
+        "outcome": "accept"
+      },
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "authorization": "Bearer TEST-ONLY-token-0123456789abcdef"
+    },
+    {
+      "name": "valid-response",
+      "description": "Valid enrolment response: bundle contains the configured CA, client certificate chains to it and binds the machine key, job-signing fingerprint matches.",
+      "kind": "valid",
+      "schema": "enrol-response.json",
+      "message": {
+        "ca_bundle_pem": "-----BEGIN CERTIFICATE-----\nMIIBQzCB9qADAgECAgID6TAFBgMrZXAwKTEnMCUGA1UEAxMeU2VhbHJ1biBURVNU\nLU9OTFkgZW5yb2xtZW50IENBMB4XDTI2MDEwMTAwMDAwMFoXDTI3MDEwMTAwMDAw\nMFowKTEnMCUGA1UEAxMeU2VhbHJ1biBURVNULU9OTFkgZW5yb2xtZW50IENBMCow\nBQYDK2VwAyEAEztI3/HqwK1qdxsTxGnKZS39jweUK8OU3SZ1JCVkGQGjQjBAMA4G\nA1UdDwEB/wQEAwICBDAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQWBBQ0JS0Al34r\nYEYHH1Bdka4utTJFazAFBgMrZXADQQB+VKYPYVaIKxS6J737RlLBd/AYQVX+KPW9\neXWBD1vuh59wZRS68lZbx1QhFN0Zmj4MqL0perWASV97hLreeKgE\n-----END CERTIFICATE-----\n",
+        "certificate_not_after": "2027-06-29T10:00:00Z",
+        "client_certificate_pem": "-----BEGIN CERTIFICATE-----\nMIIBlzCCAUmgAwIBAgICB9IwBQYDK2VwMCkxJzAlBgNVBAMTHlNlYWxydW4gVEVT\nVC1PTkxZIGVucm9sbWVudCBDQTAeFw0yNjEyMjkwMDAwMDBaFw0yNzA2MjkxMDAw\nMDBaMC8xLTArBgNVBAMTJDNmNmIyYzFlLThhNGQtNGU1Zi05YTBiLTFjMmQzZTRm\nNWE2YjAqMAUGAytlcAMhAIJw61w28Uw5CWuf2CuHOalCDfTEHpN6YZ/jKu0vOZau\no4GOMIGLMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDAjAfBgNV\nHSMEGDAWgBQ0JS0Al34rYEYHH1Bdka4utTJFazBDBgNVHREEPDA6hjh1cm46c2Vh\nbHJ1bjptYWNoaW5lOjNmNmIyYzFlLThhNGQtNGU1Zi05YTBiLTFjMmQzZTRmNWE2\nYjAFBgMrZXADQQC9CNdtaFaNEVN6phh0k2yzE9gDl9VpJ/ztfFy1cx3xt0OdIT7J\n3LOi2oiRVNqc3XzIMgb2QKucpEKBEwZWxAUH\n-----END CERTIFICATE-----\n",
+        "job_signing_key_id": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+        "job_signing_public_key": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+        "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+        "protocol_version": "1",
+        "server_time": "2026-12-29T10:00:00Z"
+      },
+      "expected": {
+        "outcome": "accept"
+      },
+      "now": "2026-12-29T10:00:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "gnDrXDbxTDkJa5/YK4c5qUIN9MQek3phn+Mq7S85lq4=",
+      "configured_ca_fingerprint": "5d7b79d52a15daee8104cb44c055d6ac10fe96f585cd763a8b0b3ac050634b72"
+    },
+    {
+      "name": "unknown-field-request",
+      "description": "Enrolment request with an unlisted hostname field.",
+      "kind": "invalid",
+      "schema": "enrol-request.json",
+      "message": {
+        "agent_version": "0.1.0-test",
+        "arch": "arm64",
+        "csr_pem": "-----BEGIN CERTIFICATE REQUEST-----\nMIIBBTCBuAIBADAvMS0wKwYDVQQDEyQzZjZiMmMxZS04YTRkLTRlNWYtOWEwYi0x\nYzJkM2U0ZjVhNmIwKjAFBgMrZXADIQCCcOtcNvFMOQlrn9grhzmpQg30xB6TemGf\n4yrtLzmWrqBWMFQGCSqGSIb3DQEJDjFHMEUwQwYDVR0RBDwwOoY4dXJuOnNlYWxy\ndW46bWFjaGluZTozZjZiMmMxZS04YTRkLTRlNWYtOWEwYi0xYzJkM2U0ZjVhNmIw\nBQYDK2VwA0EAIwlEq561jBnZfowBLAWZgFxmAf+8EAolWRTisIMdBVi0f/l0z3En\nwpJ7wUvT5P+w0I7f3xFe1ZyTY+mV19b3Cg==\n-----END CERTIFICATE REQUEST-----\n",
+        "hostname": "TEST-ONLY-HOST",
+        "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+        "platform": "linux",
+        "protocol_version": "1"
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "enrolment_rejected"
+      },
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "authorization": "Bearer TEST-ONLY-token-0123456789abcdef"
+    },
+    {
+      "name": "bad-uuid-request",
+      "description": "Enrolment request with an uppercase (non-canonical) machine_id UUID.",
+      "kind": "invalid",
+      "schema": "enrol-request.json",
+      "message": {
+        "agent_version": "0.1.0-test",
+        "arch": "arm64",
+        "csr_pem": "-----BEGIN CERTIFICATE REQUEST-----\nMIIBBTCBuAIBADAvMS0wKwYDVQQDEyQzZjZiMmMxZS04YTRkLTRlNWYtOWEwYi0x\nYzJkM2U0ZjVhNmIwKjAFBgMrZXADIQCCcOtcNvFMOQlrn9grhzmpQg30xB6TemGf\n4yrtLzmWrqBWMFQGCSqGSIb3DQEJDjFHMEUwQwYDVR0RBDwwOoY4dXJuOnNlYWxy\ndW46bWFjaGluZTozZjZiMmMxZS04YTRkLTRlNWYtOWEwYi0xYzJkM2U0ZjVhNmIw\nBQYDK2VwA0EAIwlEq561jBnZfowBLAWZgFxmAf+8EAolWRTisIMdBVi0f/l0z3En\nwpJ7wUvT5P+w0I7f3xFe1ZyTY+mV19b3Cg==\n-----END CERTIFICATE REQUEST-----\n",
+        "machine_id": "3F6B2C1E-8A4D-4E5F-9A0B-1C2D3E4F5A6B",
+        "platform": "linux",
+        "protocol_version": "1"
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "enrolment_rejected"
+      },
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "authorization": "Bearer TEST-ONLY-token-0123456789abcdef"
+    },
+    {
+      "name": "non-utc-timestamp-response",
+      "description": "Enrolment response with a +01:00 server_time offset instead of UTC Z.",
+      "kind": "invalid",
+      "schema": "enrol-response.json",
+      "message": {
+        "ca_bundle_pem": "-----BEGIN CERTIFICATE-----\nMIIBQzCB9qADAgECAgID6TAFBgMrZXAwKTEnMCUGA1UEAxMeU2VhbHJ1biBURVNU\nLU9OTFkgZW5yb2xtZW50IENBMB4XDTI2MDEwMTAwMDAwMFoXDTI3MDEwMTAwMDAw\nMFowKTEnMCUGA1UEAxMeU2VhbHJ1biBURVNULU9OTFkgZW5yb2xtZW50IENBMCow\nBQYDK2VwAyEAEztI3/HqwK1qdxsTxGnKZS39jweUK8OU3SZ1JCVkGQGjQjBAMA4G\nA1UdDwEB/wQEAwICBDAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQWBBQ0JS0Al34r\nYEYHH1Bdka4utTJFazAFBgMrZXADQQB+VKYPYVaIKxS6J737RlLBd/AYQVX+KPW9\neXWBD1vuh59wZRS68lZbx1QhFN0Zmj4MqL0perWASV97hLreeKgE\n-----END CERTIFICATE-----\n",
+        "certificate_not_after": "2027-06-29T10:00:00Z",
+        "client_certificate_pem": "-----BEGIN CERTIFICATE-----\nMIIBlzCCAUmgAwIBAgICB9IwBQYDK2VwMCkxJzAlBgNVBAMTHlNlYWxydW4gVEVT\nVC1PTkxZIGVucm9sbWVudCBDQTAeFw0yNjEyMjkwMDAwMDBaFw0yNzA2MjkxMDAw\nMDBaMC8xLTArBgNVBAMTJDNmNmIyYzFlLThhNGQtNGU1Zi05YTBiLTFjMmQzZTRm\nNWE2YjAqMAUGAytlcAMhAIJw61w28Uw5CWuf2CuHOalCDfTEHpN6YZ/jKu0vOZau\no4GOMIGLMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDAjAfBgNV\nHSMEGDAWgBQ0JS0Al34rYEYHH1Bdka4utTJFazBDBgNVHREEPDA6hjh1cm46c2Vh\nbHJ1bjptYWNoaW5lOjNmNmIyYzFlLThhNGQtNGU1Zi05YTBiLTFjMmQzZTRmNWE2\nYjAFBgMrZXADQQC9CNdtaFaNEVN6phh0k2yzE9gDl9VpJ/ztfFy1cx3xt0OdIT7J\n3LOi2oiRVNqc3XzIMgb2QKucpEKBEwZWxAUH\n-----END CERTIFICATE-----\n",
+        "job_signing_key_id": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+        "job_signing_public_key": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+        "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+        "protocol_version": "1",
+        "server_time": "2026-12-29T11:00:00+01:00"
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "enrolment_rejected"
+      },
+      "now": "2026-12-29T10:00:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "gnDrXDbxTDkJa5/YK4c5qUIN9MQek3phn+Mq7S85lq4=",
+      "configured_ca_fingerprint": "5d7b79d52a15daee8104cb44c055d6ac10fe96f585cd763a8b0b3ac050634b72"
+    },
+    {
+      "name": "csr-wrong-san-request",
+      "description": "CSR whose single SAN URI names a different machine than the CN and machine_id.",
+      "kind": "invalid",
+      "schema": "enrol-request.json",
+      "message": {
+        "agent_version": "0.1.0-test",
+        "arch": "arm64",
+        "csr_pem": "-----BEGIN CERTIFICATE REQUEST-----\nMIIBBTCBuAIBADAvMS0wKwYDVQQDEyQzZjZiMmMxZS04YTRkLTRlNWYtOWEwYi0x\nYzJkM2U0ZjVhNmIwKjAFBgMrZXADIQCCcOtcNvFMOQlrn9grhzmpQg30xB6TemGf\n4yrtLzmWrqBWMFQGCSqGSIb3DQEJDjFHMEUwQwYDVR0RBDwwOoY4dXJuOnNlYWxy\ndW46bWFjaGluZTo3ZDBlNWYyYS0zYjRjLTRkNWUtOGY2YS05YjhjN2Q2ZTVmNDAw\nBQYDK2VwA0EAw8TeycB8qk0ZjYU6IRh4N7tumB0uNF/fp5EkdeY74Yt6SSzcCPqt\nNj90q6cPoFJaJBZ+5UV6hk/i1Ph6jet9Cg==\n-----END CERTIFICATE REQUEST-----\n",
+        "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+        "platform": "linux",
+        "protocol_version": "1"
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "enrolment_rejected"
+      },
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "authorization": "Bearer TEST-ONLY-token-0123456789abcdef"
+    },
+    {
+      "name": "fingerprint-mismatch-response",
+      "description": "job_signing_key_id does not equal the SHA-256 of job_signing_public_key.",
+      "kind": "invalid",
+      "schema": "enrol-response.json",
+      "message": {
+        "ca_bundle_pem": "-----BEGIN CERTIFICATE-----\nMIIBQzCB9qADAgECAgID6TAFBgMrZXAwKTEnMCUGA1UEAxMeU2VhbHJ1biBURVNU\nLU9OTFkgZW5yb2xtZW50IENBMB4XDTI2MDEwMTAwMDAwMFoXDTI3MDEwMTAwMDAw\nMFowKTEnMCUGA1UEAxMeU2VhbHJ1biBURVNULU9OTFkgZW5yb2xtZW50IENBMCow\nBQYDK2VwAyEAEztI3/HqwK1qdxsTxGnKZS39jweUK8OU3SZ1JCVkGQGjQjBAMA4G\nA1UdDwEB/wQEAwICBDAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQWBBQ0JS0Al34r\nYEYHH1Bdka4utTJFazAFBgMrZXADQQB+VKYPYVaIKxS6J737RlLBd/AYQVX+KPW9\neXWBD1vuh59wZRS68lZbx1QhFN0Zmj4MqL0perWASV97hLreeKgE\n-----END CERTIFICATE-----\n",
+        "certificate_not_after": "2027-06-29T10:00:00Z",
+        "client_certificate_pem": "-----BEGIN CERTIFICATE-----\nMIIBlzCCAUmgAwIBAgICB9IwBQYDK2VwMCkxJzAlBgNVBAMTHlNlYWxydW4gVEVT\nVC1PTkxZIGVucm9sbWVudCBDQTAeFw0yNjEyMjkwMDAwMDBaFw0yNzA2MjkxMDAw\nMDBaMC8xLTArBgNVBAMTJDNmNmIyYzFlLThhNGQtNGU1Zi05YTBiLTFjMmQzZTRm\nNWE2YjAqMAUGAytlcAMhAIJw61w28Uw5CWuf2CuHOalCDfTEHpN6YZ/jKu0vOZau\no4GOMIGLMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDAjAfBgNV\nHSMEGDAWgBQ0JS0Al34rYEYHH1Bdka4utTJFazBDBgNVHREEPDA6hjh1cm46c2Vh\nbHJ1bjptYWNoaW5lOjNmNmIyYzFlLThhNGQtNGU1Zi05YTBiLTFjMmQzZTRmNWE2\nYjAFBgMrZXADQQC9CNdtaFaNEVN6phh0k2yzE9gDl9VpJ/ztfFy1cx3xt0OdIT7J\n3LOi2oiRVNqc3XzIMgb2QKucpEKBEwZWxAUH\n-----END CERTIFICATE-----\n",
+        "job_signing_key_id": "3e9e22a1d5651615c58753d06918c875ff9df69b5495cee55fb6a0beda6be2d0",
+        "job_signing_public_key": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+        "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+        "protocol_version": "1",
+        "server_time": "2026-12-29T10:00:00Z"
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "enrolment_rejected"
+      },
+      "now": "2026-12-29T10:00:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "gnDrXDbxTDkJa5/YK4c5qUIN9MQek3phn+Mq7S85lq4=",
+      "configured_ca_fingerprint": "5d7b79d52a15daee8104cb44c055d6ac10fe96f585cd763a8b0b3ac050634b72"
+    },
+    {
+      "name": "catalogue-key-field-response",
+      "description": "Enrolment response attempting to deliver catalogue trust material via an unlisted field.",
+      "kind": "invalid",
+      "schema": "enrol-response.json",
+      "message": {
+        "ca_bundle_pem": "-----BEGIN CERTIFICATE-----\nMIIBQzCB9qADAgECAgID6TAFBgMrZXAwKTEnMCUGA1UEAxMeU2VhbHJ1biBURVNU\nLU9OTFkgZW5yb2xtZW50IENBMB4XDTI2MDEwMTAwMDAwMFoXDTI3MDEwMTAwMDAw\nMFowKTEnMCUGA1UEAxMeU2VhbHJ1biBURVNULU9OTFkgZW5yb2xtZW50IENBMCow\nBQYDK2VwAyEAEztI3/HqwK1qdxsTxGnKZS39jweUK8OU3SZ1JCVkGQGjQjBAMA4G\nA1UdDwEB/wQEAwICBDAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQWBBQ0JS0Al34r\nYEYHH1Bdka4utTJFazAFBgMrZXADQQB+VKYPYVaIKxS6J737RlLBd/AYQVX+KPW9\neXWBD1vuh59wZRS68lZbx1QhFN0Zmj4MqL0perWASV97hLreeKgE\n-----END CERTIFICATE-----\n",
+        "catalogue_signing_public_key": "H3P8oHPn+AKCH9s4YkEPRxk5OWIPVPanM28aCJwOFgg=",
+        "certificate_not_after": "2027-06-29T10:00:00Z",
+        "client_certificate_pem": "-----BEGIN CERTIFICATE-----\nMIIBlzCCAUmgAwIBAgICB9IwBQYDK2VwMCkxJzAlBgNVBAMTHlNlYWxydW4gVEVT\nVC1PTkxZIGVucm9sbWVudCBDQTAeFw0yNjEyMjkwMDAwMDBaFw0yNzA2MjkxMDAw\nMDBaMC8xLTArBgNVBAMTJDNmNmIyYzFlLThhNGQtNGU1Zi05YTBiLTFjMmQzZTRm\nNWE2YjAqMAUGAytlcAMhAIJw61w28Uw5CWuf2CuHOalCDfTEHpN6YZ/jKu0vOZau\no4GOMIGLMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDAjAfBgNV\nHSMEGDAWgBQ0JS0Al34rYEYHH1Bdka4utTJFazBDBgNVHREEPDA6hjh1cm46c2Vh\nbHJ1bjptYWNoaW5lOjNmNmIyYzFlLThhNGQtNGU1Zi05YTBiLTFjMmQzZTRmNWE2\nYjAFBgMrZXADQQC9CNdtaFaNEVN6phh0k2yzE9gDl9VpJ/ztfFy1cx3xt0OdIT7J\n3LOi2oiRVNqc3XzIMgb2QKucpEKBEwZWxAUH\n-----END CERTIFICATE-----\n",
+        "job_signing_key_id": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+        "job_signing_public_key": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+        "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+        "protocol_version": "1",
+        "server_time": "2026-12-29T10:00:00Z"
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "enrolment_rejected"
+      },
+      "now": "2026-12-29T10:00:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "gnDrXDbxTDkJa5/YK4c5qUIN9MQek3phn+Mq7S85lq4=",
+      "configured_ca_fingerprint": "5d7b79d52a15daee8104cb44c055d6ac10fe96f585cd763a8b0b3ac050634b72"
+    },
+    {
+      "name": "oversized-token-request",
+      "description": "Authorization token of 513 printable ASCII characters exceeds the 512 maximum.",
+      "kind": "invalid",
+      "schema": "enrol-request.json",
+      "message": {
+        "agent_version": "0.1.0-test",
+        "arch": "arm64",
+        "csr_pem": "-----BEGIN CERTIFICATE REQUEST-----\nMIIBBTCBuAIBADAvMS0wKwYDVQQDEyQzZjZiMmMxZS04YTRkLTRlNWYtOWEwYi0x\nYzJkM2U0ZjVhNmIwKjAFBgMrZXADIQCCcOtcNvFMOQlrn9grhzmpQg30xB6TemGf\n4yrtLzmWrqBWMFQGCSqGSIb3DQEJDjFHMEUwQwYDVR0RBDwwOoY4dXJuOnNlYWxy\ndW46bWFjaGluZTozZjZiMmMxZS04YTRkLTRlNWYtOWEwYi0xYzJkM2U0ZjVhNmIw\nBQYDK2VwA0EAIwlEq561jBnZfowBLAWZgFxmAf+8EAolWRTisIMdBVi0f/l0z3En\nwpJ7wUvT5P+w0I7f3xFe1ZyTY+mV19b3Cg==\n-----END CERTIFICATE REQUEST-----\n",
+        "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+        "platform": "linux",
+        "protocol_version": "1"
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "enrolment_rejected"
+      },
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "authorization": "Bearer TEST-ONLY-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    }
+  ]
+}

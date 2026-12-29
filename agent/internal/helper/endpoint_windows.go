@@ -51,7 +51,7 @@ var (
 	procConnectNamedPipe                 = kernel32.NewProc("ConnectNamedPipe")
 	procGetNamedPipeClientProcessID      = kernel32.NewProc("GetNamedPipeClientProcessId")
 	procQueryFullProcessImageNameW       = kernel32.NewProc("QueryFullProcessImageNameW")
-	procRevertToSelf                     = kernel32.NewProc("RevertToSelf")
+	procRevertToSelf                     = advapi32.NewProc("RevertToSelf")
 	procImpersonateNamedPipeClient       = advapi32.NewProc("ImpersonateNamedPipeClient")
 	procOpenThreadToken                  = advapi32.NewProc("OpenThreadToken")
 	procConvertStringSecurityDescriptorW = advapi32.NewProc("ConvertStringSecurityDescriptorToSecurityDescriptorW")

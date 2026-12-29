@@ -39,6 +39,7 @@ const usageText = `Usage: sealrun [--help|--version]
        sealrun identity init [--config PATH] [--state-dir PATH]
        sealrun identity show [--config PATH] [--state-dir PATH]
        sealrun enrol (--token-file PATH | --token-stdin) [--config PATH] [--state-dir PATH] [--force-reenrol]
+       sealrun serve [--config PATH]
 
 Sealrun agent — standalone v0.1 development build
 
@@ -76,8 +77,21 @@ Enrolment (foreground, one attempt; the token is single-use):
   directory resolution is as for identity above. Without
   --force-reenrol an already-enrolled machine is refused;
   --force-reenrol re-enrols reusing the same machine identity.
-  After enrolment the process exits: there is no heartbeat,
-  catalogue sync or job polling yet, and renewal is re-enrolment.
+  After enrolment the process exits (renewal is re-enrolment);
+  heartbeating is the serve form below.
+
+Serve (foreground; heartbeat only in this build):
+  sealrun serve [--config PATH]
+  Run in the foreground and heartbeat over mTLS. --config is the
+  only flag and defaults to the OS default configuration file.
+  Startup is fail-closed (config, identity/enrolment, audit log)
+  with exit 3 and no network activity on refusal. The first
+  heartbeat is sent immediately. There is no catalogue sync, job
+  polling or result transmission yet, no inbound listener of any
+  kind, and nothing is installed: a service manager (or an
+  operator terminal) runs the process. SIGINT/SIGTERM shut it down
+  cleanly (exit 0). Stdout stays empty; lifecycle lines go to
+  stderr.
 `
 
 // RunFlagNames are the only flags accepted by the run grammar.

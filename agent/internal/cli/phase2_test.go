@@ -624,7 +624,6 @@ func TestPhase2UsageErrorsExit2(t *testing.T) {
 		{"identity", "show", "--config", "a", "--config", "b"},
 		{"identity", "show", "-h", "extra"},
 		{"enrol"},
-		{"serve"},
 		{"status"},
 	}
 	for _, args := range cases {
@@ -671,6 +670,7 @@ func TestPhase2HelpCreatesNothing(t *testing.T) {
 		{"identity", "--help"},
 		{"identity", "init", "--help"},
 		{"identity", "show", "-h"},
+		{"serve", "--help"},
 		{"--help"},
 		{"--version"},
 	}
@@ -700,6 +700,7 @@ func TestPhase2HelpCreatesNothing(t *testing.T) {
 		"sealrun config validate [--config PATH]",
 		"sealrun identity init [--config PATH] [--state-dir PATH]",
 		"sealrun identity show [--config PATH] [--state-dir PATH]",
+		"sealrun serve [--config PATH]",
 		"never printed",
 	} {
 		if !strings.Contains(usageText, want) {

@@ -5,13 +5,13 @@
 > machine identity implemented for phase 2 (protocol v1
 > specification in [`spec/protocol/`](../spec/protocol/README.md)).
 > The agent can validate its configuration and generate/load its
-> machine identity locally, and can now enrol once via
-> `sealrun enrol` ([`docs/enrolment.md`](enrolment.md)), which
-> consumes exactly the `config.Load` loading, the
+> machine identity locally, enrol once via `sealrun enrol`
+> ([`docs/enrolment.md`](enrolment.md)), and heartbeat via
+> `sealrun serve` ([`docs/transport.md`](transport.md)), which
+> consume exactly the `config.Load` loading, the
 > `identity.Ensure`/`identity.Load` API and the file layout pinned
-> here. **There is still no heartbeat, catalogue sync or job
-> polling, no server exists, and nothing in this repository is
-> deployable.**
+> here. **There is still no catalogue sync or job polling, no
+> server exists, and nothing in this repository is deployable.**
 
 Referenced security context: threat model §2 (local private keys and
 local policy/state as assets), §3.5 (the local administrator who
@@ -124,8 +124,10 @@ paths:                          # optional mapping
 Defaults apply per field when the `polling` mapping or an
 individual field is absent. The bounds exist so a misconfiguration
 cannot turn the agent into a request flood (threat model §5) or
-effectively disable liveness. Intervals and backoff bounds are only
-*configured and validated* here; no scheduling loop uses them yet.
+effectively disable liveness. The heartbeat loop (`sealrun serve`)
+consumes `heartbeat_interval_seconds`, `request_timeout_seconds`
+and the two backoff bounds; the job-poll and catalogue-sync
+intervals are consumed by their later issues.
 
 There are no other fields — at any level. In particular there is no
 `agent.id`/`agent.name` (identity is generated and persisted,
@@ -226,12 +228,13 @@ for outcomes. Exit codes: `0` success, `3` rejection
   exit 0; `identity_missing` / `identity_invalid` are rejections,
   exit 3. It creates nothing, not even directories.
 - Unknown subcommands, flags and extra arguments are usage errors
-  (exit 2). `sealrun enrol` now exists (see
-  [`docs/enrolment.md`](enrolment.md)); `sealrun serve` and
-  `sealrun status` remain unknown commands (exit 2), reserved for
-  later issues and not stubbed.
-  `help`/`--help`/`--version` still read no files and create
-  nothing.
+  (exit 2). `sealrun enrol` exists (see
+  [`docs/enrolment.md`](enrolment.md)) and `sealrun serve` exists
+  as a heartbeat-only foreground loop (see
+  [`docs/transport.md`](transport.md)); `sealrun status` remains
+  an unknown command (exit 2), reserved for a later issue and not
+  stubbed. `help`/`--help`/`--version` still read no files and
+  create nothing.
 
 ### State-directory resolution
 
@@ -378,11 +381,12 @@ CLI JSON on stdout is the operator-visible signal.
 
 ## What does not exist yet
 
-After this issue (plus enrolment): `sealrun enrol` exists — it
-generates a CSR (never stored), handles the token in memory only
-and stores the issued certificate/bundle under
-`<state>/enrolment/` — but there is still no heartbeat, polling
-or catalogue fetch, no daemon or `sealrun serve`/`status`, no
+After this issue (plus enrolment and transport): `sealrun enrol`
+exists — it generates a CSR (never stored), handles the token in
+memory only and stores the issued certificate/bundle under
+`<state>/enrolment/` — and `sealrun serve` exists as a
+heartbeat-only loop over that material. There is still no
+catalogue sync, job polling/fetch or `status` command, no
 certificate renewal/rotation (renewal is re-enrolment), and no
 identity export/import or reset command. The agent remains
 unprivileged and shell-free (`os/exec` appears nowhere in the

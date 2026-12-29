@@ -47,6 +47,15 @@ type phase2Seams struct {
 	// uses enrol.Run; the seam exists so CLI wiring is testable
 	// without reaching into enrol internals.
 	enrolRun func(opts enrol.Options) enrol.Result
+	// serveRun runs the transport serve sequence. Production
+	// wiring uses transport.Serve.
+	serveRun serveRunner
+	// serveSignals supplies the OS signal channel for serve.
+	// Production wiring registers Interrupt/SIGTERM; tests
+	// inject a channel they feed directly (the default for a
+	// nil field is the real signal registration, which tests
+	// never reach because they always inject).
+	serveSignals signalSource
 }
 
 func (s phase2Seams) withDefaults() phase2Seams {
@@ -70,6 +79,12 @@ func (s phase2Seams) withDefaults() phase2Seams {
 	}
 	if s.enrolRun == nil {
 		s.enrolRun = defaultEnrolRun
+	}
+	if s.serveRun == nil {
+		s.serveRun = defaultServeRun
+	}
+	if s.serveSignals == nil {
+		s.serveSignals = realServeSignals
 	}
 	return s
 }
@@ -139,6 +154,8 @@ func runFullWithPhase2(args []string, stdout, stderr io.Writer, goos, goarch str
 		return runIdentityGroup(args[1:], stdout, stderr, seams)
 	case "enrol":
 		return runEnrol(args[1:], stdout, stderr, seams, goos, goarch)
+	case "serve":
+		return runServe(args[1:], stdout, stderr, seams)
 	default:
 		fmt.Fprintf(stderr, "sealrun: unknown argument %q\n", args[0])
 		fmt.Fprint(stderr, usageText)

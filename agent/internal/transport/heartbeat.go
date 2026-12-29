@@ -1,0 +1,363 @@
+// The heartbeat exchange: POST /v1/heartbeat with the exact
+// pinned payload, strict response validation, server-time skew
+// recording and clamping of the server-suggested interval.
+//
+// The request carries exactly the pinned fields and nothing else:
+// no hostname, no IP addresses, no operating system, no parameter
+// values, no secrets, no enrolment token. Capabilities are exactly
+// ["heartbeat.v1"] in this phase; survey data is never announced
+// beyond liveness (threat model §5 metadata minimisation).
+package transport
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
+)
+
+// Heartbeat size caps, both directions (protocol §2).
+const (
+	maxHeartbeatRequestBytes  = 16 << 10
+	maxHeartbeatResponseBytes = 16 << 10
+)
+
+// Pinned hint bounds and skew-reporting bound.
+const (
+	minHintSeconds       = 30
+	maxHintSeconds       = 300
+	degradedSkewSeconds  = 300
+	defaultHeartbeatSecs = 60
+)
+
+// heartbeatRequestBody is the pinned POST /v1/heartbeat request:
+// exactly these fields, in this order, all required.
+type heartbeatRequestBody struct {
+	ProtocolVersion  string        `json:"protocol_version"`
+	MachineID        string        `json:"machine_id"`
+	AgentVersion     string        `json:"agent_version"`
+	CatalogueVersion uint64        `json:"catalogue_version"`
+	UptimeSeconds    int64         `json:"uptime_seconds"`
+	Jobs             heartbeatJobs `json:"jobs"`
+	Capabilities     []string      `json:"capabilities"`
+	SentAt           string        `json:"sent_at"`
+}
+
+type heartbeatJobs struct {
+	CompletedTotal uint64 `json:"completed_total"`
+	RejectedTotal  uint64 `json:"rejected_total"`
+	FailedTotal    uint64 `json:"failed_total"`
+}
+
+// HeartbeatResponse is a validated heartbeat response. Optional
+// fields are pointers so presence is observable: an absent hint
+// falls back to the configured interval, while a present hint is
+// clamped. CatalogueVersion and JobsAvailable are hints recorded
+// in status; in this issue they are otherwise ignored (catalogue
+// sync and job polling consume them in their own issues, with
+// their own clamping).
+type HeartbeatResponse struct {
+	ServerTime           time.Time
+	NextHeartbeatSeconds *int64
+	CatalogueVersion     *uint64
+	JobsAvailable        bool
+}
+
+// HeartbeatResult is one successful exchange: the validated
+// response plus the derived scheduling/skew values.
+type HeartbeatResult struct {
+	Response         HeartbeatResponse
+	ClockSkewSeconds int64         // server_time minus local time
+	SkewDegraded     bool          // |skew| beyond 300s
+	EffectiveDelay   time.Duration // hint clamped, or configured interval; pre-jitter
+}
+
+// ClampHintSeconds clamps a present next_heartbeat_seconds hint to
+// the pinned 30..300 second bounds. Negative hints never reach
+// this function: they are protocol violations.
+func ClampHintSeconds(hint int64) time.Duration {
+	if hint < minHintSeconds {
+		return minHintSeconds * time.Second
+	}
+	if hint > maxHintSeconds {
+		return maxHintSeconds * time.Second
+	}
+	return time.Duration(hint) * time.Second
+}
+
+// Heartbeat performs one heartbeat exchange. startedAt is the
+// serve process start (monotonic reading included); uptime is
+// measured from it and can never be negative. configuredInterval
+// is the fallback delay when the response carries no hint. The
+// request deadline is the client's configured timeout (the caller
+// context bounds it further, never loosens it).
+func (c *Client) Heartbeat(ctx context.Context, provider StatusProvider, startedAt time.Time, configuredInterval time.Duration) (HeartbeatResult, error) {
+	if provider == nil {
+		return HeartbeatResult{}, errors.New("transport: status provider is nil")
+	}
+	now := c.now()
+	uptime := int64(time.Since(startedAt).Seconds())
+	if uptime < 0 {
+		uptime = 0
+	}
+	completed, rejected, failed := provider.JobCounters()
+	body, err := json.Marshal(heartbeatRequestBody{
+		ProtocolVersion:  "1",
+		MachineID:        c.machineID,
+		AgentVersion:     buildinfo.Version,
+		CatalogueVersion: provider.CatalogueVersion(),
+		UptimeSeconds:    uptime,
+		Jobs: heartbeatJobs{
+			CompletedTotal: completed,
+			RejectedTotal:  rejected,
+			FailedTotal:    failed,
+		},
+		Capabilities: []string{"heartbeat.v1"},
+		SentAt:       now.UTC().Truncate(time.Second).Format(time.RFC3339),
+	})
+	if err != nil || len(body) > maxHeartbeatRequestBytes {
+		return HeartbeatResult{}, transportError("request-marshal", 0, 0, errors.New("transport: heartbeat request cannot be built"))
+	}
+
+	res, err := c.Do(ctx, Call{
+		Method:      http.MethodPost,
+		Path:        "/v1/heartbeat",
+		Body:        body,
+		RequestCap:  maxHeartbeatRequestBytes,
+		ResponseCap: maxHeartbeatResponseBytes,
+	})
+	if err != nil {
+		return HeartbeatResult{}, err
+	}
+	if err := classifyStatus(res.StatusCode, res.Header.Get("Retry-After")); err != nil {
+		return HeartbeatResult{}, err
+	}
+	if !validResponseContentType(res.Header.Get("Content-Type")) {
+		return HeartbeatResult{}, protocolError("content-type", errors.New("transport: heartbeat response content type is not application/json"))
+	}
+	if enc := res.Header.Get("Content-Encoding"); enc != "" && !strings.EqualFold(enc, "identity") {
+		return HeartbeatResult{}, protocolError("content-encoding", errors.New("transport: heartbeat response has an unsupported content encoding"))
+	}
+	parsed, err := parseHeartbeatResponse(res.Body)
+	if err != nil {
+		return HeartbeatResult{}, err
+	}
+
+	// Skew is recorded against the local clock now. server_time is
+	// never used for certificate validation, job expiry or clock
+	// adjustment — only this degraded-status signal.
+	finishedAt := c.now()
+	skew := parsed.ServerTime.Sub(finishedAt)
+	skewSeconds := int64(skew.Seconds())
+	delay := configuredInterval
+	if delay <= 0 {
+		delay = defaultHeartbeatSecs * time.Second
+	}
+	if parsed.NextHeartbeatSeconds != nil {
+		delay = ClampHintSeconds(*parsed.NextHeartbeatSeconds)
+	}
+	return HeartbeatResult{
+		Response:         parsed,
+		ClockSkewSeconds: skewSeconds,
+		SkewDegraded:     skewSeconds > degradedSkewSeconds || skewSeconds < -degradedSkewSeconds,
+		EffectiveDelay:   delay,
+	}, nil
+}
+
+var heartbeatResponseFields = map[string]bool{
+	"protocol_version":       true,
+	"server_time":            true,
+	"next_heartbeat_seconds": true,
+	"catalogue_version":      true,
+	"jobs_available":         true,
+}
+
+// parseHeartbeatResponse strictly decodes a heartbeat response:
+// unknown fields, duplicate keys, trailing data, wrong types,
+// null required fields, non-integer or negative hints and any
+// protocol_version other than "1" are protocol violations. Partial
+// acceptance is forbidden: any defect rejects the whole response.
+func parseHeartbeatResponse(data []byte) (HeartbeatResponse, error) {
+	violation := func(detail string) error {
+		return protocolError(detail, fmt.Errorf("transport: invalid heartbeat response (%s)", detail))
+	}
+	if !utf8.Valid(data) {
+		return HeartbeatResponse{}, violation("invalid-utf8")
+	}
+	fields, ok := strictObject(data, heartbeatResponseFields)
+	if !ok {
+		return HeartbeatResponse{}, violation("malformed-json")
+	}
+	protocolVersion, ok := strictStringField(fields["protocol_version"])
+	if !ok || protocolVersion != "1" {
+		return HeartbeatResponse{}, violation("protocol-version")
+	}
+	serverTimeText, ok := strictStringField(fields["server_time"])
+	if !ok {
+		return HeartbeatResponse{}, violation("server-time-type")
+	}
+	serverTime, ok := parseStrictUTC(serverTimeText)
+	if !ok {
+		return HeartbeatResponse{}, violation("server-time-format")
+	}
+	out := HeartbeatResponse{ServerTime: serverTime}
+
+	if raw, present := fields["next_heartbeat_seconds"]; present {
+		hint, ok := strictInt64Field(raw)
+		if !ok {
+			return HeartbeatResponse{}, violation("hint-non-integer")
+		}
+		if hint < 0 {
+			return HeartbeatResponse{}, violation("hint-negative")
+		}
+		out.NextHeartbeatSeconds = &hint
+	}
+	if raw, present := fields["catalogue_version"]; present {
+		version, ok := strictUint64Field(raw)
+		if !ok {
+			return HeartbeatResponse{}, violation("catalogue-version")
+		}
+		out.CatalogueVersion = &version
+	}
+	if raw, present := fields["jobs_available"]; present {
+		available, ok := strictBoolField(raw)
+		if !ok {
+			return HeartbeatResponse{}, violation("jobs-available-type")
+		}
+		out.JobsAvailable = available
+	}
+	return out, nil
+}
+
+// strictObject decodes data as one JSON object with duplicate-key
+// rejection, unknown-field rejection (against allowed), and
+// trailing-data rejection. Values are returned raw.
+func strictObject(data []byte, allowed map[string]bool) (map[string]json.RawMessage, bool) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, false
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return nil, false
+	}
+	out := map[string]json.RawMessage{}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return nil, false
+		}
+		key, ok := keyTok.(string)
+		if !ok || !allowed[key] {
+			return nil, false
+		}
+		if _, dup := out[key]; dup {
+			return nil, false
+		}
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return nil, false
+		}
+		out[key] = raw
+	}
+	tok, err = dec.Token()
+	if err != nil {
+		return nil, false
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '}' {
+		return nil, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, false
+	}
+	return out, true
+}
+
+// strictStringField reports whether raw is a JSON string and
+// returns its decoded value. Numbers, booleans and null reject.
+func strictStringField(raw json.RawMessage) (string, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) < 2 || trimmed[0] != '"' {
+		return "", false
+	}
+	var s string
+	if err := json.Unmarshal(trimmed, &s); err != nil {
+		return "", false
+	}
+	return s, true
+}
+
+// strictInt64Field reports whether raw is a plain-syntax JSON
+// integer (-?(0|[1-9][0-9]*)) fitting int64. Floats, exponent
+// forms, quoted numbers and null reject.
+func strictInt64Field(raw json.RawMessage) (int64, bool) {
+	text := strings.TrimSpace(string(raw))
+	if !isPlainIntegerSyntax(text) {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(text, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+// strictUint64Field is strictInt64Field for non-negative values.
+func strictUint64Field(raw json.RawMessage) (uint64, bool) {
+	text := strings.TrimSpace(string(raw))
+	if !isPlainIntegerSyntax(text) {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(text, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+func strictBoolField(raw json.RawMessage) (bool, bool) {
+	switch strings.TrimSpace(string(raw)) {
+	case "true":
+		return true, true
+	case "false":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+// isPlainIntegerSyntax reports whether s matches
+// ^-?(0|[1-9][0-9]*)$.
+func isPlainIntegerSyntax(s string) bool {
+	if s == "" {
+		return false
+	}
+	i := 0
+	if s[0] == '-' {
+		if len(s) == 1 {
+			return false
+		}
+		i = 1
+	}
+	if s[i] == '0' {
+		return len(s) == i+1
+	}
+	if s[i] < '1' || s[i] > '9' {
+		return false
+	}
+	for ; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}

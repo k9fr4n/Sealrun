@@ -837,3 +837,56 @@ func TestEnrolmentEventsEnumExtension(t *testing.T) {
 		t.Errorf("first enrolment entry = %+v, want schema 1 enrolment_success empty ids", first)
 	}
 }
+
+// TestTransportRejectionEmptyShape: the phase-2 transport refusals
+// (server_untrusted, identity_invalid) are the only rejection
+// entries allowed the pinned empty job_id/command_id shape. Every
+// other empty-id rejection and every empty-id execution keeps the
+// v0.1 refusal.
+func TestTransportRejectionEmptyShape(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	log := openLog(t, path, DefaultConfig())
+	transportEvent := func(reason string) Event {
+		ev := baseEvent()
+		ev.Event = EventRejection
+		ev.JobID = ""
+		ev.CommandID = ""
+		ev.CatalogueVersion = 0
+		ev.SignerKeyID = ""
+		ev.ParameterNames = []string{}
+		ev.ParametersSHA256 = ""
+		ev.Status = "rejected"
+		ev.ReasonCode = reason
+		ev.ExitCode = 3
+		return ev
+	}
+	for _, reason := range []string{"server_untrusted", "identity_invalid"} {
+		if err := log.Write(transportEvent(reason)); err != nil {
+			t.Errorf("transport rejection %q write: %v", reason, err)
+		}
+	}
+	// Any other reason code keeps the non-empty rule.
+	if err := log.Write(transportEvent("catalogue_invalid")); err == nil {
+		t.Error("rejection with empty ids and catalogue_invalid succeeded, want error")
+	}
+	// Half-empty transport shapes are refused too.
+	half := transportEvent("server_untrusted")
+	half.JobID = "3f6b0f5e-1234-4abc-8def-0123456789ab"
+	if err := log.Write(half); err == nil {
+		t.Error("rejection with only command_id empty succeeded, want error")
+	}
+	// Execution never takes the transport shape.
+	exec := transportEvent("server_untrusted")
+	exec.Event = EventExecution
+	if err := log.Write(exec); err == nil {
+		t.Error("execution with empty ids succeeded, want error")
+	}
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lines, _ := readLines(t, path)
+	if len(lines) != 2 {
+		t.Fatalf("lines = %d, want exactly the 2 transport entries", len(lines))
+	}
+}

@@ -1,17 +1,16 @@
 # Machine enrolment (`sealrun enrol`)
 
-> **Status: enrolment only.** The agent can now enrol **once**, in
-> the foreground: it proves possession of its machine key with a
-> CSR, presents a single-use bearer token over
-> fingerprint-pinned TLS, validates the server response
+> **Status: enrolment (plus the heartbeat transport).** The agent
+> can enrol **once**, in the foreground: it proves possession of
+> its machine key with a CSR, presents a single-use bearer token
+> over fingerprint-pinned TLS, validates the server response
 > exhaustively, and stores the enrolment artefacts atomically
-> under `<state>/enrolment/`. **Nothing further happens yet:**
-> there is no heartbeat, no catalogue synchronisation, no job
-> polling or execution, no result transmission and no
-> `serve`/`status` daemon command, and the stored client
-> certificate is not yet presented anywhere (mTLS use belongs to
-> the transport issue, which will consume these artefacts exactly
-> as stored here). Certificate renewal in phase 2 **is**
+> under `<state>/enrolment/`. `sealrun serve`
+> ([`docs/transport.md`](transport.md)) now presents the stored
+> client certificate for mTLS heartbeat only. **Still nothing
+> further:** there is no catalogue synchronisation, no job
+> polling or execution, no result transmission and no `status`
+> command. Certificate renewal in phase 2 **is**
 > re-enrolment (`--force-reenrol`); there is no rotation or
 > revocation checking. Windows ACL hardening is deferred to
 > packaging (phase 3), as in
@@ -375,11 +374,13 @@ bodies never appear in audit entries.
 
 ## What does not exist yet
 
-After enrolment the process exits. There is no heartbeat,
-catalogue synchronisation, job polling/execution or result
-transmission, no daemon/`serve`/`status`, no mTLS presentation
-of the stored certificate, no renewal/rotation/revocation
-(CRL/OCSP) or expiry monitoring, no job-signing-key rotation,
+After enrolment the process exits. `sealrun serve` presents the
+stored certificate for heartbeat only (see
+[`docs/transport.md`](transport.md)); there is still no catalogue
+synchronisation, job polling/execution or result transmission,
+no `status` command, no renewal/rotation/revocation
+(CRL/OCSP) or expiry monitoring beyond the serve loop's
+fail-closed expiry check, no job-signing-key rotation,
 no CA-bundle update flow, no server implementation in this
 repository, no token generation/storage by the agent, and no
 interactive token prompt. Policy, catalogue and trust files are

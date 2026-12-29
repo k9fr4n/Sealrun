@@ -44,7 +44,11 @@ byte, never extended here.
 `<config>`/`<state>` resolve exactly as in v0.1 (`%ProgramData%\Sealrun\`
 and `%ProgramData%\Sealrun\state\` on Windows; `/etc/sealrun/` and
 `/var/lib/sealrun/` on Linux), with `paths.state_dir` from the agent
-configuration overriding the state directory. Linux: state and
+configuration overriding the state directory. When `sealrun serve`
+is given an explicit `--config` file outside the default location,
+`<config>` is that file's directory (its sibling `catalogue.json`,
+`trust/` and `policy.yaml`); with no explicit `--config` the
+default location above applies unchanged. Linux: state and
 config directories `0700`, files `0600` at creation. Windows:
 default ACL inheritance — ACL hardening is phase-3 packaging and is
 not claimed here. No environment variable redirects any of these

@@ -180,7 +180,12 @@ func (l *windowsListener) Accept() (acceptedConn, error) {
 	l.current = handle
 	l.mu.Unlock()
 	// ConnectNamedPipe(handle, overlapped=NULL): synchronous.
-	_, _, cerr := procConnectNamedPipe.Call(handle, 0)
+	// Decide from the BOOL return first: on success the
+	// returned error is GetLastError(), which is stale and
+	// can hold any previous non-535 value. ERROR_PIPE_CONNECTED
+	// (535) with a false return means the client connected
+	// before this call and is also success.
+	r1, _, cerr := procConnectNamedPipe.Call(handle, 0)
 	l.mu.Lock()
 	l.current = 0
 	l.mu.Unlock()
@@ -188,7 +193,7 @@ func (l *windowsListener) Accept() (acceptedConn, error) {
 		_ = syscall.CloseHandle(syscall.Handle(handle))
 		return acceptedConn{}, errEndpointClosed
 	}
-	if cerr != nil && errnoCode(cerr) != errorPipeConnected {
+	if r1 == 0 && errnoCode(cerr) != errorPipeConnected {
 		if l.cfg.Stderr != nil {
 			fmt.Fprintf(l.cfg.Stderr, "sealrun-helper: ConnectNamedPipe failed errno=%d\n", errnoCode(cerr))
 		}
@@ -276,13 +281,7 @@ func (l *windowsListener) authenticate(handle uintptr) (PeerIdentity, bool) {
 	var pid uint32
 	r1, _, _ := procGetNamedPipeClientProcessID.Call(handle, uintptr(unsafe.Pointer(&pid)))
 	pidKnown := r1 != 0
-	if l.cfg.Stderr != nil {
-		fmt.Fprintf(l.cfg.Stderr, "sealrun-helper: authenticate stage pid=%d known=%v\n", pid, pidKnown)
-	}
 	r1, _, lerr := procImpersonateNamedPipeClient.Call(handle)
-	if l.cfg.Stderr != nil {
-		fmt.Fprintf(l.cfg.Stderr, "sealrun-helper: authenticate stage impersonate r1=%d errno=%d\n", r1, errnoCode(lerr))
-	}
 	if r1 == 0 {
 		return PeerIdentity{
 			Description: fmt.Sprintf("sid:unknown pid:%d", pid),
@@ -291,16 +290,19 @@ func (l *windowsListener) authenticate(handle uintptr) (PeerIdentity, bool) {
 		}, false
 	}
 	sidStr, sidErr := impersonatedTokenSIDString()
-	if l.cfg.Stderr != nil {
-		fmt.Fprintf(l.cfg.Stderr, "sealrun-helper: authenticate stage token sid=%q err=%v\n", sidStr, sidErr)
-	}
 	// Revert before any further work or return: the helper
-	// never acts while impersonating the client.
-	_, _, _ = procRevertToSelf.Call()
+	// never acts while impersonating the client. A failed
+	// revert fails closed (refuse this connection).
+	rev1, _, _ := procRevertToSelf.Call()
+	revertFailed := rev1 == 0
 	peer := PeerIdentity{
 		Description: fmt.Sprintf("sid:%s pid:%d", sidStr, pid),
 		SID:         sidStr,
 		PID:         pid,
+	}
+	if revertFailed {
+		peer.detail = "impersonation revert failed"
+		return peer, false
 	}
 	if sidErr != nil || !pidKnown {
 		peer.detail = fmt.Sprintf("token SID unavailable (pidKnown=%v err=%v)", pidKnown, sidErr)
@@ -310,11 +312,7 @@ func (l *windowsListener) authenticate(handle uintptr) (PeerIdentity, bool) {
 		peer.detail = "peer SID mismatch"
 		return peer, false
 	}
-	imageOK := checkProcessImage(pid, l.cfg.ExpectedImageName)
-	if l.cfg.Stderr != nil {
-		fmt.Fprintf(l.cfg.Stderr, "sealrun-helper: authenticate stage image ok=%v expected=%q\n", imageOK, l.cfg.ExpectedImageName)
-	}
-	if !imageOK {
+	if !checkProcessImage(pid, l.cfg.ExpectedImageName) {
 		peer.detail = "process image mismatch"
 		return peer, false
 	}

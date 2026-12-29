@@ -527,10 +527,10 @@ Local execution on the command line.
 Example:
 
 ```bash
-agent run system.info
-agent run storage.volumes
-agent inventory
-agent capabilities
+sealrun run system.info
+sealrun run storage.volumes
+sealrun inventory
+sealrun capabilities
 ```
 
 The same catalogues and trust rules are used.
@@ -582,7 +582,7 @@ identity:
   private_key: identity/client.key
   ca_bundle: identity/ca.crt
 
-catalog:
+catalogue:
   path: catalog.json
   signature: catalog.json.sig
   public_keys: trust/

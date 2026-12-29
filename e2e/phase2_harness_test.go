@@ -48,14 +48,6 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-func (b *lockedBuffer) tail(max int) string {
-	s := b.String()
-	if len(s) > max {
-		return s[len(s)-max:]
-	}
-	return s
-}
-
 // p2Agent is one isolated managed-mode fixture: temp config/state
 // directories, a reference server, one enrolled identity and at
 // most one running serve process.

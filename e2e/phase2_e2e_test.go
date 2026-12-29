@@ -890,8 +890,19 @@ func TestPhase2ReferenceServer(t *testing.T) {
 			return ok && e.State == "conflict"
 		})
 		entry, _ := ag.queueEntry(spec.JobID)
-		if entry.ResultSHA256 != sha256Hex(payload) {
-			t.Errorf("%s: conflict entry result_sha256 = %q, want harness-computed %q", t.Name(), entry.ResultSHA256, sha256Hex(payload))
+		attempts15 := srv.attemptsFor(spec.JobID)
+		if len(attempts15) != 1 {
+			t.Fatalf("%s: result attempts at conflict check = %d, want exactly 1", t.Name(), len(attempts15))
+		}
+		// The queue hash is over the signed result payload, which
+		// the harness recomputes independently from the bytes the
+		// server received.
+		wantResultSHA := sha256Hex(attempts15[0].Payload)
+		if entry.ResultSHA256 != wantResultSHA {
+			t.Errorf("%s: conflict entry result_sha256 = %q, want harness-computed result payload hash %q", t.Name(), entry.ResultSHA256, wantResultSHA)
+		}
+		if entry.ResultSHA256 == fakeHash {
+			t.Errorf("%s: conflict entry adopted the server's pre-stored hash %q, want the agent's own result hash", t.Name(), fakeHash)
 		}
 		rec, ok := ag.jobRecord(spec.JobID)
 		if !ok || rec.State != "completed" || rec.ResultAckedAt != nil {

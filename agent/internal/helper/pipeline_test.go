@@ -168,11 +168,11 @@ func TestHelperFramingRefusals(t *testing.T) {
 	valid := standardRequest(clock, "svc1", env)
 	validBody := frameOf(t, valid)
 
-	dial := func() net.Conn { return dialHelper(t, cfg) }
+	dial := func(tt *testing.T) net.Conn { return dialHelper(tt, cfg) }
 	expectRefusal := func(name string, send func(net.Conn), wantEcho string) {
 		t.Run(name, func(t *testing.T) {
 			before := len(readAuditEntries(t, cfg.AuditPath))
-			conn := dial()
+			conn := dial(t)
 			send(conn)
 			resp := readResponse(t, conn)
 			_ = conn.Close()
@@ -236,7 +236,7 @@ func TestHelperFramingRefusals(t *testing.T) {
 	// refusal is audited exactly once.
 	t.Run("truncated frame", func(t *testing.T) {
 		before := len(readAuditEntries(t, cfg.AuditPath))
-		conn := dial()
+		conn := dial(t)
 		var p [4]byte
 		binary.BigEndian.PutUint32(p[:], 100)
 		_, _ = conn.Write(p[:])
@@ -262,7 +262,7 @@ func TestHelperFramingRefusals(t *testing.T) {
 		req2 := standardRequest(clock, "svc1", env2)
 		req2.RequestID = testReqID2
 		req2.JobID = testJobID2
-		conn := dial()
+		conn := dial(t)
 		resp := roundTrip(t, conn, validBody)
 		if resp.Status != helperipc.StatusOK {
 			t.Fatalf("first response = %+v, want ok", resp)

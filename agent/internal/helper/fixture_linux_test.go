@@ -40,11 +40,17 @@ func applyPlatformIdentities(t *testing.T, cfg *Config, dir string, correctPeer 
 // dialHelper opens a raw connection to the test endpoint.
 func dialHelper(t *testing.T, cfg Config) net.Conn {
 	t.Helper()
-	conn, err := net.DialTimeout("unix", cfg.SocketPath, 3*time.Second)
+	conn, err := dialHelperErr(cfg)
 	if err != nil {
 		t.Fatalf("dial helper: %v", err)
 	}
 	return conn
+}
+
+// dialHelperErr is dialHelper without test failure, for dialling
+// from helper goroutines.
+func dialHelperErr(cfg Config) (net.Conn, error) {
+	return net.DialTimeout("unix", cfg.SocketPath, 3*time.Second)
 }
 
 // endpointExists reports whether the Linux socket file exists.

@@ -59,9 +59,19 @@ func applyPlatformIdentities(t *testing.T, cfg *Config, dir string, correctPeer 
 // production client performs.
 func dialHelper(t *testing.T, cfg Config) net.Conn {
 	t.Helper()
+	conn, err := dialHelperErr(cfg)
+	if err != nil {
+		t.Fatalf("dial helper pipe: %v", err)
+	}
+	return conn
+}
+
+// dialHelperErr is dialHelper without test failure, for dialling
+// from helper goroutines.
+func dialHelperErr(cfg Config) (net.Conn, error) {
 	namePtr, err := syscall.UTF16PtrFromString(cfg.PipeName)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -75,21 +85,40 @@ func dialHelper(t *testing.T, cfg Config) net.Conn {
 			0,
 		)
 		if r1 != invalidHandleValue {
-			return &rawPipeConn{handle: r1, name: cfg.PipeName}
+			return &rawPipeConn{handle: r1, name: cfg.PipeName}, nil
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("dial helper pipe: %v", lerr)
+			return nil, lerr
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 }
 
-// endpointExists reports whether a pipe instance answers. On
-// Windows the endpoint is not a filesystem object, so this
-// probes by attempting a connection with a short fuse via the
-// listener's create path instead: create-instance success is
-// the observable. Tests use it only after shutdown, where a
-// fresh instance must be creatable.
+var procCreateNamedPipeForTest = kernel32.NewProc("CreateNamedPipeW")
+
+// endpointExists reports whether a live pipe instance exists
+// for cfg.PipeName. Windows has no filesystem object to stat,
+// so it probes by attempting to create the one-instance pipe:
+// success (immediately closed) means no instance was live;
+// failure (already exists / access denied) means one is.
 func endpointExists(cfg Config) bool {
-	return true
+	namePtr, err := syscall.UTF16PtrFromString(cfg.PipeName)
+	if err != nil {
+		return true
+	}
+	r1, _, _ := procCreateNamedPipeForTest.Call(
+		uintptr(unsafe.Pointer(namePtr)),
+		0x00000003|0x00080000, // PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE
+		0,
+		1,
+		0,
+		0,
+		0,
+		0,
+	)
+	if r1 == invalidHandleValue {
+		return true
+	}
+	_ = syscall.CloseHandle(syscall.Handle(r1))
+	return false
 }

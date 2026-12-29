@@ -34,7 +34,6 @@ const (
 	errorNoData     = 232
 	errorPipeBusy   = 231
 	errorBrokenPipe = 109
-	errorNotConn    = 233
 	pipeNoWait      = 1
 )
 
@@ -47,8 +46,13 @@ func setPipeNoWait(handle uintptr) error {
 	return nil
 }
 
+// pipeRetryable reports transient poll errors worth retrying.
+// ERROR_PIPE_NOT_CONNECTED (233) is deliberately NOT retryable:
+// these conns exist only after ConnectNamedPipe/CreateFileW
+// completed, so 233 afterwards means the peer went away —
+// retrying it would wedge until the caller's timeout.
 func pipeRetryable(errno int) bool {
-	return errno == errorNoData || errno == errorPipeBusy || errno == errorNotConn
+	return errno == errorNoData || errno == errorPipeBusy
 }
 
 func errnoCode(err error) int {

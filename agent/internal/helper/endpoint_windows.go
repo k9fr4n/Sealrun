@@ -218,7 +218,6 @@ const (
 	errorNoData     = 232
 	errorPipeBusy   = 231
 	errorBrokenPipe = 109
-	errorNotConn    = 233
 	pipeNoWait      = 1 // PIPE_NOWAIT (byte read mode is 0)
 )
 
@@ -231,8 +230,13 @@ func setPipeNoWait(handle uintptr) error {
 	return nil
 }
 
+// pipeRetryable reports transient poll errors worth retrying.
+// ERROR_PIPE_NOT_CONNECTED (233) is deliberately NOT retryable:
+// these conns exist only after ConnectNamedPipe/CreateFileW
+// completed, so 233 afterwards means the peer went away —
+// retrying it would wedge until the caller's timeout.
 func pipeRetryable(errno int) bool {
-	return errno == errorNoData || errno == errorPipeBusy || errno == errorNotConn
+	return errno == errorNoData || errno == errorPipeBusy
 }
 
 // rawPipeConn is a net.Conn over a synchronously-created raw
@@ -399,6 +403,7 @@ func (l *windowsListener) Close() error {
 		// CreateFile fails instantly, which would otherwise
 		// leave ConnectNamedPipe blocked forever.
 		deadline := time.Now().Add(3 * time.Second)
+		idleChecks := 0
 		for {
 			if client, err := os.OpenFile(l.name, os.O_RDWR, 0); err == nil {
 				_ = client.Close()
@@ -406,6 +411,21 @@ func (l *windowsListener) Close() error {
 			}
 			if time.Now().After(deadline) {
 				break
+			}
+			// If the accept loop already exited (no pending
+			// or in-flight instance will ever appear), stop
+			// waiting promptly instead of spinning to the
+			// deadline.
+			l.mu.Lock()
+			idle := l.pending == 0 && l.current == 0
+			l.mu.Unlock()
+			if idle {
+				idleChecks++
+				if idleChecks >= 25 {
+					break
+				}
+			} else {
+				idleChecks = 0
 			}
 			time.Sleep(10 * time.Millisecond)
 		}

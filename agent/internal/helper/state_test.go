@@ -11,6 +11,7 @@ package helper
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -411,10 +412,23 @@ func TestHelperOneOperationAtATime(t *testing.T) {
 		t.Fatal("first dispatch never entered controller")
 	}
 
-	// Second connection waits in the backlog while the first
-	// operation runs: no response, no second controller entry.
-	conn2 := dialHelper(t, cfg)
-	go func() { _ = helperipc.WriteFrame(conn2, frameOf(t, req2)) }()
+	// Second connection waits while the first operation runs:
+	// no response, no second controller entry. On Linux it
+	// queues in the listen backlog; on Windows a one-instance
+	// pipe cannot accept it until the first connection closes,
+	// so the dial itself runs in a goroutine (bounded connect
+	// retry) and completes after the gate opens.
+	body2 := frameOf(t, req2)
+	conn2Ch := make(chan net.Conn, 1)
+	go func() {
+		conn, err := dialHelperErr(cfg)
+		if err != nil {
+			conn2Ch <- nil
+			return
+		}
+		_ = helperipc.WriteFrame(conn, body2)
+		conn2Ch <- conn
+	}()
 	select {
 	case name := <-controller.entered:
 		t.Fatalf("second dispatch entered concurrently (%q), want one at a time", name)
@@ -422,6 +436,15 @@ func TestHelperOneOperationAtATime(t *testing.T) {
 	}
 	close(controller.gate)
 	resp1 := readResponse(t, conn1)
+	var conn2 net.Conn
+	select {
+	case conn2 = <-conn2Ch:
+	case <-time.After(5 * time.Second):
+		t.Fatal("second connection never dialled after gate opened")
+	}
+	if conn2 == nil {
+		t.Fatal("second dial failed")
+	}
 	resp2 := readResponse(t, conn2)
 	_ = conn1.Close()
 	_ = conn2.Close()

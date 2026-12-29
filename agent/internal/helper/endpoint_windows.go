@@ -189,6 +189,9 @@ func (l *windowsListener) Accept() (acceptedConn, error) {
 		return acceptedConn{}, errEndpointClosed
 	}
 	if cerr != nil && errnoCode(cerr) != errorPipeConnected {
+		if l.cfg.Stderr != nil {
+			fmt.Fprintf(l.cfg.Stderr, "sealrun-helper: ConnectNamedPipe failed errno=%d\n", errnoCode(cerr))
+		}
 		_ = syscall.CloseHandle(syscall.Handle(handle))
 		return acceptedConn{}, fmt.Errorf("endpoint: connect failed (%v)", cerr)
 	}

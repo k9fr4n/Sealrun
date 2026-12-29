@@ -113,11 +113,13 @@ func (s *Server) handle(acc acceptedConn) {
 	// refused from the prefix without reading the body.
 	frame, err := readFrameWithTimeout(conn, s.readTimeout())
 	if err != nil {
+		fmt.Fprintf(s.stderr, "sealrun-helper: frame read failed: %v\n", err)
 		s.refuse(conn, base, actx, started, rejection.CodeHelperRejected, helperipc.NilUUIDv4, acceptAt)
 		return
 	}
 	req, err := helperipc.DecodeRequest(frame)
 	if err != nil {
+		fmt.Fprintf(s.stderr, "sealrun-helper: request decode failed: %v\n", err)
 		s.refuse(conn, base, actx, started, rejection.CodeHelperRejected, helperipc.NilUUIDv4, acceptAt)
 		return
 	}

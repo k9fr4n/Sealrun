@@ -55,17 +55,8 @@ func applyIntegrationIdentities(t *testing.T, cfg *helper.Config, dir string) {
 }
 
 func dialIntegrationEndpoint(cfg helper.Config) (net.Conn, error) {
-	// One-instance pipe: retry the connect briefly while the
-	// helper finishes the previous connection (no backlog).
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		file, err := os.OpenFile(cfg.PipeName, os.O_RDWR, 0)
-		if err == nil {
-			return &pipeConn{file: file, name: cfg.PipeName}, nil
-		}
-		if time.Now().After(deadline) {
-			return nil, err
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	// The production dial path (raw CreateFileW with SQOS
+	// impersonation flags + bounded connect retry) is the
+	// seam under test here.
+	return dialPinnedEndpoint(cfg.PipeName, 5*time.Second)
 }

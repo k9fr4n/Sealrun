@@ -353,22 +353,6 @@ func (l *windowsListener) Addr() net.Addr {
 	return &pipeAddr{name: l.name}
 }
 
-// pipeConn adapts an os.File backed by a named pipe handle to
-// net.Conn (os.File lacks the address methods).
-type pipeConn struct {
-	file *os.File
-	name string
-}
-
-func (c *pipeConn) Read(b []byte) (int, error)         { return c.file.Read(b) }
-func (c *pipeConn) Write(b []byte) (int, error)        { return c.file.Write(b) }
-func (c *pipeConn) Close() error                       { return c.file.Close() }
-func (c *pipeConn) LocalAddr() net.Addr                { return &pipeAddr{name: c.name} }
-func (c *pipeConn) RemoteAddr() net.Addr               { return &pipeAddr{name: c.name} }
-func (c *pipeConn) SetDeadline(t time.Time) error      { return c.file.SetDeadline(t) }
-func (c *pipeConn) SetReadDeadline(t time.Time) error  { return c.file.SetReadDeadline(t) }
-func (c *pipeConn) SetWriteDeadline(t time.Time) error { return c.file.SetWriteDeadline(t) }
-
 type pipeAddr struct{ name string }
 
 func (a *pipeAddr) Network() string { return "pipe" }

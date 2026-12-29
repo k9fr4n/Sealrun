@@ -8,9 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 )
+
+var procCreateFileWForTest = kernel32.NewProc("CreateFileW")
 
 var pipeCounter int
 
@@ -43,22 +47,38 @@ func applyPlatformIdentities(t *testing.T, cfg *Config, dir string, correctPeer 
 	}
 }
 
-// dialHelper opens a raw connection to the test pipe. A
-// one-instance pipe has no listen backlog: while the helper
-// handles the previous connection (or between instances)
-// CreateFile fails with FILE_NOT_FOUND/PIPE_BUSY instead of
-// queueing, so dialling retries briefly — the same bounded
-// connect-retry the production client performs.
+// dialHelper opens a raw connection to the test pipe via
+// CreateFileW with SECURITY_SQOS_PRESENT|SECURITY_IMPERSONATION
+// (without it the client grants only identification-level
+// access and the helper cannot impersonate it), wrapped in the
+// server-side raw pipe conn. A one-instance pipe has no listen
+// backlog: while the helper handles the previous connection
+// (or between instances) CreateFile fails with
+// FILE_NOT_FOUND/PIPE_BUSY instead of queueing, so dialling
+// retries briefly — the same bounded connect-retry the
+// production client performs.
 func dialHelper(t *testing.T, cfg Config) net.Conn {
 	t.Helper()
+	namePtr, err := syscall.UTF16PtrFromString(cfg.PipeName)
+	if err != nil {
+		t.Fatal(err)
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		file, err := os.OpenFile(cfg.PipeName, os.O_RDWR, 0)
-		if err == nil {
-			return &pipeConn{file: file, name: cfg.PipeName}
+		r1, _, lerr := procCreateFileWForTest.Call(
+			uintptr(unsafe.Pointer(namePtr)),
+			0x80000000|0x40000000,
+			0,
+			0,
+			3, // OPEN_EXISTING
+			0x00100000|0x00020000,
+			0,
+		)
+		if r1 != invalidHandleValue {
+			return &rawPipeConn{handle: r1, name: cfg.PipeName}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("dial helper pipe: %v", err)
+			t.Fatalf("dial helper pipe: %v", lerr)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

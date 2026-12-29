@@ -207,7 +207,9 @@ func TestRunJobPipelineRejections(t *testing.T) {
 		f.writeCatalogue(t, 2, "["+systemInfoRaw(`["linux","windows"]`, "read-only", 30)+"]", f.priv)
 		fake := &fakeCommand{id: "system.info", data: map[string]any{"ok": true}}
 		r := New(f.config(registryWith(t, fake), "{}"))
-		defer func() { _ = r.Close() }() // standalone Run opens the audit log; Windows cannot unlink it while open
+		// Standalone Run opens the audit log; Windows cannot
+		// unlink it while open, so close the runner at subtest end.
+		defer func() { _ = r.Close() }()
 		_ = r.Run(context.Background(), "system.info") // accepts v2 (standalone)
 		f.writeCatalogue(t, 1, "["+systemInfoRaw(`["linux","windows"]`, "read-only", 30)+"]", f.priv)
 		out := r.RunJob(context.Background(), jobReq("system.info", "{}"))

@@ -1,0 +1,428 @@
+{
+  "description": "Sealrun protocol v1 job conformance vectors. TEST-ONLY job-signing key derived from the public deterministic seed printed in spec/protocol/README.md; anyone can reproduce the private key. Pinned public key, machine_id and now are carried per vector.",
+  "vectors": [
+    {
+      "name": "valid-signed-job",
+      "description": "Valid DSSE job envelope signed by the pinned TEST-ONLY job-signing key.",
+      "kind": "valid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.job.v1+json",
+        "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+        "signatures": [
+          {
+            "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+            "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "accept"
+      },
+      "now": "2026-12-29T10:05:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+      "pinned_key_id": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe"
+    },
+    {
+      "name": "tampered-payload",
+      "description": "Payload changed after signing; original signature kept.",
+      "kind": "invalid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.job.v1+json",
+        "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6eyJ1bmV4cGVjdGVkIjp0cnVlfSwicHJvdG9jb2xfdmVyc2lvbiI6IjEiLCJyZXF1ZXN0ZWRfdGltZW91dF9zZWNvbmRzIjozMH0=",
+        "signatures": [
+          {
+            "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+            "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_signature_invalid"
+      },
+      "now": "2026-12-29T10:05:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+      "pinned_key_id": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe"
+    },
+    {
+      "name": "unknown-key-id",
+      "description": "Envelope signed by an unknown TEST-ONLY key with its own keyid.",
+      "kind": "invalid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.job.v1+json",
+        "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+        "signatures": [
+          {
+            "keyid": "3e9e22a1d5651615c58753d06918c875ff9df69b5495cee55fb6a0beda6be2d0",
+            "sig": "jxND95zFso+rVRdCV+z1QCmkRudbPf2NxOr40OL/z1NA8KQcRf0AIpPLsi0Jct6/Joa4M1/dauH/e9Cv4tnfAA=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_unknown_key"
+      },
+      "now": "2026-12-29T10:05:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+      "pinned_key_id": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe"
+    },
+    {
+      "name": "wrong-machine-id",
+      "description": "Correctly signed job addressed to a different machine_id.",
+      "kind": "invalid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.job.v1+json",
+        "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDIiLCJtYWNoaW5lX2lkIjoiN2QwZTVmMmEtM2I0Yy00ZDVlLThmNmEtOWI4YzdkNmU1ZjQwIiwibm9uY2UiOiI2ZGEwNzg1NmUwYjA4NGM3NTUyMTAxZDI2NGUzNDg1NGYzMTkwZGYxZTg2ZDYyOGVlMTQ4MTkyYjMyOWI0OWYyIiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+        "signatures": [
+          {
+            "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+            "sig": "OwOMv8x5Gpp1dm8pKoj6rQywUT+2ycJFfgbtfhMR3lotv1sDbtgLgOm5IBr1bh3EwK8M4PLhvAbqz7ZkoST7Bw=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_wrong_target"
+      },
+      "now": "2026-12-29T10:05:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+      "pinned_key_id": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe"
+    },
+    {
+      "name": "expired-job",
+      "description": "Job received after expires_at plus the 120 s skew allowance, at the vector now.",
+      "kind": "invalid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.job.v1+json",
+        "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMDg6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQwODowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDMiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI0Mzg5YWQ0OTQ3NDdmMTM4YzE1ZmY5MWNmNzNlMTc0ZmIwYjU0Zjc5OWE5Yzc4MDZlNGZlNzZiZjgyMDRmYzdiIiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+        "signatures": [
+          {
+            "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+            "sig": "KhvODoqF/qhaNOyIlhdQsYZUx4I5dEJrMJ7wzHB7ecU88X6Wi38YF8oCizi0au1AL6+0lsP8oFm4FlHCpsWBAA=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_expired"
+      },
+      "now": "2026-12-29T10:05:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+      "pinned_key_id": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe"
+    },
+    {
+      "name": "lifetime-over-3600s",
+      "description": "expires_at more than 3600 s after issued_at.",
+      "kind": "invalid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.job.v1+json",
+        "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTE6MDA6MDFaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDQiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiJkYTMyYTI1MzQyMzUwYjRmY2M2OTJhZmUyNTJmNzE2NjJmNGM2MjhiYmM2ZDIyZDAxMGEyN2NhMWY4NGVhOWZmIiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+        "signatures": [
+          {
+            "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+            "sig": "GLzcU9blCWY4GH7yRqCDhb1V6ESXnOMacsj0VnF+wIxy0sU+wlS8FDEGQng4moWeZxPciorL0bEOlbCnVK/GDw=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_invalid"
+      },
+      "now": "2026-12-29T10:05:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+      "pinned_key_id": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe"
+    },
+    {
+      "name": "script-field-present",
+      "description": "Correctly signed payload carrying a script field; only the field allowlist rejects it.",
+      "kind": "invalid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.job.v1+json",
+        "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDUiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiJkY2E1NGY4NGJiMjc5NDgyNDAzNDdiN2I2MGRlMmNhNjY3MjQwMmNmODY4YTgwYWI4NTIzNWI3MzUwODE2NzA0IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzAsInNjcmlwdCI6IlRFU1QtT05MWS1ETy1OT1QtRVhFQ1VURSJ9",
+        "signatures": [
+          {
+            "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+            "sig": "69VSKGcvtCGMf21iVh5Bs3wo8oTi4ZqVkBIsxeld7W3l9gebXYm309IXB58VyQRl/Iy9pGwZI5Rk/i12HjcXAg=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_invalid"
+      },
+      "now": "2026-12-29T10:05:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+      "pinned_key_id": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe"
+    },
+    {
+      "name": "unknown-field-present",
+      "description": "Correctly signed payload carrying an unlisted priority field.",
+      "kind": "invalid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.job.v1+json",
+        "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDYiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI4YzEyZDRiYTY4Mjk4YTk3NDcwZmRlNDhmNjBhZjU3ZjY4NzVlODBkNDI1MWVhOTUyNWI0MWYxNjFlODQ2NjYzIiwicGFyYW1ldGVycyI6e30sInByaW9yaXR5IjoxLCJwcm90b2NvbF92ZXJzaW9uIjoiMSIsInJlcXVlc3RlZF90aW1lb3V0X3NlY29uZHMiOjMwfQ==",
+        "signatures": [
+          {
+            "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+            "sig": "ZX1Fckzri99V8nSizhd5fPMHjQrOgsPSaG2L57hzPi29x38x/CWqE+DM1ARlDtZiQsMzO9EtMCPaIrUGbEHnDw=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_invalid"
+      },
+      "now": "2026-12-29T10:05:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+      "pinned_key_id": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe"
+    },
+    {
+      "name": "two-signatures",
+      "description": "Envelope with two signature entries.",
+      "kind": "invalid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.job.v1+json",
+        "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+        "signatures": [
+          {
+            "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+            "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+          },
+          {
+            "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+            "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_invalid"
+      },
+      "now": "2026-12-29T10:05:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+      "pinned_key_id": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe"
+    },
+    {
+      "name": "malformed-base64-payload",
+      "description": "Payload is not canonical standard base64.",
+      "kind": "invalid",
+      "schema": "dsse-envelope.json",
+      "message": {
+        "payloadType": "application/vnd.sealrun.job.v1+json",
+        "payload": "!!!not-canonical-base64!!!",
+        "signatures": [
+          {
+            "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+            "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+          }
+        ]
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_invalid"
+      },
+      "now": "2026-12-29T10:05:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+      "pinned_key_id": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe"
+    },
+    {
+      "name": "batch-of-11",
+      "description": "Poll response with 11 job envelopes; the whole batch is refused.",
+      "kind": "invalid",
+      "schema": "jobs-response.json",
+      "message": {
+        "jobs": [
+          {
+            "payloadType": "application/vnd.sealrun.job.v1+json",
+            "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+            "signatures": [
+              {
+                "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+                "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+              }
+            ]
+          },
+          {
+            "payloadType": "application/vnd.sealrun.job.v1+json",
+            "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+            "signatures": [
+              {
+                "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+                "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+              }
+            ]
+          },
+          {
+            "payloadType": "application/vnd.sealrun.job.v1+json",
+            "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+            "signatures": [
+              {
+                "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+                "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+              }
+            ]
+          },
+          {
+            "payloadType": "application/vnd.sealrun.job.v1+json",
+            "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+            "signatures": [
+              {
+                "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+                "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+              }
+            ]
+          },
+          {
+            "payloadType": "application/vnd.sealrun.job.v1+json",
+            "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+            "signatures": [
+              {
+                "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+                "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+              }
+            ]
+          },
+          {
+            "payloadType": "application/vnd.sealrun.job.v1+json",
+            "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+            "signatures": [
+              {
+                "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+                "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+              }
+            ]
+          },
+          {
+            "payloadType": "application/vnd.sealrun.job.v1+json",
+            "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+            "signatures": [
+              {
+                "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+                "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+              }
+            ]
+          },
+          {
+            "payloadType": "application/vnd.sealrun.job.v1+json",
+            "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+            "signatures": [
+              {
+                "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+                "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+              }
+            ]
+          },
+          {
+            "payloadType": "application/vnd.sealrun.job.v1+json",
+            "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+            "signatures": [
+              {
+                "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+                "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+              }
+            ]
+          },
+          {
+            "payloadType": "application/vnd.sealrun.job.v1+json",
+            "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+            "signatures": [
+              {
+                "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+                "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+              }
+            ]
+          },
+          {
+            "payloadType": "application/vnd.sealrun.job.v1+json",
+            "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+            "signatures": [
+              {
+                "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+                "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+              }
+            ]
+          }
+        ],
+        "protocol_version": "1",
+        "server_time": "2026-12-29T10:05:00Z"
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_invalid"
+      },
+      "now": "2026-12-29T10:05:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+      "pinned_key_id": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe"
+    },
+    {
+      "name": "batch-one-invalid-sibling",
+      "description": "Batch with one valid job and one script-field job; siblings are independent.",
+      "kind": "valid",
+      "schema": "jobs-response.json",
+      "message": {
+        "jobs": [
+          {
+            "payloadType": "application/vnd.sealrun.job.v1+json",
+            "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDEiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiI3NTRlYmMzMWY4ZTE1YWY0NzIwODYxY2U2NzVhZTNiZTQwNzAxZDdhZGI1OTM3NTgyYWU1N2MxNGVjYWE4YjI5IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzB9",
+            "signatures": [
+              {
+                "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+                "sig": "vJ4e4bwkRTPu4o0Sp+LdAnRxHYVXs4tXm6MECFOmdz/sbqShoNHTR5i1GaVAE5oIxOhler1Xb//OtQaVBFxbAw=="
+              }
+            ]
+          },
+          {
+            "payloadType": "application/vnd.sealrun.job.v1+json",
+            "payload": "eyJjYXRhbG9ndWVfdmVyc2lvbiI6MSwiY29tbWFuZF9pZCI6InN5c3RlbS5pbmZvIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMjlUMTA6MzA6MDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOVQxMDowMDowMFoiLCJqb2JfaWQiOiI5YjFjMmQzZS00ZjVhLTRiNmMtOGQ3ZS0wMDAwMDAwMDAwMDUiLCJtYWNoaW5lX2lkIjoiM2Y2YjJjMWUtOGE0ZC00ZTVmLTlhMGItMWMyZDNlNGY1YTZiIiwibm9uY2UiOiJkY2E1NGY4NGJiMjc5NDgyNDAzNDdiN2I2MGRlMmNhNjY3MjQwMmNmODY4YTgwYWI4NTIzNWI3MzUwODE2NzA0IiwicGFyYW1ldGVycyI6e30sInByb3RvY29sX3ZlcnNpb24iOiIxIiwicmVxdWVzdGVkX3RpbWVvdXRfc2Vjb25kcyI6MzAsInNjcmlwdCI6IlRFU1QtT05MWS1ETy1OT1QtRVhFQ1VURSJ9",
+            "signatures": [
+              {
+                "keyid": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe",
+                "sig": "69VSKGcvtCGMf21iVh5Bs3wo8oTi4ZqVkBIsxeld7W3l9gebXYm309IXB58VyQRl/Iy9pGwZI5Rk/i12HjcXAg=="
+              }
+            ]
+          }
+        ],
+        "protocol_version": "1",
+        "server_time": "2026-12-29T10:05:00Z"
+      },
+      "expected": {
+        "outcome": "accept",
+        "jobs": [
+          {
+            "index": 0,
+            "outcome": "accept"
+          },
+          {
+            "index": 1,
+            "outcome": "reject",
+            "code": "job_invalid"
+          }
+        ]
+      },
+      "now": "2026-12-29T10:05:00Z",
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      "pinned_public_key_base64": "7XGDYd/WbV4fx2TiT1ZRA/tJSEK7u8+gg6yXDEjjsdw=",
+      "pinned_key_id": "1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe"
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "description": "Sealrun protocol v1 catalogue conformance vectors, referenced from spec/catalogue/test-vectors.json (v0.1) without duplication. TEST-ONLY catalogue keys are defined there. Each reference names a v0.1 vector whose envelope, trust_keyids and prior_state are the inputs; expected outcomes below must agree with that file.",
+  "vectors": [
+    {
+      "name": "valid-envelope",
+      "description": "Valid v0.1 catalogue envelope accepted over GET /v1/catalogue.",
+      "kind": "valid",
+      "reference": "valid-v2",
+      "expected": {
+        "outcome": "accept"
+      }
+    },
+    {
+      "name": "tampered-payload",
+      "description": "Catalogue payload tampered after signing.",
+      "kind": "invalid",
+      "reference": "tampered-payload",
+      "expected": {
+        "outcome": "reject",
+        "code": "catalogue_signature_invalid"
+      }
+    },
+    {
+      "name": "unknown-key",
+      "description": "Catalogue signed by a keyid outside the trust store.",
+      "kind": "invalid",
+      "reference": "unknown-key",
+      "expected": {
+        "outcome": "reject",
+        "code": "catalogue_unknown_key"
+      }
+    },
+    {
+      "name": "rollback-pair",
+      "description": "Downgraded catalogue against the prior anti-rollback state in the referenced vector.",
+      "kind": "invalid",
+      "reference": "downgraded",
+      "expected": {
+        "outcome": "reject",
+        "code": "catalogue_rollback"
+      }
+    },
+    {
+      "name": "wrong-payload-type",
+      "description": "Envelope signed over a wrong payloadType; only the catalogue payloadType pin rejects it.",
+      "kind": "invalid",
+      "reference": "wrong-payload-type",
+      "expected": {
+        "outcome": "reject",
+        "code": "catalogue_invalid"
+      }
+    }
+  ]
+}

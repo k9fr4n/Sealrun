@@ -1,0 +1,198 @@
+{
+  "description": "Sealrun protocol v1 heartbeat conformance vectors. TEST-ONLY data; no key material is needed for this family.",
+  "vectors": [
+    {
+      "name": "valid-request",
+      "description": "Valid heartbeat request with the phase 2 capability list.",
+      "kind": "valid",
+      "schema": "heartbeat-request.json",
+      "message": {
+        "agent_version": "0.1.0-test",
+        "capabilities": [
+          "heartbeat.v1"
+        ],
+        "catalogue_version": 2,
+        "jobs": {
+          "completed_total": 3,
+          "failed_total": 0,
+          "rejected_total": 1
+        },
+        "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+        "protocol_version": "1",
+        "sent_at": "2026-12-29T10:00:00Z",
+        "uptime_seconds": 3600
+      },
+      "expected": {
+        "outcome": "accept"
+      },
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b"
+    },
+    {
+      "name": "valid-response",
+      "description": "Valid heartbeat response carrying all optional hints.",
+      "kind": "valid",
+      "schema": "heartbeat-response.json",
+      "message": {
+        "catalogue_version": 2,
+        "jobs_available": false,
+        "next_heartbeat_seconds": 60,
+        "protocol_version": "1",
+        "server_time": "2026-12-29T10:00:01Z"
+      },
+      "expected": {
+        "outcome": "accept"
+      }
+    },
+    {
+      "name": "unknown-field-pushed-config-response",
+      "description": "Heartbeat response attempting to push configuration via an unlisted config_url field.",
+      "kind": "invalid",
+      "schema": "heartbeat-response.json",
+      "message": {
+        "catalogue_version": 2,
+        "config_url": "https://example.invalid/TEST-ONLY-config",
+        "jobs_available": false,
+        "next_heartbeat_seconds": 60,
+        "protocol_version": "1",
+        "server_time": "2026-12-29T10:00:01Z"
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_invalid"
+      }
+    },
+    {
+      "name": "implemented-commands-unknown-field-request",
+      "description": "Heartbeat request carrying an unlisted implemented_commands field. The pinned heartbeat message has no such field; capabilities is the only list field.",
+      "kind": "invalid",
+      "schema": "heartbeat-request.json",
+      "message": {
+        "agent_version": "0.1.0-test",
+        "capabilities": [
+          "heartbeat.v1"
+        ],
+        "catalogue_version": 2,
+        "implemented_commands": [
+          "system.info"
+        ],
+        "jobs": {
+          "completed_total": 3,
+          "failed_total": 0,
+          "rejected_total": 1
+        },
+        "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+        "protocol_version": "1",
+        "sent_at": "2026-12-29T10:00:00Z",
+        "uptime_seconds": 3600
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_invalid"
+      },
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b"
+    },
+    {
+      "name": "oversized-capabilities-request",
+      "description": "33 capability strings exceed the maximum of 32.",
+      "kind": "invalid",
+      "schema": "heartbeat-request.json",
+      "message": {
+        "agent_version": "0.1.0-test",
+        "capabilities": [
+          "cap01",
+          "cap02",
+          "cap03",
+          "cap04",
+          "cap05",
+          "cap06",
+          "cap07",
+          "cap08",
+          "cap09",
+          "cap10",
+          "cap11",
+          "cap12",
+          "cap13",
+          "cap14",
+          "cap15",
+          "cap16",
+          "cap17",
+          "cap18",
+          "cap19",
+          "cap20",
+          "cap21",
+          "cap22",
+          "cap23",
+          "cap24",
+          "cap25",
+          "cap26",
+          "cap27",
+          "cap28",
+          "cap29",
+          "cap30",
+          "cap31",
+          "cap32",
+          "cap33"
+        ],
+        "catalogue_version": 2,
+        "jobs": {
+          "completed_total": 3,
+          "failed_total": 0,
+          "rejected_total": 1
+        },
+        "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+        "protocol_version": "1",
+        "sent_at": "2026-12-29T10:00:00Z",
+        "uptime_seconds": 3600
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_invalid"
+      },
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b"
+    },
+    {
+      "name": "negative-catalogue-version-request",
+      "description": "catalogue_version below the minimum of 0.",
+      "kind": "invalid",
+      "schema": "heartbeat-request.json",
+      "message": {
+        "agent_version": "0.1.0-test",
+        "capabilities": [
+          "heartbeat.v1"
+        ],
+        "catalogue_version": -1,
+        "jobs": {
+          "completed_total": 3,
+          "failed_total": 0,
+          "rejected_total": 1
+        },
+        "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+        "protocol_version": "1",
+        "sent_at": "2026-12-29T10:00:00Z",
+        "uptime_seconds": 3600
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_invalid"
+      },
+      "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b"
+    },
+    {
+      "name": "negative-next-heartbeat-hint-response",
+      "description": "Negative next_heartbeat_seconds hint is a protocol violation, not a clampable hint.",
+      "kind": "invalid",
+      "schema": "heartbeat-response.json",
+      "message": {
+        "catalogue_version": 2,
+        "jobs_available": false,
+        "next_heartbeat_seconds": -5,
+        "protocol_version": "1",
+        "server_time": "2026-12-29T10:00:01Z"
+      },
+      "expected": {
+        "outcome": "reject",
+        "code": "job_invalid"
+      }
+    }
+  ]
+}

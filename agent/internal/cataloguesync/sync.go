@@ -85,7 +85,6 @@ func (s *Syncer) attempt(parent context.Context) attemptOutcome {
 
 	realStart := time.Now()
 	startedAt := s.nowFn()
-	out := attemptOutcome{startedAt: startedAt}
 	s.recordAttempt(startedAt)
 
 	finish := func(o attemptOutcome) attemptOutcome {
@@ -135,11 +134,28 @@ func (s *Syncer) attempt(parent context.Context) attemptOutcome {
 	case res.StatusCode == http.StatusOK:
 		// Continue to verification below.
 	case res.StatusCode == http.StatusNotModified:
-		if len(res.Body) != 0 {
+		if len(res.Body) != 0 || declaredContentLength(res.Header) > 0 {
+			// A 304 with a body is a protocol violation. The
+			// declared-length arm matters because Go's HTTP
+			// transport discards wire bytes on 304 before they
+			// reach the caller (verified by test probe): the
+			// Content-Length header is the observable signal.
+			// Sealrun's protocol pins an empty-body 304, so a
+			// declared non-zero length is a body. An undeclared
+			// (chunked) 304 body is discarded by the standard
+			// library before it can be observed; it is inert —
+			// never parsed, verified or installed — and is
+			// documented as a residual in docs/catalogue-sync.md.
 			return finish(attemptOutcome{kind: kindProtocol})
 		}
 		return finish(attemptOutcome{kind: kindNotModified})
 	default:
+		if res.StatusCode == http.StatusNotFound {
+			// Pinned catalogue row: 404 is transport-class (this
+			// server currently offers no catalogue), unlike the
+			// heartbeat mapping's other-4xx protocol class.
+			return finish(attemptOutcome{kind: kindTransport})
+		}
 		cerr := transport.ClassifyStatus(res.StatusCode, res.Header.Get("Retry-After"))
 		if cerr == nil {
 			return finish(attemptOutcome{kind: kindProtocol})
@@ -238,7 +254,7 @@ func (s *Syncer) attempt(parent context.Context) attemptOutcome {
 	s.holder.publish(snap)
 	s.setLastEnvelope(res.Body)
 	s.recordPublished(snap)
-	out = finish(attemptOutcome{kind: kindAccepted})
+	out := finish(attemptOutcome{kind: kindAccepted})
 	s.logAccepted(snap, prev)
 	return out
 }
@@ -477,6 +493,25 @@ func readAcceptedSHA256(stateDir string) (string, bool) {
 		return "", false
 	}
 	return state.CatalogueSHA256, true
+}
+
+// declaredContentLength parses the Content-Length response header
+// as a plain non-negative decimal, or 0 when absent or malformed.
+func declaredContentLength(h http.Header) int64 {
+	v := h.Get("Content-Length")
+	if v == "" {
+		return 0
+	}
+	var n int64
+	for i := 0; i < len(v); i++ {
+		if v[i] < '0' || v[i] > '9' {
+			return 0
+		}
+		if n <= (1 << 20) {
+			n = n*10 + int64(v[i]-'0')
+		}
+	}
+	return n
 }
 
 func isLowerHex64(s string) bool {

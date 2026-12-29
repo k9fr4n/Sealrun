@@ -23,7 +23,7 @@ applicable, so readers never guess whether a field was forgotten.
 |---|---|---|
 | `schema_version` | int | always `1` |
 | `ts` | string | completion time, UTC, `time.RFC3339Nano` format |
-| `job_id` | string | identical to the result envelope `job_id` (UUIDv4); `""` for enrolment and transport refusal entries |
+| `job_id` | string | identical to the result envelope `job_id` (UUIDv4); `""` for enrolment, transport refusal and catalogue sync refusal entries |
 | `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` |
 | `command_id` | string | command ID as requested, verbatim (JSON-escaped); `""` for enrolment entries |
 | `catalogue_version` | uint64 | verified catalogue version, `0` if none verified |
@@ -133,21 +133,30 @@ events must carry empty `job_id`/`command_id`, while
 `execution`/`rejection` keep their non-empty rule (with the one
 transport exception below).
 
-## Transport refusal entries (phase 2)
+## Transport and catalogue sync refusal entries (phase 2)
 
 `sealrun serve` writes rejection entries with the pinned empty
-shape (`job_id: ""`, `command_id: ""`, `catalogue_version: 0`,
-`signer_key_id: ""`, `parameter_names: []`,
+shape (`job_id: ""`, `command_id: ""`, `parameter_names: []`,
 `parameters_sha256: ""`, `status: "rejected"`, `exit_code: 3`,
-measured `duration_ms`) for exactly two reason codes:
+measured `duration_ms`) for exactly these reason codes:
 `server_untrusted` (once per refused connection attempt) and
 `identity_invalid` (once, when the client certificate expires
-mid-run, after which the loop exits 3). The audit writer accepts
-the empty shape for `rejection` events only with those two codes
-in `rejected` status; every other rejection and every execution
-keeps the non-empty `job_id`/`command_id` rule. Transport
-failures, protocol violations and successful heartbeats write no
-entries. See [`docs/transport.md`](transport.md).
+mid-run, after which the loop exits 3) from the heartbeat loop,
+and catalogue sync refusals (`catalogue_invalid`,
+`catalogue_signature_invalid`, `catalogue_unknown_key`,
+`catalogue_rollback`, `catalogue_state_invalid`,
+`trust_store_invalid`; once per rejected attempt including
+startup load). For the transport codes `catalogue_version` and
+`signer_key_id` are `0`/`""`; for catalogue codes they follow the
+verified-only rule above (rollback carries the attempted version
+and verified signer). The audit writer accepts the empty shape
+for `rejection` events only with those eight codes in `rejected`
+status; every other rejection and every execution keeps the
+non-empty `job_id`/`command_id` rule. Transport failures,
+protocol violations, successful heartbeats and successful
+catalogue syncs (including 304) write no entries. See
+[`docs/transport.md`](transport.md) and
+[`docs/catalogue-sync.md`](catalogue-sync.md).
 
 ## Fail-closed semantics
 

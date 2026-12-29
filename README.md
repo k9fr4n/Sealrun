@@ -2,7 +2,7 @@
 
 Sealrun is a lightweight, open-source, cross-platform Go agent for system inventory and remote operations. It is independent of any central backoffice: the agent and any compatible server communicate through an open, documented, versioned protocol (outbound-only HTTPS/mTLS in standard mode), using a signed command catalogue, a local policy veto, and operator-signed authorisation for sensitive operations — so that a compromised server cannot invent commands.
 
-> **Current status: v0.1 in development — the signed catalogue, the local policy, the `system.info` command and the local audit log now exist; the negative end-to-end tests are still pending, and it is not deployable.** The catalogue format (DSSE/Ed25519 envelope), its verification library (strict payload validation, trusted-key lookup and anti-rollback) and published test vectors now exist — see the [catalogue format specification](spec/catalogue/README.md). `sealrun run system.info` executes natively after the full trust chain (catalogue signature and anti-rollback, catalogue declaration, binary implementation, platform, local policy, parameter schema); every refusal is a JSON envelope with a stable `error.code`. Every execution and rejection also appends exactly one JSONL audit entry (fail-closed, size-rotated; see [`docs/audit-log.md`](docs/audit-log.md)) — parameter values are never logged. There is still no service packaging. Per ADR 0004, v0.1 is an architecture proof, not production software.
+> **Current status: v0.1 trust chain proven.** The standalone binary verifies a signed catalogue (anti-rollback), applies a read-only local policy, runs `system.info`, and logs every execution and rejection; the six mandatory negative tests (tampered/unknown-key/downgraded catalogue, command absent from the catalogue, policy-forbidden command, parameters outside the schema) plus a positive control run end-to-end against the real binary in Windows and Linux CI. v0.1 is an architecture proof: it is **not deployable** — no server, enrolment, transport, updates or service packaging yet (ADR 0004).
 
 ## Key principles
 
@@ -28,7 +28,7 @@ The exact promise, attackers considered and accepted residual powers of a compro
 
 ## Build and test
 
-Requirements: Go, at the version recorded in `go.mod` (the single source of truth for CI). The project uses only the Go standard library, and builds with `CGO_ENABLED=0`.
+Requirements: Go, at the version recorded in `go.mod` (the single source of truth for CI). The project uses only the Go standard library plus the single direct dependency `gopkg.in/yaml.v3`, and builds with `CGO_ENABLED=0`.
 
 From the repository root, on Linux or macOS:
 

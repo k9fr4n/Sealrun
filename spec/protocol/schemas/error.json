@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "required": ["protocol_version", "request_id", "error"],
+  "properties": {
+    "protocol_version": {"const": "1"},
+    "request_id": {"type": "string", "format": "uuid"},
+    "error": {
+      "type": "object",
+      "required": ["code", "message", "retryable"],
+      "properties": {
+        "code": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "minLength": 1, "maxLength": 64},
+        "message": {"type": "string"},
+        "retryable": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

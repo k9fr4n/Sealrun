@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "required": ["protocol_version", "machine_id", "csr_pem", "agent_version", "platform", "arch"],
+  "properties": {
+    "protocol_version": {"const": "1"},
+    "machine_id": {"type": "string", "format": "uuid"},
+    "csr_pem": {"type": "string", "minLength": 1},
+    "agent_version": {"type": "string", "minLength": 1, "maxLength": 64},
+    "platform": {"enum": ["windows", "linux"]},
+    "arch": {"enum": ["amd64", "arm64"]}
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "required": ["protocol_version", "server_time"],
+  "properties": {
+    "protocol_version": {"const": "1"},
+    "server_time": {"type": "string", "format": "date-time"},
+    "next_heartbeat_seconds": {"type": "integer", "minimum": 0},
+    "catalogue_version": {"type": "integer", "minimum": 0},
+    "jobs_available": {"type": "boolean"}
+  },
+  "additionalProperties": false
+}

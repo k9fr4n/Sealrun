@@ -80,21 +80,26 @@ Enrolment (foreground, one attempt; the token is single-use):
   After enrolment the process exits (renewal is re-enrolment);
   heartbeating is the serve form below.
 
-Serve (foreground; heartbeat and catalogue sync in this build):
+Serve (foreground; heartbeat, catalogue sync and job execution):
   sealrun serve [--config PATH]
-  Run in the foreground, heartbeat over mTLS and keep the signed
-  catalogue current by synchronising GET /v1/catalogue.
+  Run in the foreground, heartbeat over mTLS, keep the signed
+  catalogue current by synchronising GET /v1/catalogue, poll
+  GET /v1/jobs, and execute verified jobs through the local
+  trust pipeline exactly once each (persistent job state and
+  anti-replay under <state>/jobs/; see docs/job-state.md).
+  Results are stored durably but not yet transmitted.
   --config is the only flag and defaults to the OS default
   configuration file. Startup is fail-closed (config,
-  identity/enrolment, audit log) with exit 3 and no network
-  activity on refusal. A usable local catalogue is loaded first;
-  the first heartbeat and the first catalogue sync run
-  immediately. There is no job polling, execution or result
-  transmission yet: serve executes nothing from the network, has
-  no inbound listener of any kind, and nothing is installed: a
-  service manager (or an operator terminal) runs the process.
-  SIGINT/SIGTERM shut it down cleanly (exit 0). Stdout stays
-  empty; lifecycle lines go to stderr.
+  identity/enrolment, audit log, job state, single-instance
+  lock) with exit 3 (exit 1 for a live lock owner) and no
+  network activity on refusal. Crash recovery completes before
+  the first heartbeat or poll. A usable local catalogue is
+  loaded first; the first heartbeat and the first catalogue
+  sync run immediately. Serve has no inbound listener of any
+  kind, and nothing is installed: a service manager (or an
+  operator terminal) runs the process. SIGINT/SIGTERM shut it
+  down cleanly (exit 0). Stdout stays empty; lifecycle lines go
+  to stderr.
 `
 
 // RunFlagNames are the only flags accepted by the run grammar.

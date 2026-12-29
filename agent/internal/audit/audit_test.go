@@ -776,3 +776,64 @@ func TestCloseSemanticsAndSetLimitsKeepsPrior(t *testing.T) {
 		t.Errorf("file changed after post-Close operations:\nbefore %q\nafter  %q", before, after)
 	}
 }
+
+// TestEnrolmentEventsEnumExtension: the pinned phase-2 enum
+// extension accepts enrolment_success/enrolment_failure with the
+// pinned empty job_id/command_id and rejects them with either
+// field set, while execution/rejection keep their non-empty rule.
+func TestEnrolmentEventsEnumExtension(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	log := openLog(t, path, DefaultConfig())
+	enrolEvent := func(event, status, reason string, exit int) Event {
+		ev := baseEvent()
+		ev.Event = event
+		ev.JobID = ""
+		ev.CommandID = ""
+		ev.CatalogueVersion = 0
+		ev.SignerKeyID = ""
+		ev.ParameterNames = []string{}
+		ev.ParametersSHA256 = ""
+		ev.Status = status
+		ev.ReasonCode = reason
+		ev.ExitCode = exit
+		return ev
+	}
+	if err := log.Write(enrolEvent(EventEnrolmentSuccess, "success", "", 0)); err != nil {
+		t.Fatalf("enrolment_success write: %v", err)
+	}
+	if err := log.Write(enrolEvent(EventEnrolmentFailure, "rejected", "enrolment_rejected", 3)); err != nil {
+		t.Fatalf("enrolment_failure write: %v", err)
+	}
+	if err := log.Write(enrolEvent(EventEnrolmentFailure, "failed", "enrolment_rejected", 1)); err != nil {
+		t.Fatalf("enrolment_failure failed write: %v", err)
+	}
+	badJob := enrolEvent(EventEnrolmentSuccess, "success", "", 0)
+	badJob.JobID = "3f6b0f5e-1234-4abc-8def-0123456789ab"
+	if err := log.Write(badJob); err == nil {
+		t.Error("enrolment event with job_id succeeded, want error")
+	}
+	badCmd := enrolEvent(EventEnrolmentFailure, "rejected", "enrolment_rejected", 3)
+	badCmd.CommandID = "system.info"
+	if err := log.Write(badCmd); err == nil {
+		t.Error("enrolment event with command_id succeeded, want error")
+	}
+	// The v0.1 rule is unchanged for execution/rejection.
+	rej := baseEvent()
+	rej.Event = EventRejection
+	rej.JobID = ""
+	if err := log.Write(rej); err == nil {
+		t.Error("rejection with empty job_id succeeded, want error")
+	}
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lines, _ := readLines(t, path)
+	if len(lines) != 3 {
+		t.Fatalf("lines = %d, want exactly the 3 enrolment entries", len(lines))
+	}
+	first := parseLine(t, lines[0])
+	if first.SchemaVersion != 1 || first.Event != EventEnrolmentSuccess || first.JobID != "" || first.CommandID != "" {
+		t.Errorf("first enrolment entry = %+v, want schema 1 enrolment_success empty ids", first)
+	}
+}

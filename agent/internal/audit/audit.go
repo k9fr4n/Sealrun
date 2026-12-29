@@ -39,6 +39,17 @@ const (
 	schemaVersion = 1
 )
 
+// Audit event values. The v0.1 runner uses execution and rejection.
+// Enrolment (phase 2) adds exactly enrolment_success and
+// enrolment_failure: an enum extension within the agent's own log,
+// so schema_version stays 1 and the 14-field schema is unchanged.
+const (
+	EventExecution        = "execution"
+	EventRejection        = "rejection"
+	EventEnrolmentSuccess = "enrolment_success"
+	EventEnrolmentFailure = "enrolment_failure"
+)
+
 // Config carries the rotation limits for a Log.
 type Config struct {
 	MaxSizeBytes int64 // rotation threshold, bytes
@@ -91,19 +102,30 @@ func validateEvent(ev Event) error {
 	if ev.SchemaVersion != schemaVersion {
 		return errors.New("audit: schema_version must be 1")
 	}
-	if ev.Event != "execution" && ev.Event != "rejection" {
-		return errors.New("audit: event must be execution or rejection")
+	switch ev.Event {
+	case EventExecution, EventRejection:
+		if ev.JobID == "" {
+			return errors.New("audit: job_id must not be empty")
+		}
+		if ev.CommandID == "" {
+			return errors.New("audit: command_id must not be empty")
+		}
+	case EventEnrolmentSuccess, EventEnrolmentFailure:
+		// Enrolment entries carry empty job_id/command_id by the
+		// pinned audit extension (see docs/enrolment.md).
+		if ev.JobID != "" {
+			return errors.New("audit: job_id must be empty for enrolment events")
+		}
+		if ev.CommandID != "" {
+			return errors.New("audit: command_id must be empty for enrolment events")
+		}
+	default:
+		return errors.New("audit: event is not a known value")
 	}
 	switch ev.Status {
 	case "success", "failed", "timeout", "rejected":
 	default:
 		return errors.New("audit: status is not a known value")
-	}
-	if ev.JobID == "" {
-		return errors.New("audit: job_id must not be empty")
-	}
-	if ev.CommandID == "" {
-		return errors.New("audit: command_id must not be empty")
 	}
 	if ev.ParameterNames == nil {
 		return errors.New("audit: parameter_names must not be nil")

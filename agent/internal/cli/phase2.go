@@ -1,8 +1,8 @@
-// Phase-2 local CLI forms: config validate, identity init and
-// identity show.
+// Phase-2 CLI forms: config validate, identity init, identity
+// show and enrol (see enrol.go for the enrolment form).
 //
-// These forms perform no network I/O and no enrolment. Their
-// stdout discipline mirrors v0.1: exactly one JSON object line
+// The local forms perform no network I/O. Their stdout
+// discipline mirrors v0.1: exactly one JSON object line
 // and nothing else on stdout, stderr empty for outcomes, exit 0
 // on success, exit 3 on a rejection (config or identity) and
 // exit 2 on a usage error (stderr only). The private key never
@@ -15,11 +15,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
 	"github.com/k9fr4n/sealrun/agent/internal/config"
+	"github.com/k9fr4n/sealrun/agent/internal/enrol"
 	"github.com/k9fr4n/sealrun/agent/internal/identity"
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
@@ -36,6 +38,15 @@ type phase2Seams struct {
 	loadConfig       func(path string) (config.Config, error)
 	ensureIdentity   func(stateDir string) (identity.Identity, bool, error)
 	loadIdentity     func(stateDir string) (identity.Identity, error)
+	// stdin is the token-stdin source for enrol. Production
+	// wiring uses os.Stdin; tests inject a reader (the default
+	// for a nil field is an empty reader, never the process
+	// stdin, so tests cannot block on a terminal).
+	stdin io.Reader
+	// enrolRun runs one enrolment attempt. Production wiring
+	// uses enrol.Run; the seam exists so CLI wiring is testable
+	// without reaching into enrol internals.
+	enrolRun func(opts enrol.Options) enrol.Result
 }
 
 func (s phase2Seams) withDefaults() phase2Seams {
@@ -54,6 +65,12 @@ func (s phase2Seams) withDefaults() phase2Seams {
 	if s.loadIdentity == nil {
 		s.loadIdentity = identity.Load
 	}
+	if s.stdin == nil {
+		s.stdin = strings.NewReader("")
+	}
+	if s.enrolRun == nil {
+		s.enrolRun = defaultEnrolRun
+	}
 	return s
 }
 
@@ -64,6 +81,8 @@ func realPhase2Seams(defaultConfigDir, defaultStateDir func() (string, error)) p
 		loadConfig:       config.Load,
 		ensureIdentity:   identity.Ensure,
 		loadIdentity:     identity.Load,
+		stdin:            os.Stdin,
+		enrolRun:         defaultEnrolRun,
 	}.withDefaults()
 }
 
@@ -118,6 +137,8 @@ func runFullWithPhase2(args []string, stdout, stderr io.Writer, goos, goarch str
 		return runConfigGroup(args[1:], stdout, stderr, seams)
 	case "identity":
 		return runIdentityGroup(args[1:], stdout, stderr, seams)
+	case "enrol":
+		return runEnrol(args[1:], stdout, stderr, seams, goos, goarch)
 	default:
 		fmt.Fprintf(stderr, "sealrun: unknown argument %q\n", args[0])
 		fmt.Fprint(stderr, usageText)

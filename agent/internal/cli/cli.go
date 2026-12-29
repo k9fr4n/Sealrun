@@ -7,11 +7,14 @@
 // contains no audit logic: it passes the resolved audit path and its
 // explicitness through to the runner.
 //
-// The phase-2 forms are local only: config validate reads only the
-// configuration file, identity init additionally writes the machine
-// identity files under the resolved state directory, and identity show
-// reads only the identity. None of them enrols, opens a network
-// connection or reads configuration from the environment.
+// The phase-2 local forms are local only: config validate reads
+// only the configuration file, identity init additionally writes
+// the machine identity files under the resolved state directory,
+// and identity show reads only the identity. The enrol form (in
+// enrol.go) is the one network behaviour: a single foreground
+// POST /v1/enrol over fingerprint-pinned TLS, with the token read
+// only from --token-file or --token-stdin. No form reads
+// configuration from the environment.
 package cli
 
 import (
@@ -35,6 +38,7 @@ const usageText = `Usage: sealrun [--help|--version]
        sealrun config validate [--config PATH]
        sealrun identity init [--config PATH] [--state-dir PATH]
        sealrun identity show [--config PATH] [--state-dir PATH]
+       sealrun enrol (--token-file PATH | --token-stdin) [--config PATH] [--state-dir PATH] [--force-reenrol]
 
 Sealrun agent — standalone v0.1 development build
 
@@ -49,7 +53,7 @@ Run:
   --audit-log defaults to <state-dir>/audit.log.
   For run, system.info is the only command in this build.
 
-Configuration and machine identity (local only; no enrolment or network behaviour yet):
+Configuration and machine identity (local only):
   sealrun config validate [--config PATH]
   Validate the agent configuration and print a one-line JSON summary.
   --config defaults to the OS default configuration file. Creates nothing.
@@ -60,6 +64,20 @@ Configuration and machine identity (local only; no enrolment or network behaviou
   config paths.state_dir, then the OS default. An explicitly named
   --config file must load or the command fails. The private key is
   never printed.
+
+Enrolment (foreground, one attempt; the token is single-use):
+  sealrun enrol (--token-file PATH | --token-stdin) [--config PATH] [--state-dir PATH] [--force-reenrol]
+  Enrol this machine with the server over fingerprint-pinned TLS and
+  store the enrolment artefacts under <state>/enrolment/. Exactly one
+  token source is required: --token-file or --token-stdin. There is
+  deliberately no --token VALUE flag and no environment token source:
+  the token is read only from the file or stdin, is sent once in the
+  Authorization header, and is never logged or stored. State
+  directory resolution is as for identity above. Without
+  --force-reenrol an already-enrolled machine is refused;
+  --force-reenrol re-enrols reusing the same machine identity.
+  After enrolment the process exits: there is no heartbeat,
+  catalogue sync or job polling yet, and renewal is re-enrolment.
 `
 
 // RunFlagNames are the only flags accepted by the run grammar.

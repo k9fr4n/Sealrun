@@ -2,12 +2,21 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
+	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
+	"github.com/k9fr4n/sealrun/agent/internal/commands"
 )
 
 func TestUsageTextContainsRequiredElements(t *testing.T) {
@@ -16,7 +25,14 @@ func TestUsageTextContainsRequiredElements(t *testing.T) {
 		"Sealrun agent — standalone v0.1 development build",
 		"--help",
 		"--version",
-		"No commands are available yet in this build.",
+		"sealrun run <command-id> [--catalogue PATH] [--trust-dir PATH] [--policy PATH] [--state-dir PATH] [--params JSON]",
+		"--catalogue",
+		"--trust-dir",
+		"--policy",
+		"--state-dir",
+		"--params",
+		"signed catalogue, a trust directory and a local policy (fail-closed)",
+		"system.info is the only command in this build",
 	}
 	for _, want := range required {
 		if !strings.Contains(usageText, want) {
@@ -25,6 +41,9 @@ func TestUsageTextContainsRequiredElements(t *testing.T) {
 	}
 	if !strings.HasSuffix(usageText, "\n") {
 		t.Error("usage text does not end with a newline")
+	}
+	if strings.Contains(usageText, "No commands are available yet") {
+		t.Error("usage text still claims no commands are available")
 	}
 }
 
@@ -35,6 +54,9 @@ func TestRun(t *testing.T) {
 	}
 	unexpected := func(arg string) string {
 		return fmt.Sprintf("sealrun: unexpected argument %q\n%s", arg, usageText)
+	}
+	problem := func(msg string) string {
+		return fmt.Sprintf("sealrun: %s\n%s", msg, usageText)
 	}
 
 	tests := []struct {
@@ -53,13 +75,30 @@ func TestRun(t *testing.T) {
 		{name: "version command", args: []string{"version"}, wantExit: 0, wantStdout: versionLine},
 		{name: "unknown flag", args: []string{"--nonsense"}, wantExit: 2, wantStderr: unknown("--nonsense")},
 		{name: "unknown command", args: []string{"foo"}, wantExit: 2, wantStderr: unknown("foo")},
-		{name: "run is not available yet", args: []string{"run", "system.info"}, wantExit: 2, wantStderr: unknown("run")},
 		{name: "extra arg after --help", args: []string{"--help", "extra"}, wantExit: 2, wantStderr: unexpected("extra")},
 		{name: "extra arg after -h", args: []string{"-h", "extra"}, wantExit: 2, wantStderr: unexpected("extra")},
 		{name: "extra arg after help", args: []string{"help", "extra"}, wantExit: 2, wantStderr: unexpected("extra")},
 		{name: "extra arg after --version", args: []string{"--version", "extra"}, wantExit: 2, wantStderr: unexpected("extra")},
 		{name: "extra arg after -version", args: []string{"-version", "extra"}, wantExit: 2, wantStderr: unexpected("extra")},
 		{name: "extra arg after version", args: []string{"version", "extra"}, wantExit: 2, wantStderr: unexpected("extra")},
+		// run grammar (usage shapes only; accepted forms are covered by
+		// TestRunGrammarAcceptedForms with temp fixtures).
+		{name: "run no ID", args: []string{"run"}, wantExit: 2, wantStderr: problem("run requires a command ID")},
+		{name: "run --help sole", args: []string{"run", "--help"}, wantExit: 0, wantStdout: usageText},
+		{name: "run -h sole", args: []string{"run", "-h"}, wantExit: 0, wantStdout: usageText},
+		{name: "run --help extra", args: []string{"run", "--help", "extra"}, wantExit: 2, wantStderr: problem(`unexpected argument "extra"`)},
+		{name: "run -h extra", args: []string{"run", "-h", "extra"}, wantExit: 2, wantStderr: problem(`unexpected argument "extra"`)},
+		{name: "flag before ID", args: []string{"run", "--catalogue", "x", "system.info"}, wantExit: 2, wantStderr: problem(`flag before command ID "--catalogue"`)},
+		{name: "extra positional", args: []string{"run", "system.info", "extra"}, wantExit: 2, wantStderr: problem(`extra positional argument "extra"`)},
+		{name: "unknown flag after ID", args: []string{"run", "system.info", "--bogus", "x"}, wantExit: 2, wantStderr: problem(`unknown flag "--bogus"`)},
+		{name: "audit-log is unknown in this issue", args: []string{"run", "system.info", "--audit-log", "x"}, wantExit: 2, wantStderr: problem(`unknown flag "--audit-log"`)},
+		{name: "single dash flag after ID", args: []string{"run", "system.info", "-h"}, wantExit: 2, wantStderr: problem(`unknown flag "-h"`)},
+		{name: "double dash alone is unknown", args: []string{"run", "system.info", "--"}, wantExit: 2, wantStderr: problem(`unknown flag "--"`)},
+		{name: "duplicated flag", args: []string{"run", "system.info", "--policy", "a", "--policy", "b"}, wantExit: 2, wantStderr: problem(`duplicated flag "--policy"`)},
+		{name: "duplicated flag equals form", args: []string{"run", "system.info", "--policy=a", "--policy=b"}, wantExit: 2, wantStderr: problem(`duplicated flag "--policy"`)},
+		{name: "missing final value", args: []string{"run", "system.info", "--policy"}, wantExit: 2, wantStderr: problem(`flag "--policy" requires a non-empty value`)},
+		{name: "empty equals value", args: []string{"run", "system.info", "--policy="}, wantExit: 2, wantStderr: problem(`flag "--policy" requires a non-empty value`)},
+		{name: "empty params equals value", args: []string{"run", "system.info", "--params="}, wantExit: 2, wantStderr: problem(`flag "--params" requires a non-empty value`)},
 	}
 
 	for _, tc := range tests {
@@ -92,3 +131,334 @@ func TestRunExportedUsesRuntimePlatform(t *testing.T) {
 		t.Errorf("stderr = %q, want empty", stderr.String())
 	}
 }
+
+// TestHelpVersionFileFree proves help/version (including run --help) read
+// no config and create no files: they run inside an empty temp dir.
+func TestHelpVersionFileFree(t *testing.T) {
+	origDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("Getwd: %v", err)
+	}
+	tmp := t.TempDir()
+	if err := os.Chdir(tmp); err != nil {
+		t.Fatalf("Chdir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origDir) })
+
+	cases := [][]string{
+		nil, {"--help"}, {"-h"}, {"help"},
+		{"--version"}, {"-version"}, {"version"},
+		{"run", "--help"}, {"run", "-h"},
+	}
+	for _, args := range cases {
+		var stdout, stderr bytes.Buffer
+		if got := Run(args, &stdout, &stderr); got != 0 {
+			t.Errorf("Run(%v) = %d, want 0 (stderr %q)", args, got, stderr.String())
+		}
+		if stderr.Len() != 0 {
+			t.Errorf("Run(%v) stderr = %q, want empty", args, stderr.String())
+		}
+	}
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("help/version created files in empty dir: %v", entries)
+	}
+}
+
+// --- minimal signed-catalogue fixture (duplicated from runner tests;
+// signing happens only here in tests) ---
+
+type cliFixture struct {
+	dir           string
+	cataloguePath string
+	trustDir      string
+	policyPath    string
+	stateDir      string
+}
+
+func newCLIFixture(t *testing.T) *cliFixture {
+	t.Helper()
+	dir := t.TempDir()
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	pub := priv.Public().(ed25519.PublicKey)
+	trustDir := filepath.Join(dir, "trust")
+	stateDir := filepath.Join(dir, "state")
+	if err := os.MkdirAll(trustDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	keyID := catalogue.KeyID(pub)
+	content := base64.StdEncoding.EncodeToString(pub) + "\n"
+	if err := os.WriteFile(filepath.Join(trustDir, keyID+".pub"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte(`{"format_version":1,"version":1,"issued_at":"2026-01-01T00:00:00Z","commands":[{"id":"system.info","platforms":["linux","windows"],"risk":"read-only","max_timeout_seconds":30,"parameters":{"type":"object","properties":{},"required":[],"additional_properties":false}}]}`)
+	payloadType := catalogue.PayloadType
+	pae := []byte(fmt.Sprintf("DSSEv1 %d %s %d ", len(payloadType), payloadType, len(payload)))
+	pae = append(pae, payload...)
+	sig := ed25519.Sign(priv, pae)
+	type signature struct {
+		KeyID string `json:"keyid"`
+		Sig   string `json:"sig"`
+	}
+	type envelope struct {
+		PayloadType string      `json:"payloadType"`
+		Payload     string      `json:"payload"`
+		Signatures  []signature `json:"signatures"`
+	}
+	envRaw, err := json.Marshal(envelope{
+		PayloadType: payloadType,
+		Payload:     base64.StdEncoding.EncodeToString(payload),
+		Signatures:  []signature{{KeyID: keyID, Sig: base64.StdEncoding.EncodeToString(sig)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &cliFixture{
+		dir:           dir,
+		cataloguePath: filepath.Join(dir, "catalogue.json"),
+		trustDir:      trustDir,
+		policyPath:    filepath.Join(dir, "policy.yaml"),
+		stateDir:      stateDir,
+	}
+	if err := os.WriteFile(f.cataloguePath, envRaw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	policy := "version: 1\nmode: read-only\nallowed_commands:\n  - system.info\nlimits:\n  max_parallel_jobs: 1\n  default_timeout_seconds: 30\n  max_timeout_seconds: 300\n  max_output_bytes: 1048576\n"
+	if err := os.WriteFile(f.policyPath, []byte(policy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+type envelopeShape struct {
+	Status   string          `json:"status"`
+	ExitCode int             `json:"exit_code"`
+	Data     json.RawMessage `json:"data"`
+	Error    *struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func decodeEnvelope(t *testing.T, stdout string) envelopeShape {
+	t.Helper()
+	if strings.Count(strings.TrimSuffix(stdout, "\n"), "\n") != 0 {
+		t.Fatalf("stdout is not exactly one line: %q", stdout)
+	}
+	var env envelopeShape
+	if err := json.Unmarshal([]byte(strings.TrimSpace(stdout)), &env); err != nil {
+		t.Fatalf("stdout does not parse as one JSON object: %v (%q)", err, stdout)
+	}
+	return env
+}
+
+func TestRunGrammarAcceptedForms(t *testing.T) {
+	f := newCLIFixture(t)
+	spaceForm := []string{"run", "system.info",
+		"--catalogue", f.cataloguePath, "--trust-dir", f.trustDir,
+		"--policy", f.policyPath, "--state-dir", f.stateDir}
+	equalsForm := []string{"run", "system.info",
+		"--catalogue=" + f.cataloguePath, "--trust-dir=" + f.trustDir,
+		"--policy=" + f.policyPath, "--state-dir=" + f.stateDir}
+	permuted := []string{"run", "system.info",
+		"--state-dir", f.stateDir, "--policy=" + f.policyPath,
+		"--trust-dir", f.trustDir, "--catalogue", f.cataloguePath, "--params", "{}"}
+
+	for name, args := range map[string][]string{
+		"space form":     spaceForm,
+		"equals form":    equalsForm,
+		"permuted order": permuted,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			got := Run(args, &stdout, &stderr)
+			if got != 0 {
+				t.Fatalf("exit = %d, want 0 (stdout %q stderr %q)", got, stdout.String(), stderr.String())
+			}
+			if stderr.Len() != 0 {
+				t.Errorf("stderr = %q, want empty", stderr.String())
+			}
+			env := decodeEnvelope(t, stdout.String())
+			if env.Status != "success" || env.ExitCode != 0 {
+				t.Errorf("envelope = %+v, want success/0", env)
+			}
+			if len(env.Data) == 0 || string(env.Data) == "null" {
+				t.Errorf("success data missing: %s", stdout.String())
+			}
+		})
+	}
+}
+
+func TestRunParamsFlowThroughGrammar(t *testing.T) {
+	f := newCLIFixture(t)
+	base := []string{"run", "system.info",
+		"--catalogue", f.cataloguePath, "--trust-dir", f.trustDir,
+		"--policy", f.policyPath, "--state-dir", f.stateDir}
+
+	cases := []struct {
+		name  string
+		extra []string
+		code  string
+	}{
+		{name: "params object rejected", extra: []string{"--params", `{"x":1}`}, code: "parameters_invalid"},
+		{name: "params -1 space value is parameters not usage", extra: []string{"--params", "-1"}, code: "parameters_invalid"},
+		{name: "params equals form rejected", extra: []string{"--params=" + `{"hostname":"x"}`}, code: "parameters_invalid"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append(append([]string{}, base...), tc.extra...)
+			var stdout, stderr bytes.Buffer
+			got := Run(args, &stdout, &stderr)
+			if got != 3 {
+				t.Fatalf("exit = %d, want 3 (stdout %q stderr %q)", got, stdout.String(), stderr.String())
+			}
+			if stderr.Len() != 0 {
+				t.Errorf("stderr = %q, want empty", stderr.String())
+			}
+			env := decodeEnvelope(t, stdout.String())
+			if env.Status != "rejected" || env.Error == nil || env.Error.Code != tc.code {
+				t.Errorf("envelope = %+v, want rejected/%s", env, tc.code)
+			}
+			// The params value (-1 and friends) must never be echoed.
+			for _, extra := range tc.extra {
+				if strings.Contains(extra, "-1") && strings.Contains(stdout.String(), `"-1"`) {
+					t.Error("params value -1 echoed in envelope")
+				}
+			}
+		})
+	}
+
+	// A malformed command ID is grammatical: with a valid catalogue it is
+	// decided by the pipeline, never by a CLI shortcut.
+	var stdout, stderr bytes.Buffer
+	args := append([]string{"run", "BAD_ID"}, base[2:]...)
+	if got := Run(args, &stdout, &stderr); got != 3 {
+		t.Fatalf("malformed ID exit = %d, want 3 (stdout %q stderr %q)", got, stdout.String(), stderr.String())
+	}
+	env := decodeEnvelope(t, stdout.String())
+	if env.Error == nil || env.Error.Code != "command_not_in_catalogue" {
+		t.Errorf("malformed ID with valid catalogue: envelope = %+v, want command_not_in_catalogue", env)
+	}
+	if strings.Contains(stdout.String(), "BAD_ID") {
+		t.Error("command ID echoed in envelope message")
+	}
+}
+
+func TestRunMissingCatalogueEnvelope(t *testing.T) {
+	dir := t.TempDir()
+	trustDir := filepath.Join(dir, "trust")
+	stateDir := filepath.Join(dir, "state")
+	if err := os.MkdirAll(trustDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	got := Run([]string{"run", "system.info",
+		"--catalogue", filepath.Join(dir, "catalogue.json"),
+		"--trust-dir", trustDir,
+		"--policy", filepath.Join(dir, "policy.yaml"),
+		"--state-dir", stateDir}, &stdout, &stderr)
+	if got != 3 {
+		t.Fatalf("exit = %d, want 3", got)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("stderr = %q, want empty", stderr.String())
+	}
+	env := decodeEnvelope(t, stdout.String())
+	if env.Status != "rejected" || env.Error == nil || env.Error.Code != "catalogue_missing" {
+		t.Errorf("envelope = %+v, want rejected/catalogue_missing", env)
+	}
+	if string(env.Data) != "null" {
+		t.Errorf("data = %s, want null", env.Data)
+	}
+}
+
+func TestRunDefaultPathsSeam(t *testing.T) {
+	configDir := t.TempDir()
+	stateDir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	got := runFull([]string{"run", "system.info"}, &stdout, &stderr, runtime.GOOS, runtime.GOARCH,
+		func() (string, error) { return configDir, nil },
+		func() (string, error) { return stateDir, nil },
+		registerCommands)
+	if got != 3 {
+		t.Fatalf("exit = %d, want 3 (stdout %q)", got, stdout.String())
+	}
+	env := decodeEnvelope(t, stdout.String())
+	if env.Error == nil || env.Error.Code != "catalogue_missing" {
+		t.Errorf("envelope = %+v, want catalogue_missing from default paths", env)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("stderr = %q, want empty", stderr.String())
+	}
+}
+
+func TestRunDefaultPathFailureEnvelope(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	got := runFull([]string{"run", "system.info"}, &stdout, &stderr, runtime.GOOS, runtime.GOARCH,
+		func() (string, error) { return "", fmt.Errorf("no default config dir") },
+		func() (string, error) { return t.TempDir(), nil },
+		registerCommands)
+	if got != 1 {
+		t.Fatalf("exit = %d, want 1", got)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("stderr = %q, want empty", stderr.String())
+	}
+	env := decodeEnvelope(t, stdout.String())
+	if env.Status != "failed" || env.Error == nil || env.Error.Code != "execution_failed" {
+		t.Errorf("envelope = %+v, want failed/execution_failed", env)
+	}
+}
+
+func TestRunRegisterFailureEnvelope(t *testing.T) {
+	dir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	args := []string{"run", "system.info",
+		"--catalogue", filepath.Join(dir, "catalogue.json"),
+		"--trust-dir", filepath.Join(dir, "trust"),
+		"--policy", filepath.Join(dir, "policy.yaml"),
+		"--state-dir", filepath.Join(dir, "state")}
+	got := runFull(args, &stdout, &stderr, runtime.GOOS, runtime.GOARCH,
+		pathsUnusedConfig, pathsUnusedState,
+		func(reg *commands.Registry) error {
+			if err := reg.Register(&registerFailCmd{}); err != nil {
+				return err
+			}
+			return reg.Register(&registerFailCmd{})
+		})
+	if got != 1 {
+		t.Fatalf("exit = %d, want 1 (stdout %q)", got, stdout.String())
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("stderr = %q, want empty", stderr.String())
+	}
+	env := decodeEnvelope(t, stdout.String())
+	if env.Status != "failed" || env.Error == nil || env.Error.Code != "execution_failed" {
+		t.Errorf("envelope = %+v, want failed/execution_failed", env)
+	}
+}
+
+type registerFailCmd struct{}
+
+func (c *registerFailCmd) ID() string { return "system.info" }
+
+func (c *registerFailCmd) Execute(_ context.Context, _ json.RawMessage) (any, error) {
+	return nil, nil
+}
+
+func pathsUnusedConfig() (string, error) { return tUnusedDir(), nil }
+func pathsUnusedState() (string, error)  { return tUnusedDir(), nil }
+
+func tUnusedDir() string { return os.TempDir() }

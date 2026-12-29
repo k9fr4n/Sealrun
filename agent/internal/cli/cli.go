@@ -1,18 +1,29 @@
 // Package cli implements the sealrun command-line interface.
 //
-// It reads no configuration file, no environment variables and no stdin,
-// and writes no files.
+// Help and version forms read no files, no environment variables and no
+// stdin, and write no files. The run form reads the trust directory, the
+// signed catalogue and the local policy, and writes only the
+// anti-rollback state file (via the runner).
 package cli
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
+	"github.com/k9fr4n/sealrun/agent/internal/commands"
+	"github.com/k9fr4n/sealrun/agent/internal/commands/systeminfo"
+	"github.com/k9fr4n/sealrun/agent/internal/paths"
+	"github.com/k9fr4n/sealrun/agent/internal/runner"
 )
 
 const usageText = `Usage: sealrun [--help|--version]
+       sealrun run <command-id> [--catalogue PATH] [--trust-dir PATH] [--policy PATH] [--state-dir PATH] [--params JSON]
 
 Sealrun agent — standalone v0.1 development build
 
@@ -20,17 +31,44 @@ Options:
   --help     Show this help text
   --version  Show version information
 
-No commands are available yet in this build.
+Run:
+  sealrun run <command-id> [--catalogue PATH] [--trust-dir PATH] [--policy PATH] [--state-dir PATH] [--params JSON]
+  Execute one command from the signed catalogue. Execution requires a
+  signed catalogue, a trust directory and a local policy (fail-closed).
+  system.info is the only command in this build.
 `
 
+// RunFlagNames are the only flags accepted by the run grammar.
+var runFlags = map[string]bool{
+	"catalogue": true,
+	"trust-dir": true,
+	"policy":    true,
+	"state-dir": true,
+	"params":    true,
+}
+
 // Run executes the CLI with args (excluding the program name), writing to
-// stdout and stderr, and returns the process exit code: 0 on success and
-// 2 on a usage error.
+// stdout and stderr, and returns the process exit code: 0 on success or
+// help/version, 1 on execution failure, 2 on a usage error and 3 on a
+// trust/policy/parameter rejection.
 func Run(args []string, stdout, stderr io.Writer) int {
 	return run(args, stdout, stderr, runtime.GOOS, runtime.GOARCH)
 }
 
 func run(args []string, stdout, stderr io.Writer, goos, goarch string) int {
+	return runFull(args, stdout, stderr, goos, goarch,
+		paths.DefaultConfigDir, paths.DefaultStateDir, registerCommands)
+}
+
+// registerCommands wires the implemented commands explicitly. No init()
+// self-registration, blank imports, reflection or plugin loading.
+func registerCommands(reg *commands.Registry) error {
+	return reg.Register(systeminfo.New())
+}
+
+func runFull(args []string, stdout, stderr io.Writer, goos, goarch string,
+	defaultConfigDir, defaultStateDir func() (string, error),
+	register func(*commands.Registry) error) int {
 	if len(args) == 0 {
 		fmt.Fprint(stdout, usageText)
 		return 0
@@ -49,6 +87,8 @@ func run(args []string, stdout, stderr io.Writer, goos, goarch string) int {
 		}
 		fmt.Fprintln(stdout, buildinfo.VersionLine(goos, goarch))
 		return 0
+	case "run":
+		return runCommand(args[1:], stdout, stderr, goos, defaultConfigDir, defaultStateDir, register)
 	default:
 		fmt.Fprintf(stderr, "sealrun: unknown argument %q\n", args[0])
 		fmt.Fprint(stderr, usageText)
@@ -60,4 +100,166 @@ func unexpectedArgument(stderr io.Writer, arg string) int {
 	fmt.Fprintf(stderr, "sealrun: unexpected argument %q\n", arg)
 	fmt.Fprint(stderr, usageText)
 	return 2
+}
+
+// usageError reports a grammar problem in #2 style: "sealrun: <problem>"
+// followed by the usage text, on stderr, exit 2, nothing on stdout.
+// Problems are built from flag names only, never from flag values.
+func usageError(stderr io.Writer, problem string) int {
+	fmt.Fprintf(stderr, "sealrun: %s\n", problem)
+	fmt.Fprint(stderr, usageText)
+	return 2
+}
+
+// flagName returns the "--name" display form of a flag token (the part
+// before any "=", so a value is never echoed).
+func flagName(token string) string {
+	name := strings.TrimPrefix(token, "--")
+	if idx := strings.Index(name, "="); idx >= 0 {
+		name = name[:idx]
+	}
+	return "--" + name
+}
+
+func runCommand(rest []string, stdout, stderr io.Writer, goos string,
+	defaultConfigDir, defaultStateDir func() (string, error),
+	register func(*commands.Registry) error) int {
+	if len(rest) == 0 {
+		return usageError(stderr, "run requires a command ID")
+	}
+	if rest[0] == "--help" || rest[0] == "-h" {
+		if len(rest) > 1 {
+			return usageError(stderr, fmt.Sprintf("unexpected argument %q", rest[1]))
+		}
+		fmt.Fprint(stdout, usageText)
+		return 0
+	}
+	if strings.HasPrefix(rest[0], "-") {
+		return usageError(stderr, fmt.Sprintf("flag before command ID %q", flagName(rest[0])))
+	}
+	commandID := rest[0]
+
+	values := make(map[string]string, len(runFlags))
+	seen := make(map[string]bool, len(runFlags))
+	for i := 1; i < len(rest); i++ {
+		token := rest[i]
+		if !strings.HasPrefix(token, "--") {
+			if strings.HasPrefix(token, "-") {
+				return usageError(stderr, fmt.Sprintf("unknown flag %q", token))
+			}
+			return usageError(stderr, fmt.Sprintf("extra positional argument %q", token))
+		}
+		nameValue := token[2:]
+		name, value, hasEq := nameValue, "", false
+		if idx := strings.Index(nameValue, "="); idx >= 0 {
+			name, value, hasEq = nameValue[:idx], nameValue[idx+1:], true
+		}
+		display := "--" + name
+		if !runFlags[name] {
+			return usageError(stderr, fmt.Sprintf("unknown flag %q", display))
+		}
+		if seen[name] {
+			return usageError(stderr, fmt.Sprintf("duplicated flag %q", display))
+		}
+		seen[name] = true
+		if hasEq {
+			if value == "" {
+				return usageError(stderr, fmt.Sprintf("flag %q requires a non-empty value", display))
+			}
+			values[name] = value
+			continue
+		}
+		if i+1 >= len(rest) || rest[i+1] == "" {
+			return usageError(stderr, fmt.Sprintf("flag %q requires a non-empty value", display))
+		}
+		// The next argument is consumed as the value even if it starts
+		// with "-" (so --params -1 is a parameter value, not a usage
+		// error).
+		values[name] = rest[i+1]
+		i++
+	}
+
+	if err := resolvePaths(values, defaultConfigDir, defaultStateDir); err != nil {
+		r := runner.New(runner.Config{AgentVersion: buildinfo.Version})
+		return printResult(stdout, r.ImmediateFailure())
+	}
+	cataloguePath, trustDir, policyPath, stateDir := resolvedPaths(values)
+
+	reg := commands.NewRegistry()
+	if err := register(reg); err != nil {
+		r := runner.New(runner.Config{AgentVersion: buildinfo.Version})
+		return printResult(stdout, r.ImmediateFailure())
+	}
+
+	params := "{}"
+	if v, ok := values["params"]; ok {
+		params = v
+	}
+	cfg := runner.Config{
+		CataloguePath: cataloguePath,
+		TrustDir:      trustDir,
+		PolicyPath:    policyPath,
+		StateDir:      stateDir,
+		Params:        json.RawMessage(params),
+		Registry:      reg,
+		GOOS:          goos,
+		AgentVersion:  buildinfo.Version,
+	}
+	res := runner.New(cfg).Run(context.Background(), commandID)
+	return printResult(stdout, res)
+}
+
+func resolvedPaths(values map[string]string) (cataloguePath, trustDir, policyPath, stateDir string) {
+	return values["catalogue"], values["trust-dir"], values["policy"], values["state-dir"]
+}
+
+// resolvePaths fills any absent path flag from the #3 paths defaults. A
+// default that cannot be determined is an error (the caller emits a
+// failed/execution_failed envelope); there is no working-directory
+// fallback, ever.
+func resolvePaths(values map[string]string,
+	defaultConfigDir, defaultStateDir func() (string, error)) error {
+	_, hasCatalogue := values["catalogue"]
+	_, hasTrust := values["trust-dir"]
+	_, hasPolicy := values["policy"]
+	_, hasState := values["state-dir"]
+	if !hasCatalogue || !hasTrust || !hasPolicy {
+		configDir, err := defaultConfigDir()
+		if err != nil {
+			return err
+		}
+		if !hasCatalogue {
+			values["catalogue"] = filepath.Join(configDir, paths.CatalogueFileName)
+		}
+		if !hasTrust {
+			values["trust-dir"] = filepath.Join(configDir, paths.TrustDirName)
+		}
+		if !hasPolicy {
+			values["policy"] = filepath.Join(configDir, paths.PolicyFileName)
+		}
+	}
+	if !hasState {
+		stateDir, err := defaultStateDir()
+		if err != nil {
+			return err
+		}
+		values["state-dir"] = stateDir
+	}
+	return nil
+}
+
+// printResult marshals the envelope as exactly one JSON object line on
+// stdout and returns its exit code. A marshalling failure (which should
+// be impossible: data is pre-marshalled by the runner) falls back to a
+// static hand-written line with the same job ID and timestamps.
+func printResult(stdout io.Writer, res runner.Result) int {
+	raw, err := json.Marshal(res)
+	if err != nil {
+		line := fmt.Sprintf(`{"job_id":%q,"status":"failed","exit_code":1,"started_at":%q,"finished_at":%q,"stdout":"","stderr":"","data":null,"agent_version":%q,"error":{"code":"execution_failed","message":"command execution failed"}}`,
+			res.JobID, res.StartedAt, res.FinishedAt, res.AgentVersion)
+		fmt.Fprintln(stdout, line)
+		return 1
+	}
+	fmt.Fprintf(stdout, "%s\n", raw)
+	return res.ExitCode
 }

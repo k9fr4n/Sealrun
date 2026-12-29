@@ -115,6 +115,62 @@ jobs:
             cat smoke-unknown.out
             exit 1
           fi
+          # Fail-closed run smoke: no positive run here by design (see
+          # docs/system-info.md); the positive path is proven by the Go
+          # integration tests with ephemeral in-test keys on both OS.
+          smoke_tmp="$(mktemp -d)"
+          mkdir -p "$smoke_tmp/trust" "$smoke_tmp/state"
+          set +e
+          "./$binary" run system.info --catalogue "$smoke_tmp/catalogue.json" --trust-dir "$smoke_tmp/trust" --policy "$smoke_tmp/policy.yaml" --state-dir "$smoke_tmp/state" >"$smoke_tmp/run.out" 2>"$smoke_tmp/run.err"
+          run_exit=$?
+          "./$binary" run --help >"$smoke_tmp/run-help.out" 2>"$smoke_tmp/run-help.err"
+          run_help_exit=$?
+          "./$binary" run >"$smoke_tmp/run-noarg.out" 2>"$smoke_tmp/run-noarg.err"
+          run_noarg_exit=$?
+          set -e
+          cat "$smoke_tmp/run.out"
+          if [ "$run_exit" -ne 3 ]; then
+            echo "fail-closed run exited $run_exit, want 3"
+            exit 1
+          fi
+          if [ -s "$smoke_tmp/run.err" ]; then
+            echo "fail-closed run wrote to stderr:"
+            cat "$smoke_tmp/run.err"
+            exit 1
+          fi
+          if ! grep -q '"status":"rejected"' "$smoke_tmp/run.out"; then
+            echo "fail-closed run stdout is not a rejected envelope:"
+            cat "$smoke_tmp/run.out"
+            exit 1
+          fi
+          if ! grep -q '"code":"catalogue_missing"' "$smoke_tmp/run.out"; then
+            echo "fail-closed run error.code is not catalogue_missing:"
+            cat "$smoke_tmp/run.out"
+            exit 1
+          fi
+          if ! grep -q '"data":null' "$smoke_tmp/run.out"; then
+            echo "fail-closed run data is not null:"
+            cat "$smoke_tmp/run.out"
+            exit 1
+          fi
+          if [ "$run_help_exit" -ne 0 ]; then
+            echo "run --help exited $run_help_exit, want 0"
+            exit 1
+          fi
+          if ! grep -q 'sealrun run <command-id>' "$smoke_tmp/run-help.out"; then
+            echo "run --help output does not document the run grammar:"
+            cat "$smoke_tmp/run-help.out"
+            exit 1
+          fi
+          if [ "$run_noarg_exit" -ne 2 ]; then
+            echo "bare run exited $run_noarg_exit, want 2"
+            exit 1
+          fi
+          if [ -s "$smoke_tmp/run-noarg.out" ]; then
+            echo "bare run wrote to stdout:"
+            cat "$smoke_tmp/run-noarg.out"
+            exit 1
+          fi
 
   cross-compile:
     name: cross-compile (${{ matrix.goos }}/${{ matrix.goarch }})

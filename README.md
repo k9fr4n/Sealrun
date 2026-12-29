@@ -2,7 +2,7 @@
 
 Sealrun is a lightweight, open-source, cross-platform Go agent for system inventory and remote operations. It is independent of any central backoffice: the agent and any compatible server communicate through an open, documented, versioned protocol (outbound-only HTTPS/mTLS in standard mode), using a signed command catalogue, a local policy veto, and operator-signed authorisation for sensitive operations — so that a compromised server cannot invent commands.
 
-> **Current status: v0.1 in development — skeleton, CI and the signed-catalogue library only; still no `run` command, no policy and no audit log yet, not deployable.** The catalogue format (DSSE/Ed25519 envelope), its verification library (strict payload validation, trusted-key lookup and anti-rollback) and published test vectors now exist — see the [catalogue format specification](spec/catalogue/README.md). The CLI is still `--help`/`--version` only: nothing executes and nothing is logged yet; wiring the `run` command is a later v0.1 step. No feature beyond the catalogue library should be read as existing yet. Per ADR 0004, v0.1 is an architecture proof, not production software.
+> **Current status: v0.1 in development — the signed catalogue, the local policy and the `system.info` command now exist; the audit log and the negative end-to-end tests are still pending, and it is not deployable.** The catalogue format (DSSE/Ed25519 envelope), its verification library (strict payload validation, trusted-key lookup and anti-rollback) and published test vectors now exist — see the [catalogue format specification](spec/catalogue/README.md). `sealrun run system.info` executes natively after the full trust chain (catalogue signature and anti-rollback, catalogue declaration, binary implementation, platform, local policy, parameter schema); every refusal is a JSON envelope with a stable `error.code`. There is no audit log yet: in this build the reason is carried by `error.code` in the envelope, and the durable audit entry arrives with the audit-log work. Per ADR 0004, v0.1 is an architecture proof, not production software.
 
 ## Key principles
 
@@ -126,8 +126,67 @@ report non-trivial ones, never weaken a gate to get green. Review
 the pins monthly and whenever the Go version in `go.mod` moves
 (staticcheck releases support a bounded Go version range).
 
+## Run a command (standalone)
+
+```text
+sealrun run <command-id> [--catalogue PATH] [--trust-dir PATH]
+                         [--policy PATH] [--state-dir PATH]
+                         [--params JSON]
+```
+
+`run` is recognised only as the first argument; the command ID is the
+single positional argument immediately after it and flags follow the ID
+only, each at most once, as `--name value` or `--name=value`.
+`system.info` is the only command in this build. Defaults when a flag is
+absent: `--catalogue <config>/catalogue.json`, `--trust-dir
+<config>/trust`, `--policy <config>/policy.yaml` and `--state-dir
+<state>`, where `<config>`/`<state>` are the OS-standard locations from
+the `paths` package (`%ProgramData%\Sealrun\` plus `state\` on Windows,
+`/etc/sealrun/` plus `/var/lib/sealrun/` on Linux). `--params` defaults
+to `{}`. There is no configuration file and no environment-variable
+configuration; path overrides are CLI flags only.
+
+Execution is **fail-closed**: it requires a signed catalogue in the
+trust directory, anti-rollback acceptance, the command declared in the
+catalogue and implemented in the binary, a supported platform, local
+policy authorisation, and parameters matching the catalogue schema. A
+missing catalogue, trust store or policy refuses the run; nothing
+executes. `system.info` itself is read-only and writes nothing; the
+`run` pipeline's only write is the anti-rollback state file under the
+state directory (plus creating that directory if absent). Full details
+are in [`docs/system-info.md`](docs/system-info.md).
+
+Exit codes: `0` success (or help/version), `1` execution failure or
+timeout, `2` usage error (stderr message plus usage text, no JSON), `3`
+trust/policy/parameter rejection (command not executed). For `run` the
+process exit code always equals the envelope `exit_code`.
+
+One example success envelope (placeholder values):
+
+```json
+{"job_id":"3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b","status":"success","exit_code":0,"started_at":"2026-12-28T10:00:00Z","finished_at":"2026-12-28T10:00:00Z","stdout":"","stderr":"","data":{"hostname":"ws-042","os":"linux","os_version":"Debian GNU/Linux 12 (bookworm)","arch":"amd64","kernel_version":"6.1.0-18-amd64","agent_version":"0.1.0-dev","uptime_seconds":86400,"boot_time":"2026-12-27T10:00:00Z"},"agent_version":"0.1.0-dev"}
+```
+
+One example rejection envelope — a missing catalogue refuses before
+anything else is considered:
+
+```json
+{"job_id":"3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b","status":"rejected","exit_code":3,"started_at":"2026-12-28T10:00:00Z","finished_at":"2026-12-28T10:00:00Z","stdout":"","stderr":"","data":null,"agent_version":"0.1.0-dev","error":{"code":"catalogue_missing","message":"catalogue file is missing"}}
+```
+
+Standalone trust note: whoever can write the trust directory and the
+policy file and invoke the binary locally is the local administrator
+(threat model §3 assumptions and §4.5). The path flags do not weaken
+the future service-mode model, because packaging (a later phase) fixes
+the paths and ACLs and the service account owns them. Standalone mode
+applies the same trust rules as remote mode — catalogue signature,
+anti-rollback, policy veto, parameter schema — it is not a bypass; it
+only lets the local administrator choose where the trust material
+lives.
+
 ## Documentation
 
+- [`docs/system-info.md`](docs/system-info.md) — the `run` pipeline, result envelope, `system.info` fields and enforcement limits.
 - [Roadmap and detailed plan](docs/ROADMAP.md) — full project plan, phases and acceptance criteria.
 - [Threat model](docs/THREAT_MODEL.md) — security promise, assumptions, attackers and scenarios.
 - Architecture Decision Records:

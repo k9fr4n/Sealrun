@@ -193,6 +193,15 @@ func classifyCallError(err error, verifierFailed bool, verifierDetail string) er
 	return transportError("dial-or-handshake", 0, 0, err)
 }
 
+// ClassifyStatus is the exported form of classifyStatus for the
+// catalogue sync loop, which reuses the heartbeat status mapping
+// unchanged for every status except its own pinned 200/304 handling
+// (handled by the caller before classification). It returns nil for
+// 200 and a typed *Error otherwise.
+func ClassifyStatus(status int, retryAfterHeader string) error {
+	return classifyStatus(status, retryAfterHeader)
+}
+
 // classifyStatus maps an HTTP status (and, for 429, the Retry-After
 // header) to a typed error, or nil for 200, which the caller then
 // validates. The mapping is the pinned heartbeat mapping and the
@@ -258,6 +267,13 @@ func clampRetryAfterSeconds(n int64) time.Duration {
 		return 300 * time.Second
 	}
 	return time.Duration(n) * time.Second
+}
+
+// ValidResponseContentType is the exported form of
+// validResponseContentType for the catalogue sync loop, which
+// applies the same pinned content-type rule to its 200 responses.
+func ValidResponseContentType(ct string) bool {
+	return validResponseContentType(ct)
 }
 
 // validResponseContentType reports whether ct is exactly

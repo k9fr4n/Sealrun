@@ -43,12 +43,13 @@ const (
 // Enrolment (phase 2) adds exactly enrolment_success and
 // enrolment_failure: an enum extension within the agent's own log,
 // so schema_version stays 1 and the 14-field schema is unchanged.
-// Transport refusals (phase 2, mTLS heartbeat) reuse rejection
-// with the pinned empty job_id/command_id shape for exactly the
-// server_untrusted and identity_invalid reason codes; see
-// validateEvent. The literals below mirror the rejection package
-// codes of the same names (this package imports only the standard
-// library; the cross-reference is maintained by tests).
+// Transport refusals (phase 2, mTLS heartbeat) and catalogue sync
+// refusals (phase 2) reuse rejection with the pinned empty
+// job_id/command_id shape for exactly the reason codes listed in
+// emptyShapeRejectionCodes; see validateEvent. The literals below
+// mirror the rejection package codes of the same names (this
+// package imports only the standard library; the cross-reference
+// is maintained by tests).
 const (
 	EventExecution        = "execution"
 	EventRejection        = "rejection"
@@ -103,6 +104,24 @@ type Event struct {
 	AgentVersion     string   `json:"agent_version"`
 }
 
+// emptyShapeRejectionCodes are the only rejection reason codes
+// allowed the pinned empty job_id/command_id shape: the transport
+// refusals (server_untrusted, identity_invalid) and the catalogue
+// sync refusals (the six v0.1 catalogue codes a sync attempt can
+// produce; catalogue_missing is excluded because a missing file at
+// sync startup is not a rejection). Adding a code here is adding
+// an audit-shape decision, never a silent widening.
+var emptyShapeRejectionCodes = map[string]bool{
+	"server_untrusted":            true,
+	"identity_invalid":            true,
+	"catalogue_invalid":           true,
+	"catalogue_signature_invalid": true,
+	"catalogue_unknown_key":       true,
+	"catalogue_rollback":          true,
+	"catalogue_state_invalid":     true,
+	"trust_store_invalid":         true,
+}
+
 // validateEvent is the defence-in-depth check pinned for Write.
 func validateEvent(ev Event) error {
 	if ev.SchemaVersion != schemaVersion {
@@ -117,14 +136,15 @@ func validateEvent(ev Event) error {
 			return errors.New("audit: command_id must not be empty")
 		}
 	case EventRejection:
-		// Transport refusals carry the pinned empty
-		// job_id/command_id shape, but only for the two phase-2
-		// transport reason codes and only as a rejected entry.
-		// Every other rejection keeps the v0.1 non-empty rule.
-		transportShape := ev.JobID == "" && ev.CommandID == "" &&
+		// Transport refusals and catalogue sync refusals carry the
+		// pinned empty job_id/command_id shape, but only for the
+		// phase-2 reason codes in emptyShapeRejectionCodes and
+		// only as a rejected entry. Every other rejection keeps
+		// the v0.1 non-empty rule.
+		emptyShape := ev.JobID == "" && ev.CommandID == "" &&
 			ev.Status == "rejected" &&
-			(ev.ReasonCode == "server_untrusted" || ev.ReasonCode == "identity_invalid")
-		if transportShape {
+			emptyShapeRejectionCodes[ev.ReasonCode]
+		if emptyShape {
 			break
 		}
 		if ev.JobID == "" {

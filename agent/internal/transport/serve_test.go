@@ -101,7 +101,12 @@ func TestLoopHappyPathShutdownAndStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	cancel, done := startLoop(t, loop)
-	waitFor(t, "first heartbeat", func() bool { return fx.requestCount() >= 1 })
+	// Wait on the published status itself, not the server's
+	// request count: the handler counts a request before the
+	// client has received (or the loop recorded) the success.
+	waitFor(t, "first recorded heartbeat success", func() bool {
+		return !loop.Status().LastHeartbeatAt.IsZero()
+	})
 	cancel()
 	if code := finishLoop(t, done); code != ExitOK {
 		t.Fatalf("exit = %d, want 0", code)
@@ -125,6 +130,70 @@ func TestLoopHappyPathShutdownAndStatus(t *testing.T) {
 	}
 	if strings.Contains(out, "recovered") {
 		t.Errorf("stderr %q unexpectedly claims recovery", out)
+	}
+}
+
+// TestLoopSuccessWithinGraceRecordedOnShutdown is the regression
+// test for the flaky status publication found by an external
+// -race run: when cancellation arrives while a heartbeat is in
+// flight and the heartbeat then completes successfully within the
+// grace period, the loop must still publish the success (status
+// recorded, counter reset) before shutting down. Publication must
+// not depend on goroutine scheduling between the attempt's
+// completion and the context cancellation.
+func TestLoopSuccessWithinGraceRecordedOnShutdown(t *testing.T) {
+	ca := makeTestCA(t, "pinned CA")
+	fx := newHBFixture(t, ca, goodServerCert(t, ca))
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	fx.setRawHandler(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+		<-release
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(validHeartbeatResponse(time.Now()))
+	})
+	client, _ := heartbeatClient(t, fx, ca)
+	defer client.CloseIdleConnections()
+	stateDir := t.TempDir()
+	log := openTestAudit(t, stateDir)
+	loop, err := NewLoop(client, fakeProvider{}, log, &bytes.Buffer{}, LoopOptions{
+		HeartbeatInterval: time.Hour,
+		BackoffInitial:    time.Second,
+		BackoffMax:        time.Second,
+		GracePeriod:       5 * time.Second,
+		BackoffRand:       zeroReader{},
+		JitterRand:        zeroReader{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel, done := startLoop(t, loop)
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("heartbeat never reached the server")
+	}
+	// Cancel first, then let the in-flight attempt complete
+	// successfully well within the grace period (deterministic
+	// ordering, no timing race).
+	cancel()
+	close(release)
+	if code := finishLoop(t, done); code != ExitOK {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	snap := loop.Status()
+	if snap.LastHeartbeatAt.IsZero() {
+		t.Error("LastHeartbeatAt is zero: completed success within grace was not recorded before shutdown")
+	}
+	if snap.ConsecutiveFailures != 0 {
+		t.Errorf("ConsecutiveFailures = %d, want 0 after recorded success", snap.ConsecutiveFailures)
+	}
+	if events := readAuditEvents(t, filepath.Join(stateDir, "audit.log")); len(events) != 0 {
+		t.Fatalf("audit events = %d, want 0", len(events))
 	}
 }
 
@@ -279,7 +348,9 @@ func TestLoopSkewWarningLoggedOnceOnTransition(t *testing.T) {
 		t.Fatal(err)
 	}
 	cancel, done := startLoop(t, loop)
-	waitFor(t, "three skewed heartbeats", func() bool { return fx.requestCount() >= 3 })
+	waitFor(t, "three skewed heartbeats with recorded skew status", func() bool {
+		return fx.requestCount() >= 3 && loop.Status().SkewDegraded
+	})
 	cancel()
 	if code := finishLoop(t, done); code != ExitOK {
 		t.Fatalf("exit = %d, want 0", code)

@@ -241,14 +241,11 @@ func (l *Loop) Run(ctx context.Context) int {
 		result, err := l.attempt(ctx)
 		durationMs := time.Since(attemptStart).Milliseconds()
 
-		if ctx.Err() != nil {
-			// Shutdown interrupted the attempt (or raced its
-			// completion); the loop ends cleanly either way.
-			l.logLine("shutting down")
-			return ExitOK
-		}
-
 		if err == nil {
+			// A completed success is always published before the
+			// shutdown check: the exchange happened, and the
+			// recorded status must not depend on whether the
+			// cancellation raced the attempt's completion.
 			if failures > 0 {
 				l.logLine("heartbeat recovered")
 			}
@@ -259,6 +256,10 @@ func (l *Loop) Run(ctx context.Context) int {
 				l.logLine("clock skew beyond 300s (degraded)")
 			}
 			skewDegraded = result.SkewDegraded
+			if ctx.Err() != nil {
+				l.logLine("shutting down")
+				return ExitOK
+			}
 			if l.sleep(ctx, delay) {
 				l.logLine("shutting down")
 				return ExitOK
@@ -266,8 +267,18 @@ func (l *Loop) Run(ctx context.Context) int {
 			continue
 		}
 
-		failures++
 		kind, _ := KindOf(err)
+		if kind != KindUntrusted && ctx.Err() != nil {
+			// Shutdown interrupted this attempt (the grace
+			// deadline cancelled it): it neither succeeded nor
+			// completed a refusal, so it is not counted as a
+			// failure. A completed untrusted attempt, by
+			// contrast, is still audited exactly once below.
+			l.logLine("shutting down")
+			return ExitOK
+		}
+
+		failures++
 		typed, _ := AsError(err)
 		retryAfter := time.Duration(0)
 		detail := ""

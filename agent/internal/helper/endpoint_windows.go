@@ -273,12 +273,12 @@ func (l *windowsListener) authenticate(handle uintptr) (PeerIdentity, bool) {
 	var pid uint32
 	r1, _, _ := procGetNamedPipeClientProcessID.Call(handle, uintptr(unsafe.Pointer(&pid)))
 	pidKnown := r1 != 0
-	r1, _, _ = procImpersonateNamedPipeClient.Call(handle)
+	r1, _, lerr := procImpersonateNamedPipeClient.Call(handle)
 	if r1 == 0 {
 		return PeerIdentity{
 			Description: fmt.Sprintf("sid:unknown pid:%d", pid),
 			PID:         pid,
-			detail:      "impersonate failed",
+			detail:      fmt.Sprintf("impersonate failed (pidKnown=%v errno=%d)", pidKnown, errnoCode(lerr)),
 		}, false
 	}
 	sidStr, sidErr := impersonatedTokenSIDString()

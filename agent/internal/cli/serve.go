@@ -24,6 +24,7 @@ import (
 	"syscall"
 
 	"github.com/k9fr4n/sealrun/agent/internal/cataloguesync"
+	"github.com/k9fr4n/sealrun/agent/internal/commands"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
 )
@@ -59,7 +60,7 @@ func catalogueSyncFactory(deps transport.ServeDeps) (transport.CatalogueLoop, er
 	return cataloguesync.New(deps)
 }
 
-func runServe(rest []string, stdout, stderr io.Writer, seams phase2Seams) int {
+func runServe(rest []string, stdout, stderr io.Writer, seams phase2Seams, register func(*commands.Registry) error) int {
 	if handled, code := helpHandled(rest, stdout, stderr); handled {
 		return code
 	}
@@ -90,10 +91,31 @@ func runServe(rest []string, stdout, stderr io.Writer, seams phase2Seams) int {
 			"config is invalid: default config path cannot be determined")
 	}
 
+	// Managed-mode preflight (lock, store validation, crash
+	// recovery) runs before transport.Serve opens anything or
+	// fetches, so recovery completes before the first heartbeat
+	// or poll and startup refusals carry their pinned codes and
+	// exit codes. When identity/enrolment material is absent
+	// preflight is skipped and Serve's own refusal applies.
+	pre, preExit, preRefused := runManagedPreflight(cfg, configDir, seams, stderr)
+	if preRefused {
+		return preExit
+	}
+	if pre != nil {
+		defer func() { pre.lock.Release() }()
+	}
+
+	factory := catalogueSyncFactory
+	if pre != nil {
+		captured := pre
+		factory = func(deps transport.ServeDeps) (transport.CatalogueLoop, error) {
+			return buildManagedLoop(deps, captured, register)
+		}
+	}
 	opts := transport.ServeOptions{
 		Config:           cfg,
 		ConfigDir:        configDir,
-		CatalogueFactory: catalogueSyncFactory,
+		CatalogueFactory: factory,
 		Stderr:           stderr,
 	}
 

@@ -16,6 +16,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -29,11 +30,13 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/cataloguesync"
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
 	"github.com/k9fr4n/sealrun/agent/internal/config"
+	"github.com/k9fr4n/sealrun/agent/internal/identity"
 	"github.com/k9fr4n/sealrun/agent/internal/jobs"
 	"github.com/k9fr4n/sealrun/agent/internal/jobstate"
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/policy"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/k9fr4n/sealrun/agent/internal/results"
 	"github.com/k9fr4n/sealrun/agent/internal/runner"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
 )
@@ -46,6 +49,11 @@ type managedPreflight struct {
 	machineID string
 	jobPub    ed25519.PublicKey
 	jobKeyID  string
+	// identity is the validated machine identity whose private
+	// key signs transmitted results. Validated here (before the
+	// lock and before any polling) so a missing/invalid signing
+	// key refuses managed mode with exit 3.
+	identity identity.Identity
 }
 
 // runManagedPreflight acquires the single-instance lock, opens
@@ -78,6 +86,21 @@ func runManagedPreflight(cfg config.Config, configDir string, seams phase2Seams,
 	material, err := transport.LoadMaterial(stateDir, cfg, id, time.Now())
 	if err != nil {
 		return nil, 0, false
+	}
+	// The machine identity key signs results: a key that cannot
+	// sign (missing/invalid halves, fingerprint mismatch) refuses
+	// managed mode exit 3 before any polling — the agent must not
+	// execute jobs whose results it cannot sign. identity.Load
+	// already enforces this shape; the re-validation here binds
+	// the exact key the transmitter will hold.
+	if _, fingerprint, kerr := results.ValidateSigningKey(id.PrivateKey); kerr != nil ||
+		fingerprint != id.Fingerprint ||
+		len(id.PublicKey) != ed25519.PublicKeySize {
+		if kerr == nil {
+			kerr = rejection.New(rejection.CodeIdentityInvalid, "machine identity is invalid: signing key does not match the machine identity")
+		}
+		serveRefusal(stderr, kerr, rejection.CodeIdentityInvalid, "machine identity is invalid")
+		return nil, 3, true
 	}
 	lock, err := jobstate.AcquireLock(stateDir, jobstate.LockConfig{AgentVersion: buildinfo.Version})
 	if err != nil {
@@ -157,6 +180,7 @@ func runManagedPreflight(cfg config.Config, configDir string, seams phase2Seams,
 		machineID: id.MachineID,
 		jobPub:    append(ed25519.PublicKey(nil), material.JobSigningPublicKey...),
 		jobKeyID:  material.JobSigningKeyID,
+		identity:  id,
 	}, 0, false
 }
 
@@ -194,6 +218,11 @@ type managedStore struct {
 	stderr       io.Writer
 	agentVersion string
 	retryEvery   time.Duration
+	// transmitter, when set by buildManagedLoop, receives each
+	// newly terminal record for signing/queueing right after its
+	// delivery audit entry is appended (the pinned ordering).
+	// Nil in tests that do not exercise transmission.
+	transmitter *results.Transmitter
 
 	mu        sync.Mutex
 	notify    chan struct{}
@@ -455,6 +484,10 @@ func (m *managedStore) worker(job jobs.VerifiedJob) {
 	if m.afterExecuteHook != nil {
 		m.afterExecuteHook()
 	}
+	// Managed-mode protocol cap: min(policy, 512 KiB). The runner
+	// enforced the pure policy cap; this applies the protocol cap
+	// to a success outcome before anything is persisted.
+	applyManagedOutputCap(&outcome)
 	m.complete(ctx, job, outcome)
 }
 
@@ -498,6 +531,21 @@ func (m *managedStore) complete(ctx context.Context, job jobs.VerifiedJob, outco
 	}
 	if m.afterAuditAppendHook != nil {
 		m.afterAuditAppendHook()
+	}
+	// Pinned ordering continues: terminal record persisted ->
+	// delivery audit appended -> result built, signed and queued
+	// -> transmission attempts (the transmitter loop). A queue-
+	// full, oversize or paused refusal leaves the result pending
+	// in its record; reconciliation retries it when space frees.
+	if m.transmitter != nil {
+		if rec, ok := m.store.Get(job.JobID); ok {
+			if err := m.transmitter.Enqueue(recordViewFromRecord(rec)); err != nil &&
+				!errors.Is(err, results.ErrQueueFull) &&
+				!errors.Is(err, results.ErrOversizePayload) &&
+				!errors.Is(err, results.ErrPaused) {
+				fmt.Fprintf(m.stderr, "sealrun serve: result for job %s could not be queued yet; it remains pending in its job record\n", job.JobID)
+			}
+		}
 	}
 	// Phase 3: audit_recorded flag.
 	for {
@@ -578,11 +626,36 @@ func convertResult(res runner.Result) jobstate.Result {
 // on its schedule (with its 5-second floor). Disclosed in
 // docs/job-state.md.
 type managedLoop struct {
-	syncer     *cataloguesync.Syncer
-	poller     *jobs.Poller
-	adapter    *managedStore
-	store      *jobstate.Store
-	pruneEvery time.Duration
+	syncer      *cataloguesync.Syncer
+	poller      *jobs.Poller
+	adapter     *managedStore
+	store       *jobstate.Store
+	pruneEvery  time.Duration
+	transmitter *results.Transmitter
+
+	// fetchPaused is driven by the transmitter (queue full,
+	// authentication pause, invalid queue state, audit-append
+	// failure). The poller has no pause seam, so the supervisor
+	// below runs it under a child context: cancelling pauses
+	// fetching (an in-flight poll finishes under its grace), and
+	// a fresh start resumes it (its first poll is immediate).
+	// Heartbeat and catalogue sync are unaffected by queue-full;
+	// the authentication pause additionally rests on their own
+	// fail-closed behaviour.
+	fetchPaused atomic.Bool
+	fetchWake   chan struct{}
+}
+
+// setFetchPaused is the transmitter's OnFetchPause callback: it
+// never blocks and never calls back into the transmitter.
+func (l *managedLoop) setFetchPaused(paused bool) {
+	l.fetchPaused.Store(paused)
+	if l.fetchWake != nil {
+		select {
+		case l.fetchWake <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (l *managedLoop) StartupLoad() { l.syncer.StartupLoad() }
@@ -602,6 +675,19 @@ func (l *managedLoop) Run(ctx context.Context) {
 		ctx = context.Background()
 	}
 	l.adapter.Start(ctx)
+	// Startup reconciliation (after job-state recovery in
+	// preflight, before any polling) makes records and the
+	// result queue agree. A job_state_invalid queue leaves the
+	// transmitter and fetching paused fail-closed; heartbeat and
+	// catalogue sync continue.
+	if l.transmitter != nil {
+		if err := l.transmitter.Reconcile(); err != nil {
+			fmt.Fprintf(l.adapter.stderr, "sealrun serve: %s: result queue reconciliation failed; transmission and job fetching paused\n", rejection.CodeOf(err))
+		}
+		if l.transmitter.FetchPaused() {
+			l.fetchPaused.Store(true)
+		}
+	}
 	pruneEvery := l.pruneEvery
 	if pruneEvery <= 0 {
 		pruneEvery = time.Hour
@@ -620,15 +706,87 @@ func (l *managedLoop) Run(ctx context.Context) {
 			}
 		}
 	}()
-	pollerDone := make(chan struct{})
+	var transmitterDone chan struct{}
+	if l.transmitter != nil {
+		transmitterDone = make(chan struct{})
+		go func() {
+			defer close(transmitterDone)
+			l.transmitter.Run(ctx)
+		}()
+	}
+	supervisorDone := make(chan struct{})
 	go func() {
-		defer close(pollerDone)
-		l.poller.Run(ctx)
+		defer close(supervisorDone)
+		l.runPollerSupervisor(ctx)
 	}()
 	l.syncer.Run(ctx)
-	<-pollerDone
+	<-supervisorDone
 	l.adapter.Close()
+	if transmitterDone != nil {
+		<-transmitterDone
+	}
 	<-pruneDone
+}
+
+// runPollerSupervisor owns the poller's lifecycle under a child
+// context so fetching can pause (queue full / authentication /
+// invalid state / audit failure) and resume without touching the
+// jobs package. It returns when ctx is done, cancelling and
+// waiting for any running poller first.
+func (l *managedLoop) runPollerSupervisor(ctx context.Context) {
+	var cancel context.CancelFunc
+	var done chan struct{}
+	running := false
+	stop := func() {
+		if !running {
+			return
+		}
+		cancel()
+		<-done
+		running = false
+		cancel = nil
+		done = nil
+	}
+	defer stop()
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		wantRun := !l.fetchPaused.Load()
+		if wantRun && !running {
+			pctx, pcancel := context.WithCancel(ctx)
+			cancel = pcancel
+			done = make(chan struct{})
+			pollerDone := done
+			go func() {
+				defer close(pollerDone)
+				l.poller.Run(pctx)
+			}()
+			running = true
+			continue
+		}
+		if !wantRun && running {
+			stop()
+			continue
+		}
+		var doneCh chan struct{}
+		if running {
+			doneCh = done
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-l.fetchWake:
+		case <-doneCh:
+			// The poller returned on its own (only possible via
+			// its context, i.e. shutdown); it restarts next
+			// iteration only while ctx is alive and fetching is
+			// not paused.
+			running = false
+			cancel = nil
+			done = nil
+		}
+	}
 }
 
 // buildManagedLoop assembles syncer + poller + adapter from the
@@ -678,5 +836,18 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 	if err != nil {
 		return nil, err
 	}
-	return &managedLoop{syncer: syncer, poller: poller, adapter: adapter, store: pre.store}, nil
+	loop := &managedLoop{
+		syncer:    syncer,
+		poller:    poller,
+		adapter:   adapter,
+		store:     pre.store,
+		fetchWake: make(chan struct{}, 1),
+	}
+	transmitter, err := buildTransmitter(deps, pre, loop.setFetchPaused)
+	if err != nil {
+		return nil, err
+	}
+	loop.transmitter = transmitter
+	adapter.transmitter = transmitter
+	return loop, nil
 }

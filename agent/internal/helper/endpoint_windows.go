@@ -20,6 +20,7 @@ package helper
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"runtime"
@@ -57,6 +58,7 @@ var (
 	procConvertStringSecurityDescriptorW = advapi32.NewProc("ConvertStringSecurityDescriptorToSecurityDescriptorW")
 	procReadFile                         = kernel32.NewProc("ReadFile")
 	procWriteFile                        = kernel32.NewProc("WriteFile")
+	procSetNamedPipeHandleState          = kernel32.NewProc("SetNamedPipeHandleState")
 )
 
 type securityAttributes struct {
@@ -201,62 +203,127 @@ func (l *windowsListener) Accept() (acceptedConn, error) {
 		return acceptedConn{}, fmt.Errorf("endpoint: connect failed (%v)", cerr)
 	}
 	peer, ok := l.authenticate(handle)
+	// Switch the handle to PIPE_NOWAIT poll mode before any
+	// frame IO (see rawPipeConn): with synchronous blocking IO
+	// a timeout-path CloseHandle blocks until pending reads/
+	// writes complete, wedging the sequential accept loop.
+	if err := setPipeNoWait(handle); err != nil {
+		_ = syscall.CloseHandle(syscall.Handle(handle))
+		return acceptedConn{}, err
+	}
 	return acceptedConn{conn: &rawPipeConn{handle: handle, name: l.name}, peer: peer, peerOK: ok, acceptedAt: l.nowFn()}, nil
 }
 
+const (
+	errorNoData     = 232
+	errorPipeBusy   = 231
+	errorBrokenPipe = 109
+	errorNotConn    = 233
+	pipeNoWait      = 1 // PIPE_NOWAIT (byte read mode is 0)
+)
+
+func setPipeNoWait(handle uintptr) error {
+	mode := uint32(pipeNoWait)
+	r1, _, lerr := procSetNamedPipeHandleState.Call(handle, uintptr(unsafe.Pointer(&mode)), 0, 0)
+	if r1 == 0 {
+		return fmt.Errorf("endpoint: cannot set pipe non-blocking mode (%v)", lerr)
+	}
+	return nil
+}
+
+func pipeRetryable(errno int) bool {
+	return errno == errorNoData || errno == errorPipeBusy || errno == errorNotConn
+}
+
 // rawPipeConn is a net.Conn over a synchronously-created raw
-// pipe handle using ReadFile/WriteFile directly. It deliberately
-// avoids os.NewFile: the Go runtime poller would issue
-// overlapped IO on a handle opened without
-// FILE_FLAG_OVERLAPPED, which corrupts blocking byte-mode pipe
-// reads. Deadlines are enforced by the pipeline's
-// goroutine-plus-close timeouts, so SetDeadline returns
-// os.ErrNoDeadline.
+// pipe handle in PIPE_NOWAIT poll mode, using ReadFile/
+// WriteFile directly. It deliberately avoids os.NewFile (the
+// runtime poller would issue overlapped IO on a handle opened
+// without FILE_FLAG_OVERLAPPED) and blocking synchronous IO
+// (CloseHandle on a handle with pending synchronous operations
+// blocks until they complete, which wedges timeout paths).
+// Polling at 2ms for one sequential connection is bounded and
+// cheap, and Close is always prompt. Deadlines are enforced
+// by the pipeline's goroutine-plus-close timeouts, so
+// SetDeadline returns os.ErrNoDeadline.
 type rawPipeConn struct {
-	handle uintptr
-	name   string
+	handle    uintptr
+	name      string
+	closed    atomic.Bool
+	closeOnce sync.Once
+	closeErr  error
 }
 
 func (c *rawPipeConn) Read(b []byte) (int, error) {
 	if len(b) == 0 {
 		return 0, nil
 	}
-	var n uint32
-	r1, _, lerr := procReadFile.Call(c.handle, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)),
-		uintptr(unsafe.Pointer(&n)), 0)
-	if r1 == 0 {
-		if n > 0 {
-			return int(n), nil
+	for {
+		if c.closed.Load() {
+			return 0, io.EOF
 		}
-		return 0, lerr
+		var n uint32
+		r1, _, lerr := procReadFile.Call(c.handle, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)),
+			uintptr(unsafe.Pointer(&n)), 0)
+		if r1 != 0 {
+			if n > 0 {
+				return int(n), nil
+			}
+		} else {
+			if n > 0 {
+				return int(n), nil
+			}
+			errno := errnoCode(lerr)
+			if errno == errorBrokenPipe {
+				return 0, io.EOF
+			}
+			if !pipeRetryable(errno) {
+				return 0, lerr
+			}
+		}
+		time.Sleep(2 * time.Millisecond)
 	}
-	return int(n), nil
 }
 
 func (c *rawPipeConn) Write(b []byte) (int, error) {
 	written := 0
 	for written < len(b) {
+		if c.closed.Load() {
+			return written, io.EOF
+		}
 		var n uint32
 		r1, _, lerr := procWriteFile.Call(c.handle, uintptr(unsafe.Pointer(&b[written])),
 			uintptr(len(b)-written), uintptr(unsafe.Pointer(&n)), 0)
 		if n > 0 {
 			written += int(n)
 		}
-		if r1 == 0 {
+		if r1 != 0 {
+			continue
+		}
+		errno := errnoCode(lerr)
+		if errno == errorBrokenPipe {
 			if written > 0 {
 				return written, nil
 			}
 			return 0, lerr
 		}
-		if n == 0 {
-			return written, fmt.Errorf("endpoint: WriteFile made no progress")
+		if !pipeRetryable(errno) {
+			if written > 0 {
+				return written, nil
+			}
+			return 0, lerr
 		}
+		time.Sleep(2 * time.Millisecond)
 	}
 	return written, nil
 }
 
 func (c *rawPipeConn) Close() error {
-	return syscall.CloseHandle(syscall.Handle(c.handle))
+	c.closeOnce.Do(func() {
+		c.closed.Store(true)
+		c.closeErr = syscall.CloseHandle(syscall.Handle(c.handle))
+	})
+	return c.closeErr
 }
 
 func (c *rawPipeConn) LocalAddr() net.Addr                { return &pipeAddr{name: c.name} }

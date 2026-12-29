@@ -4,8 +4,11 @@ package helperclient
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"os"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -20,11 +23,43 @@ func checkEndpointShape(endpoint string) error {
 }
 
 var (
-	kernel32        = syscall.NewLazyDLL("kernel32.dll")
-	procCreateFileW = kernel32.NewProc("CreateFileW")
-	procReadFile    = kernel32.NewProc("ReadFile")
-	procWriteFile   = kernel32.NewProc("WriteFile")
+	kernel32                    = syscall.NewLazyDLL("kernel32.dll")
+	procCreateFileW             = kernel32.NewProc("CreateFileW")
+	procReadFile                = kernel32.NewProc("ReadFile")
+	procWriteFile               = kernel32.NewProc("WriteFile")
+	procSetNamedPipeHandleState = kernel32.NewProc("SetNamedPipeHandleState")
 )
+
+const (
+	errorNoData     = 232
+	errorPipeBusy   = 231
+	errorBrokenPipe = 109
+	errorNotConn    = 233
+	pipeNoWait      = 1
+)
+
+func setPipeNoWait(handle uintptr) error {
+	mode := uint32(pipeNoWait)
+	r1, _, lerr := procSetNamedPipeHandleState.Call(handle, uintptr(unsafe.Pointer(&mode)), 0, 0)
+	if r1 == 0 {
+		return fmt.Errorf("helperclient: cannot set pipe non-blocking mode (%v)", lerr)
+	}
+	return nil
+}
+
+func pipeRetryable(errno int) bool {
+	return errno == errorNoData || errno == errorPipeBusy || errno == errorNotConn
+}
+
+func errnoCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	if en, ok := err.(syscall.Errno); ok {
+		return int(en)
+	}
+	return -1
+}
 
 const (
 	genericReadWrite      = 0x80000000 | 0x40000000
@@ -81,59 +116,99 @@ func createPipeHandle(endpoint string) (uintptr, error) {
 	if r1 == invalidHandleValue {
 		return 0, fmt.Errorf("helperclient: cannot open pipe (%v)", lerr)
 	}
+	if err := setPipeNoWait(r1); err != nil {
+		_ = syscall.CloseHandle(syscall.Handle(r1))
+		return 0, err
+	}
 	return r1, nil
 }
 
 // pipeConn is a net.Conn over a synchronously-created raw pipe
-// handle using ReadFile/WriteFile directly (the Go os.File
-// poller would issue overlapped IO on a synchronous handle).
-// Deadlines are enforced by the caller's goroutine-plus-close
-// timeouts, so SetDeadline returns os.ErrNoDeadline.
+// handle in PIPE_NOWAIT poll mode using ReadFile/WriteFile
+// directly (the Go os.File poller would issue overlapped IO
+// on a synchronous handle, and CloseHandle on a handle with
+// pending synchronous IO blocks — poll mode keeps Close
+// prompt). Deadlines are enforced by the caller's
+// goroutine-plus-close timeouts, so SetDeadline returns
+// os.ErrNoDeadline.
 type pipeConn struct {
-	handle uintptr
-	name   string
+	handle    uintptr
+	name      string
+	closed    atomic.Bool
+	closeOnce sync.Once
+	closeErr  error
 }
 
 func (c *pipeConn) Read(b []byte) (int, error) {
 	if len(b) == 0 {
 		return 0, nil
 	}
-	var n uint32
-	r1, _, lerr := procReadFile.Call(c.handle, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)),
-		uintptr(unsafe.Pointer(&n)), 0)
-	if r1 == 0 {
-		if n > 0 {
-			return int(n), nil
+	for {
+		if c.closed.Load() {
+			return 0, io.EOF
 		}
-		return 0, lerr
+		var n uint32
+		r1, _, lerr := procReadFile.Call(c.handle, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)),
+			uintptr(unsafe.Pointer(&n)), 0)
+		if r1 != 0 {
+			if n > 0 {
+				return int(n), nil
+			}
+		} else {
+			if n > 0 {
+				return int(n), nil
+			}
+			errno := errnoCode(lerr)
+			if errno == errorBrokenPipe {
+				return 0, io.EOF
+			}
+			if !pipeRetryable(errno) {
+				return 0, lerr
+			}
+		}
+		time.Sleep(2 * time.Millisecond)
 	}
-	return int(n), nil
 }
 
 func (c *pipeConn) Write(b []byte) (int, error) {
 	written := 0
 	for written < len(b) {
+		if c.closed.Load() {
+			return written, io.EOF
+		}
 		var n uint32
 		r1, _, lerr := procWriteFile.Call(c.handle, uintptr(unsafe.Pointer(&b[written])),
 			uintptr(len(b)-written), uintptr(unsafe.Pointer(&n)), 0)
 		if n > 0 {
 			written += int(n)
 		}
-		if r1 == 0 {
+		if r1 != 0 {
+			continue
+		}
+		errno := errnoCode(lerr)
+		if errno == errorBrokenPipe {
 			if written > 0 {
 				return written, nil
 			}
 			return 0, lerr
 		}
-		if n == 0 {
-			return written, fmt.Errorf("helperclient: WriteFile made no progress")
+		if !pipeRetryable(errno) {
+			if written > 0 {
+				return written, nil
+			}
+			return 0, lerr
 		}
+		time.Sleep(2 * time.Millisecond)
 	}
 	return written, nil
 }
 
 func (c *pipeConn) Close() error {
-	return syscall.CloseHandle(syscall.Handle(c.handle))
+	c.closeOnce.Do(func() {
+		c.closed.Store(true)
+		c.closeErr = syscall.CloseHandle(syscall.Handle(c.handle))
+	})
+	return c.closeErr
 }
 
 func (c *pipeConn) LocalAddr() net.Addr                { return pipeAddr{name: c.name} }

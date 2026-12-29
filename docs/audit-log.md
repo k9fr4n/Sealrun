@@ -24,10 +24,10 @@ applicable, so readers never guess whether a field was forgotten.
 | `schema_version` | int | always `1` |
 | `ts` | string | completion time, UTC, `time.RFC3339Nano` format |
 | `job_id` | string | identical to the result envelope `job_id` (UUIDv4); `""` for enrolment, transport refusal and catalogue sync refusal entries |
-| `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` |
+| `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` \| `result_transmission` |
 | `command_id` | string | command ID as requested, verbatim (JSON-escaped); `""` for enrolment entries |
 | `catalogue_version` | uint64 | verified catalogue version, `0` if none verified |
-| `signer_key_id` | string | verified signer `keyid`, `""` if none |
+| `signer_key_id` | string | verified signer `keyid`, `""` if none; on `result_transmission` entries it is the **machine** key fingerprint (the result signer), never a catalogue/job signer |
 | `parameter_names` | []string | sorted parameter names, `[]` if none; never null |
 | `parameters_sha256` | string | lowercase hex SHA-256 of the raw params JSON, `""` only if no params bytes at all |
 | `status` | string | `success` \| `failed` \| `timeout` \| `rejected` (same vocabulary as the envelope; enrolment uses success/rejected/failed) |
@@ -157,6 +157,53 @@ protocol violations, successful heartbeats and successful
 catalogue syncs (including 304) write no entries. See
 [`docs/transport.md`](transport.md) and
 [`docs/catalogue-sync.md`](catalogue-sync.md).
+
+## Result transmission entries (phase 2)
+
+Result transmission ([`docs/result-transmission.md`](result-transmission.md))
+adds exactly one event value, `result_transmission`; the schema
+stays the 14 fields at `schema_version: 1`. One job's story is
+its single delivery entry (`execution` or `rejection`) followed
+by zero or more `result_transmission` entries with the same
+`job_id` and `command_id`. Exactly these outcomes are audited —
+enqueue and retryable attempts deliberately are not (transport
+failures are not rejections, and per-attempt entries would flood
+rotation during an outage and evict delivery history):
+
+| Outcome | `status` | `reason_code` | `exit_code` |
+|---|---|---|---|
+| acknowledgement (stored or duplicate-same-hash) | success | `""` | 0 |
+| conflict (409 different hash — alarm) | failed | `job_state_invalid` | 1 |
+| permanent refusal (400/404/422) | failed | `job_invalid` | 1 |
+| authentication-failure transition (once per transition) | failed | `server_untrusted` | 3 |
+| queue-full transition (once per transition) | rejected | `result_queue_full` | 3 |
+| oversize/internal build error (once per job per process) | failed | `job_state_invalid` | 1 |
+
+Field mapping: `job_id`/`command_id` from the queue entry
+(queue-full: the refused job), `catalogue_version` from the
+payload, `signer_key_id` is the **machine** fingerprint — the
+result signer, distinct from the catalogue signer on catalogue
+entries and the job-signing key on delivery entries, and the
+distinction is what lets an operator attribute each entry to
+its trust root — `parameter_names: []` (never null),
+`parameters_sha256: ""` (no parameters are involved; the field
+is never overloaded with the result hash), `duration_ms` the
+POST attempt duration for acknowledgement/conflict/refusal
+entries and `0` for transition entries, `agent_version` current,
+`ts` RFC 3339Nano. No result `data`, no envelope bytes, no
+server-supplied hashes beyond reason codes: the log proves
+*that* a result was acknowledged, the queue and job record
+prove *what* it was. The writer enforces the correlation shape:
+`result_transmission` entries must carry non-empty
+`job_id`/`command_id`, like `execution`.
+
+If appending a transmission entry fails (`audit_unavailable`):
+an acknowledgement already persisted stands (never
+un-acknowledged, never retransmitted to fix the log),
+transmission pauses, no new jobs are fetched, and the failure
+is reported on stderr until restart. That missing entry is a
+documented honesty limit — see
+[`docs/result-transmission.md`](result-transmission.md).
 
 ## Fail-closed semantics
 

@@ -645,6 +645,80 @@ func (s *Store) MarkAuditRecorded(jobID string) error {
 	return nil
 }
 
+// MarkResultAcked persists result_acked_at for a terminal
+// record. It is the only writer of that field and belongs to the
+// result-transmission sibling (the caller mediates; the ordering
+// pin is: persist result_acked_at first, then delete the queue
+// entry). The transition is idempotent: an already-acknowledged
+// record returns nil without rewriting. at is truncated to second
+// precision (the record timestamp form); updated_at advances to
+// at only when at is later than the recorded updated_at.
+func (s *Store) MarkResultAcked(jobID string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.byID[jobID]
+	if !ok {
+		return invalid("job %s is not known", jobID)
+	}
+	if !Terminal(rec.State) {
+		return invalid("job %s is not terminal", jobID)
+	}
+	if rec.ResultAckedAt != nil {
+		return nil
+	}
+	ackStr := formatRecordTime(at.UTC().Truncate(time.Second))
+	clone := rec.clone()
+	clone.ResultAckedAt = strPtr(ackStr)
+	if updated, parsed := parseRecordTime(rec.UpdatedAt); parsed {
+		if acked, parsedAck := parseRecordTime(ackStr); parsedAck && acked.After(updated) {
+			clone.UpdatedAt = ackStr
+		}
+	}
+	if verr := validateRecord(clone, jobID, s.machineID); verr != nil {
+		return verr
+	}
+	size, err := s.persistLocked(clone)
+	if err != nil {
+		if errors.Is(err, errCrashSimulated) {
+			return err
+		}
+		s.reloadLocked(jobID)
+		s.degraded = true
+		return invalid("result acknowledgement for job %s cannot be persisted", jobID)
+	}
+	s.replaceLocked(clone, size)
+	return nil
+}
+
+// ListUnacknowledged returns clones of every terminal record
+// whose result_acked_at is not set — the result sibling's
+// reconciliation and pending-in-record input — sorted FIFO by
+// (finished_at, job_id).
+func (s *Store) ListUnacknowledged() []*Record {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*Record
+	for _, rec := range s.byID {
+		if Terminal(rec.State) && rec.ResultAckedAt == nil {
+			out = append(out, rec.clone())
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		fi, fj := "", ""
+		if out[i].FinishedAt != nil {
+			fi = *out[i].FinishedAt
+		}
+		if out[j].FinishedAt != nil {
+			fj = *out[j].FinishedAt
+		}
+		if fi != fj {
+			return fi < fj
+		}
+		return out[i].JobID < out[j].JobID
+	})
+	return out
+}
+
 // Get returns a clone of the record for jobID, if known.
 func (s *Store) Get(jobID string) (*Record, bool) {
 	s.mu.Lock()

@@ -902,3 +902,73 @@ func TestTransportRejectionEmptyShape(t *testing.T) {
 		t.Fatalf("lines = %d, want exactly the %d empty-shape entries", len(lines), len(allowed))
 	}
 }
+
+// TestResultTransmissionEventEnumExtension: the result sibling
+// adds exactly one event value; schema stays 1 with the same 14
+// fields. Entries correlate by job_id/command_id (both required,
+// machine signer in signer_key_id, empty parameter facts), for
+// each pinned status/reason/exit mapping row.
+func TestResultTransmissionEventEnumExtension(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	log := openLog(t, path, DefaultConfig())
+	txEvent := func(status, reason string, exit int, duration int64) Event {
+		ev := baseEvent()
+		ev.Event = EventResultTransmission
+		ev.SignerKeyID = strings.Repeat("a", 64) // machine fingerprint
+		ev.ParameterNames = []string{}
+		ev.ParametersSHA256 = ""
+		ev.Status = status
+		ev.ReasonCode = reason
+		ev.ExitCode = exit
+		ev.DurationMs = duration
+		return ev
+	}
+	rows := []Event{
+		txEvent("success", "", 0, 12),                  // acknowledgement
+		txEvent("failed", "job_state_invalid", 1, 9),   // conflict
+		txEvent("failed", "job_invalid", 1, 9),         // permanent refusal
+		txEvent("failed", "server_untrusted", 3, 0),    // auth transition
+		txEvent("rejected", "result_queue_full", 3, 0), // queue-full transition
+	}
+	for i, ev := range rows {
+		if err := log.Write(ev); err != nil {
+			t.Fatalf("result_transmission row %d write: %v", i, err)
+		}
+	}
+	// Both identifiers are required (correlation shape).
+	noJob := txEvent("success", "", 0, 1)
+	noJob.JobID = ""
+	if err := log.Write(noJob); err == nil {
+		t.Error("result_transmission with empty job_id succeeded, want error")
+	}
+	noCmd := txEvent("success", "", 0, 1)
+	noCmd.CommandID = ""
+	if err := log.Write(noCmd); err == nil {
+		t.Error("result_transmission with empty command_id succeeded, want error")
+	}
+	// nil parameter_names still refused.
+	nilNames := txEvent("success", "", 0, 1)
+	nilNames.ParameterNames = nil
+	if err := log.Write(nilNames); err == nil {
+		t.Error("result_transmission with nil parameter_names succeeded, want error")
+	}
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lines, _ := readLines(t, path)
+	if len(lines) != len(rows) {
+		t.Fatalf("lines = %d, want exactly the %d transmission entries", len(lines), len(rows))
+	}
+	for i, line := range lines {
+		entry := parseLine(t, line)
+		if entry.SchemaVersion != 1 || entry.Event != EventResultTransmission {
+			t.Errorf("line %d = %+v, want schema 1 result_transmission", i, entry)
+		}
+		// Exactly 14 fields on the wire.
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(line, &raw); err != nil || len(raw) != 14 {
+			t.Errorf("line %d has %d fields (err %v), want 14", i, len(raw), err)
+		}
+	}
+}

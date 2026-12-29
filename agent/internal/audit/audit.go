@@ -56,6 +56,13 @@ const (
 	EventRejection        = "rejection"
 	EventEnrolmentSuccess = "enrolment_success"
 	EventEnrolmentFailure = "enrolment_failure"
+	// EventResultTransmission is the result-transmission sibling's
+	// extension: exactly one value added to the enum, schema and
+	// field set unchanged. Its entries carry the machine signer
+	// fingerprint in signer_key_id (the result signer, distinct
+	// from the catalogue/job signers on delivery entries); see
+	// docs/audit-log.md and docs/result-transmission.md.
+	EventResultTransmission = "result_transmission"
 )
 
 // Config carries the rotation limits for a Log.
@@ -155,6 +162,16 @@ func validateEvent(ev Event) error {
 		if emptyShape {
 			break
 		}
+		if ev.JobID == "" {
+			return errors.New("audit: job_id must not be empty")
+		}
+		if ev.CommandID == "" {
+			return errors.New("audit: command_id must not be empty")
+		}
+	case EventResultTransmission:
+		// Result transmission entries correlate by job_id with
+		// the job's single delivery entry: both identifiers are
+		// always present by the pinned field mapping.
 		if ev.JobID == "" {
 			return errors.New("audit: job_id must not be empty")
 		}

@@ -102,7 +102,9 @@
     },
     "schemas": {
       "JobPayload": {"$ref": "./schemas/job-payload.json"},
-      "ResultPayload": {"$ref": "./schemas/result-payload.json"}
+      "ResultPayload": {"$ref": "./schemas/result-payload.json"},
+      "OperatorAuthorisationEnvelope": {"$ref": "./schemas/operator-authorisation-envelope.json"},
+      "OperatorAuthorisationPayload": {"$ref": "./schemas/operator-authorisation-payload.json"}
     }
   }
 }

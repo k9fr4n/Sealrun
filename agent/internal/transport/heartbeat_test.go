@@ -269,3 +269,69 @@ func TestHeartbeatWrongContentTypeIsProtocolViolation(t *testing.T) {
 		t.Fatalf("kind = %v, want protocol violation", kind)
 	}
 }
+
+// opAdvProvider adds the phase-3 capability hint to fakeProvider.
+type opAdvProvider struct {
+	fakeProvider
+	advertised bool
+}
+
+func (p opAdvProvider) OperatorAuthorisationAdvertised() bool { return p.advertised }
+
+// TestHeartbeatCapabilityOperatorAuthorisation pins the
+// capability matrix at the transport layer: the hint string
+// operator-authorisation.v1 appears exactly when the provider
+// reports advertisement (in production: a non-revoked operator
+// anchor provisioned and policy mode operate; that decision is
+// proven in the jobs package). Providers without the method
+// never advertise it.
+func TestHeartbeatCapabilityOperatorAuthorisation(t *testing.T) {
+	cases := []struct {
+		name     string
+		provider StatusProvider
+		wantCap  bool
+	}{
+		{"advertised", opAdvProvider{fakeProvider: fakeProvider{catalogue: 1}, advertised: true}, true},
+		{"not advertised", opAdvProvider{fakeProvider: fakeProvider{catalogue: 1}, advertised: false}, false},
+		{"provider without capability method", fakeProvider{catalogue: 1}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ca := makeTestCA(t, "pinned CA")
+			fx := newHBFixture(t, ca, goodServerCert(t, ca))
+			client, _ := heartbeatClient(t, fx, ca)
+			if _, err := client.Heartbeat(t.Context(), tc.provider, time.Now(), 60*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			body, _, _ := fx.snapshot()
+			var fields map[string]any
+			if err := json.Unmarshal(body, &fields); err != nil {
+				t.Fatal(err)
+			}
+			caps, _ := fields["capabilities"].([]any)
+			found := false
+			for _, c := range caps {
+				if c == "operator-authorisation.v1" {
+					found = true
+				}
+			}
+			if found != tc.wantCap {
+				t.Errorf("capabilities = %v, operator-authorisation.v1 present=%v want %v", caps, found, tc.wantCap)
+			}
+			if len(caps) == 0 || caps[0] != "heartbeat.v1" {
+				t.Errorf("capabilities = %v, want heartbeat.v1 first", caps)
+			}
+		})
+	}
+}
+
+// TestHeartbeatResponseAnchorFieldRejected pins that a heartbeat
+// response carrying operator-anchor-like material is a protocol
+// violation (strict unknown-field rejection): anchors are never
+// installed from server messages.
+func TestHeartbeatResponseAnchorFieldRejected(t *testing.T) {
+	body := []byte(`{"protocol_version":"1","server_time":"2026-12-29T10:05:00Z","operator_public_key":"AAAA"}`)
+	if _, err := parseHeartbeatResponse(body); err == nil {
+		t.Fatal("heartbeat response with operator_public_key accepted, want protocol violation")
+	}
+}

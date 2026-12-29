@@ -176,9 +176,12 @@ do not run.
 | 8 | Snapshot exists; version at least the job minimum (after one triggered sync if below); command declared | `catalogue_missing`, else `command_not_in_catalogue` |
 | 9 | Command implemented in the binary registry | `command_not_implemented` |
 | 10 | Catalogue platforms include the running GOOS (windows/linux) | `platform_not_supported` |
-| 11 | Local policy authorises; sensitive refused | `policy_missing` / `policy_invalid` / `policy_command_not_allowed` / `policy_sensitive_not_authorised` |
-| 12 | Parameters satisfy the catalogue schema (`catalogue.ValidateParameters`) | `parameters_invalid` |
-| 13 | Hand the verified job to the `Store` | store outcomes, not a rejection |
+| 11a | Local policy loads; command allowlisted (allowlist first) | `policy_missing` / `policy_invalid` / `policy_command_not_allowed` |
+| 11b | Sensitive command in a non-`operate` mode | `policy_sensitive_not_authorised` |
+| 12 | Parameters satisfy the catalogue schema (`catalogue.ValidateParameters`); canonical digest for sensitive commands | `parameters_invalid` |
+| 13 | Operator-authorisation presence (phase 3): sensitive absent / read-only present | `operator_authorisation_missing` / `operator_authorisation_mismatch` |
+| 14–21 | Operator authorisation verification and reservation (phase 3, see [`docs/operator-authorisation.md`](operator-authorisation.md)) | `operator_authorisation_*` / `trust_anchor_revoked` / `job_state_invalid` |
+| 13 | Hand the verified read-only job to the `Store`; verified sensitive jobs to the next stage (step 21) | store outcomes, not a rejection |
 
 Ordering rationale: signature before payload semantics (a
 tampered job is `job_signature_invalid` even if the tampering
@@ -190,13 +193,18 @@ authorisation state); catalogue before policy before
 parameters (the v0.1 runner order, reused, not reimplemented —
 catalogue lookup, the command registry, platform matching,
 `policy.Authorize`, `catalogue.ValidateParameters` and the
-snapshot holder are consumed exactly). One deliberate
-boundary at step 11: the sensitive check runs before
-`Authorize`'s listed-command check so that a sensitive command
-is `policy_sensitive_not_authorised` in **both** modes,
-**listed or not**, as pinned; `Authorize` decides every other
-case, and its parameters are never validated or echoed for a
-refused sensitive command. A policy load failure rejects every
+snapshot holder are consumed exactly). Phase 3 (issue #39)
+splits step 11 as pinned in
+[`docs/operator-authorisation.md`](operator-authorisation.md):
+the allowlist check runs first (11a, `policy_command_not_allowed`
+even for sensitive commands), then the sensitive-mode check
+(11b: sensitive + non-`operate` is
+`policy_sensitive_not_authorised`), then parameters (12), then
+authorisation presence and verification (13–21). This supersedes
+the phase-2 boundary at this step (sensitive refused in both
+modes, listed or not); `policy.Authorize` still decides every
+read-only case in the runner/standalone path. A policy load
+failure rejects every
 otherwise-valid job in the batch with the policy code, one
 audit entry per job.
 

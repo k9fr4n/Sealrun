@@ -84,6 +84,8 @@ limits against saturation (threat model §5), not hints.
 | `GET /v1/jobs` response | server → agent | 256 KiB |
 | one job DSSE envelope | inside poll response | 64 KiB serialised |
 | job DSSE payload (decoded) | inside envelope | 32 KiB |
+| operator-authorisation envelope | inside job payload | 8192 bytes serialised |
+| operator-authorisation payload (decoded) | inside envelope | 4096 bytes |
 | `POST /v1/jobs/{job_id}/result` request | agent → server | 1 MiB |
 | result DSSE payload (decoded) | inside envelope | 768 KiB |
 | result acknowledgement | server → agent | 4 KiB |
@@ -229,8 +231,13 @@ Exactly these fields:
   (monotonic), never OS uptime. The `jobs` counters are since process
   start, observability only. `capabilities` is a list of at most 32
   capability strings (pattern `^[a-z][a-z0-9._-]{0,63}$`); phase 2 defines
-  `heartbeat.v1` and later issues append theirs — servers must ignore
-  unknown capabilities, and capabilities never authorise anything. There
+  `heartbeat.v1`; phase 3 adds `operator-authorisation.v1`, advertised
+  by the agent only when at least one non-revoked operator anchor is
+  provisioned locally and local policy mode is `operate` — servers must
+  ignore unknown capabilities, and capabilities never authorise
+  anything (the string is a hint that a well-behaved server may use to
+  avoid sending sensitive jobs that will be refused; its absence never
+  changes verification). There
   is no other list field in this message. No hostname, platform
   inventory, command list, parameters, policy or secrets in the heartbeat
   (threat model §5, metadata minimisation).
@@ -284,7 +291,9 @@ envelope shape (`schemas/dsse-envelope.json`):
 - Pinned `payloadType` strings (domain separation; never reused with
   different semantics): catalogue `application/vnd.sealrun.catalogue.v1+json`,
   job `application/vnd.sealrun.job.v1+json` (35 bytes), result
-  `application/vnd.sealrun.result.v1+json`.
+  `application/vnd.sealrun.result.v1+json`, operator authorisation
+  `application/vnd.sealrun.operator-authorisation.v1+json` (54 bytes,
+  phase 3, §7).
 
 ## 7. Jobs
 
@@ -301,12 +310,16 @@ envelope shape (`schemas/dsse-envelope.json`):
   "issued_at": "<RFC3339 UTC>",
   "expires_at": "<RFC3339 UTC>",
   "catalogue_version": 1,
-  "requested_timeout_seconds": 30
+  "requested_timeout_seconds": 30,
+  "operator_authorisation": { "...": "DSSE envelope, §7 phase-3 carriage" }
 }
 ```
 
-`requested_timeout_seconds` is the only optional field (integer 1..3600
-when present). Verification pipeline (deterministic reason codes):
+`requested_timeout_seconds` and (phase 3) `operator_authorisation` are
+the only optional fields (`requested_timeout_seconds` integer 1..3600
+when present; `operator_authorisation` an embedded DSSE envelope object,
+§7 below — a `null` value is `job_invalid`, never absence). Verification
+pipeline (deterministic reason codes):
 envelope shape and single signature → exact `payloadType` → canonical
 base64 and payload cap → pinned `keyid` (`job_unknown_key`) → Ed25519
 verification (`job_signature_invalid`) → payload strict decoding and
@@ -363,6 +376,80 @@ Exactly `protocol_version`, `server_time`, `jobs` (array of 0..10 DSSE
 envelopes, each matching `schemas/dsse-envelope.json`). Framing failures
 (unknown fields, >10 jobs, malformed batch fields) reject the whole batch
 with `job_invalid`; per-job failures reject only that job (§3).
+
+
+### Phase 3: operator authorisation carriage (§7 extension)
+
+A sensitive (catalogue `risk: sensitive`) job additionally requires an
+operator authorisation: a DSSE/Ed25519 envelope carried in the optional
+`operator_authorisation` job-payload field (additive protocol v1 change:
+no version bump, no new endpoint; a phase-2 agent strict-rejects the
+unknown field and fails closed). The envelope, schemas
+(`operator-authorisation-envelope.json`, `operator-authorisation-payload.json`),
+exact payload fields, canonical effective-parameter digest, validity
+window, binding rules, trust-anchor store and persistent replay store
+are pinned in `docs/operator-authorisation.md`; conformance vectors are
+in `vectors/operator-authorisation-vectors.json`. In outline:
+
+- Envelope: `payloadType` exactly
+  `application/vnd.sealrun.operator-authorisation.v1+json`, exactly three
+  keys, exactly one signature, canonical standard base64, `keyid` the
+  lowercase hex SHA-256 of the raw 32-byte operator public key, PAE as in
+  §6. Serialised envelope ≤ 8192 bytes, decoded payload ≤ 4096 bytes,
+  checked before signature work; every envelope defect is
+  `operator_authorisation_invalid`.
+- Payload: one strict JSON object with exactly the eleven pinned fields
+  (`protocol_version` `"1"`, `authorisation_id`/`machine_id`/`job_id`
+  UUIDv4, `command_id` catalogue grammar ≤ 64, `parameters_sha256`
+  64 lowercase hex, `catalogue_version` integer ≥ 1, `issued_at`/
+  `expires_at` RFC 3339 UTC `Z` with lifetime ≤ 900 s, `nonce` canonical
+  base64 of exactly 32 bytes, `operator_key_id` 64 lowercase hex equal to
+  the envelope `keyid`). No other field exists.
+- Presence and policy order (steps 11a-13 of the job pipeline, after the
+  phase-2 steps): allowlist first (`policy_command_not_allowed`), then
+  sensitive + non-`operate` policy (`policy_sensitive_not_authorised`;
+  `read-only` always refuses sensitive), then parameters
+  (`parameters_invalid`), then presence: sensitive without the field is
+  `operator_authorisation_missing`, read-only with the field is
+  `operator_authorisation_mismatch`, `null` is `job_invalid`.
+- Verification (steps 14-21): envelope strictness (`…_invalid`), operator
+  anchor lookup by role `operator` only (`…_unknown_key`; a catalogue,
+  job-signing, CA or identity key is unknown here), revoked anchor
+  (`trust_anchor_revoked`, before signature verification), Ed25519 over
+  the PAE (`…_invalid`), payload strictness (`…_invalid`), key-id
+  consistency (`…_invalid`) versus exact binding to machine, job,
+  command, canonical parameter digest, both catalogue versions and the
+  job window (`…_mismatch`), temporal validity on the local clock with
+  120 s skew both directions (`…_expired`; `server_time` is never used),
+  replay check (`…_replayed`), then atomic reservation in the persistent
+  replay store before any dispatch (store failure fails closed with
+  `job_state_invalid`). The job signature covers the embedded envelope;
+  the authorisation signature independently binds the job. Both must
+  verify under their separate roots.
+- Canonical effective parameters: job parameters after catalogue schema
+  validation (the schema subset declares no defaults, so the effective
+  set is the validated object as presented; an omitted optional stays
+  absent), serialised with sorted keys, pinned string escapes and plain
+  integers; non-integer numbers are forbidden for sensitive parameters
+  (`parameters_invalid`, and a sensitive schema admitting one is
+  `catalogue_invalid`). `parameters_sha256` is the lowercase hex SHA-256
+  of those bytes; for sensitive jobs the audit entry records the same
+  digest. Read-only jobs keep the phase-2 raw-bytes audit digest.
+- Anchors are provisioned only locally by an administrator in the local
+  trust store (record: `role`/`key_id`/`public_key`/`provisioned_at`/
+  `revoked`; the loader recomputes `key_id`). No server message — job,
+  catalogue, heartbeat or enrolment, signed or unsigned — can install
+  one. Absent store: read-only runs, no capability, sensitive refused
+  `…_missing`/`…_unknown_key`; malformed store: fail-closed for sensitive.
+- Replay store: one JSON file in the state directory, records indexed by
+  both `authorisation_id` and `nonce`, atomic reservation before
+  dispatch, retained until `expires_at` + 120 s + 3600 s, corrupt store
+  fail-closed for sensitive and never auto-repaired.
+- This issue makes no sensitive command executable: production
+  `sealrun serve` still executes no sensitive command (no sensitive
+  implementation is registered and no next stage is wired); the
+  verifier and a fake next stage are proven by tests (see
+  `docs/operator-authorisation.md` and the README status).
 
 ## 8. Results and acknowledgement
 
@@ -449,11 +536,14 @@ never on message text.
   audited, and never falls back to public CAs, plaintext, or a different
   server.
 
-## 10. Reason-code registry (closed list, 33 codes)
+## 10. Reason-code registry (closed list, 46 codes)
 
 The 19 v0.1 codes are unchanged and never renamed. Phase 2 adds exactly
-the 14 codes marked (new) below, and no others. Adding any code beyond
-the 33 requires a spec PR first. **Producer** is `agent` (produced by the
+the 14 codes marked (new) below. Phase 3 registers exactly the 13 codes
+marked (phase 3) below — 46 in total, no others; codes whose first
+producer is a later phase-3 sibling are registered now so no sibling
+invents a near-duplicate. Adding any code beyond the 46 requires a spec
+PR first. **Producer** is `agent` (produced by the
 agent; never sent in an HTTP error body), `server` (sent in an HTTP error
 body), or `both`. Agent-produced codes may additionally appear as the
 `error.code` inside a signed result payload (§8) where the runner
@@ -479,7 +569,7 @@ otherwise).
 | `policy_missing` | Local policy file is missing | agent | — | no | rejection |
 | `policy_invalid` | Local policy is malformed or violates its schema | agent | — | no | rejection |
 | `policy_command_not_allowed` | Local policy does not allow this command | agent | — | no | rejection |
-| `policy_sensitive_not_authorised` | Sensitive command refused in phase 2 (operator authorisation is phase 3) | agent | — | no | rejection |
+| `policy_sensitive_not_authorised` | Sensitive command refused because local policy mode is not `operate` (phase 2 refused in both modes; phase 3 additionally requires an operator authorisation at pipeline steps 13-21) | agent | — | no | rejection |
 | `parameters_invalid` | Parameters do not satisfy the catalogue parameter schema | agent | — | no | rejection |
 | `audit_unavailable` | Local audit log is unavailable | agent | — | no | rejection |
 | `execution_failed` | Command execution failed | agent | — | no | execution |
@@ -499,6 +589,19 @@ otherwise).
 | `job_replay` | Replayed job, or conflicting duplicate result for an accepted job (new) | both | 409 | no | rejection |
 | `job_state_invalid` | Persistent job or anti-replay state is corrupt (new) | agent | — | no | rejection |
 | `result_queue_full` | Bounded local result queue cannot accept a result (new) | agent | — | no | rejection |
+| `operator_authorisation_missing` | Sensitive job carries no operator authorisation (phase 3) | agent | — | no | rejection |
+| `operator_authorisation_invalid` | Operator-authorisation envelope, signature, payload or key-id consistency is malformed or does not verify (phase 3) | agent | — | no | rejection |
+| `operator_authorisation_unknown_key` | Authorisation keyid names no provisioned operator anchor (phase 3) | agent | — | no | rejection |
+| `operator_authorisation_expired` | Authorisation expired or not yet valid beyond the 120 s skew allowance, local clock only (phase 3) | agent | — | no | rejection |
+| `operator_authorisation_mismatch` | Authorisation binding (machine/job/command/digest/catalogue/window) disagrees with the carrying job, or an authorisation is attached to a read-only job (phase 3) | agent | — | no | rejection |
+| `operator_authorisation_replayed` | Authorisation id or nonce already reserved in the persistent replay store (phase 3) | agent | — | no | rejection |
+| `helper_unavailable` | Privileged helper cannot be reached (phase 3; first produced by the helper sibling) | agent | — | no | rejection |
+| `helper_rejected` | Privileged helper refused the request (phase 3; first produced by the helper sibling) | agent | — | no | rejection |
+| `trust_anchor_revoked` | Operator anchor named by the authorisation is locally revoked (phase 3) | agent | — | no | rejection |
+| `certificate_revoked` | Machine certificate is revoked (phase 3; first produced by the revocation sibling) | agent | — | no | rejection |
+| `update_invalid` | Signed update package is malformed or does not verify (phase 3; first produced by the signed-update sibling) | agent | — | no | rejection |
+| `update_rollback` | Signed update would downgrade the agent (phase 3; first produced by the signed-update sibling) | agent | — | no | rejection |
+| `audit_chain_invalid` | Audit hash chain verification failed (phase 3; first produced by the audit-chain sibling) | agent | — | no | rejection |
 
 Pinned wire mappings (the server-writable subset):
 
@@ -626,6 +729,8 @@ anyone — never trust them in a deployment):** each seed below is
 | job-signing (TEST-ONLY) | `sealrun-test-only-job-key-v1` | `1d6b4cd6ca0e81e4b0d9b0f3a4de8207df98e4f0c57615ba18a317342161febe` |
 | machine identity (TEST-ONLY) | `sealrun-test-only-machine-key-v1` | `9d4bfbb01e492ed13105679bc341c2907fa0aac6dc4595ca3bca9c8b3c5317aa` |
 | unknown signer (TEST-ONLY) | `sealrun-test-only-unknown-key-v1` | `3e9e22a1d5651615c58753d06918c875ff9df69b5495cee55fb6a0beda6be2d0` |
+| operator authorisation (TEST-ONLY) | `sealrun-test-only-operator-key-v1` | `daaefd5304cda64a30427fbc7a536e8a29376c4a465c6c3e10268bd0fe636cc9` |
+| revoked operator authorisation (TEST-ONLY) | `sealrun-test-only-operator-revoked-key-v1` | `64eec625848ff5741616e1897b98a5ea42b880fc2ff17b676f142baf30ee314f` |
 | enrolment CA cert (TEST-ONLY) | `sealrun-test-only-enrol-ca-v1` | CA certificate, DER SHA-256 `5d7b79d52a15daee8104cb44c055d6ac10fe96f585cd763a8b0b3ac050634b72` |
 
 Minimum coverage per family (all present):
@@ -654,6 +759,14 @@ Minimum coverage per family (all present):
 - **result:** valid signed result, tampered payload, wrong key,
   idempotency-hash conflict with the recorded payload hash,
   error non-null on success, exit_code 2 present (must reject).
+- **operator-authorisation:** valid envelope, lifetime exactly 900 s,
+  expiry boundary at exactly +120 s, tampered signature, wrong
+  `payloadType` (catalogue and job types), zero and two signatures,
+  non-canonical base64, oversized decoded payload, unknown payload
+  field, malformed UUID and nonce, lifetime 901 s, unknown key, revoked
+  anchor, `operator_key_id` mismatch, wrong machine/job/command/digest,
+  catalogue version differing from the job field and from the snapshot,
+  window not contained in the job window, expired and not-yet-valid.
 - **error:** valid error body per wire code in §10, unknown code. (A
   message containing a parameter value is a documentation anti-example
   in `examples/errors.md`, not machine-checked.)
@@ -669,10 +782,11 @@ vectors carry an explicit `now`; no vector depends on wall-clock time.
 imports no `agent/internal/...` package) validates: every `valid` vector
 against its schema and the family's semantic rules (DSSE verification with
 the vector's pinned TEST-ONLY key, fingerprint derivation, idempotency
-hash, expiry against the vector `now`), and rejects every `invalid`
-vector for the pinned reason category. It also audits the schema keyword
-subset and closure, the OpenAPI operation/ref surface, and the §10
-registry table (exactly the 33 codes), and self-tests prove drift
+hash, expiry against the vector `now`, and for the operator-authorisation
+family the pinned anchor/binding/temporal rules), and rejects every
+`invalid` vector for the pinned reason category. It also audits the
+schema keyword subset and closure, the OpenAPI operation/ref surface, and
+the §10 registry table (exactly the 46 codes), and self-tests prove drift
 detection (a non-subset schema keyword fails, an extra OpenAPI path
 fails, an unknown error code fails). No network, no wall-clock
 dependence, no `-short` skipping. If the keyword subset ever proves
@@ -690,9 +804,11 @@ Mapping of each protocol element to `docs/THREAT_MODEL.md`:
   that *may* reside near the operational server; §7 states its bounded
   residual normatively. It cannot invent commands, alter the catalogue,
   widen policy, deliver catalogue trust anchors (forbidden in §4), or
-  authorise sensitive operations — phase 2 refuses sensitive operations
-  (`policy_sensitive_not_authorised`) and protocol v1 contains **no
-  operator-authorisation field anywhere**.
+  authorise sensitive operations. Phase 2 refused sensitive operations
+  outright (`policy_sensitive_not_authorised`); phase 3 (this revision)
+  adds the additive `operator_authorisation` job field and the
+  `operator-authorisation.v1` heartbeat capability (§7), still without
+  making any sensitive command executable in production.
 - **Network attacker (§4.2).** TLS/mTLS authenticates a channel, but every
   catalogue and every job and result is verified cryptographically
   independently of the channel (§6 PAE over exact payload bytes, §11).

@@ -29,7 +29,7 @@ import (
 	"unicode/utf8"
 )
 
-// pinnedSchemaFiles is the exact schema tree of protocol v1 (eleven files).
+// pinnedSchemaFiles is the exact schema tree of protocol v1 (thirteen files).
 var pinnedSchemaFiles = []string{
 	"catalogue-response.json",
 	"dsse-envelope.json",
@@ -40,6 +40,8 @@ var pinnedSchemaFiles = []string{
 	"heartbeat-response.json",
 	"job-payload.json",
 	"jobs-response.json",
+	"operator-authorisation-envelope.json",
+	"operator-authorisation-payload.json",
 	"result-ack.json",
 	"result-payload.json",
 }
@@ -47,8 +49,9 @@ var pinnedSchemaFiles = []string{
 // schemasWithoutProtocolVersion keep the v0.1 catalogue envelope shape or
 // carry no version field at all; every other schema pins const "1".
 var schemasWithoutProtocolVersion = map[string]bool{
-	"catalogue-response.json": true,
-	"dsse-envelope.json":      true,
+	"catalogue-response.json":              true,
+	"dsse-envelope.json":                   true,
+	"operator-authorisation-envelope.json": true,
 }
 
 // allowedSchemaKeywords is the pinned JSON Schema keyword subset.
@@ -75,10 +78,11 @@ const (
 	jobPayloadType       = "application/vnd.sealrun.job.v1+json"
 	resultPayloadType    = "application/vnd.sealrun.result.v1+json"
 	cataloguePayloadType = "application/vnd.sealrun.catalogue.v1+json"
+	operatorPayloadType  = "application/vnd.sealrun.operator-authorisation.v1+json"
 )
 
-// registry33 is the closed reason-code list (19 v0.1 + 14 phase 2).
-var registry33 = map[string]bool{
+// registry46 is the closed reason-code list (19 v0.1 + 14 phase 2 + 13 phase 3).
+var registry46 = map[string]bool{
 	"catalogue_missing": true, "catalogue_invalid": true, "trust_store_invalid": true,
 	"catalogue_state_invalid": true, "catalogue_signature_invalid": true,
 	"catalogue_unknown_key": true, "catalogue_rollback": true,
@@ -92,6 +96,12 @@ var registry33 = map[string]bool{
 	"job_invalid": true, "job_signature_invalid": true, "job_unknown_key": true,
 	"job_wrong_target": true, "job_expired": true, "job_replay": true,
 	"job_state_invalid": true, "result_queue_full": true,
+	"operator_authorisation_missing": true, "operator_authorisation_invalid": true,
+	"operator_authorisation_unknown_key": true, "operator_authorisation_expired": true,
+	"operator_authorisation_mismatch": true, "operator_authorisation_replayed": true,
+	"helper_unavailable": true, "helper_rejected": true, "trust_anchor_revoked": true,
+	"certificate_revoked": true, "update_invalid": true, "update_rollback": true,
+	"audit_chain_invalid": true,
 }
 
 // wireCodes are the codes a server may send in an HTTP error body, with
@@ -545,21 +555,33 @@ type expected struct {
 }
 
 type vector struct {
-	Name                  string          `json:"name"`
-	Description           string          `json:"description"`
-	Kind                  string          `json:"kind"`
-	Schema                string          `json:"schema,omitempty"`
-	Message               json.RawMessage `json:"message,omitempty"`
-	Reference             string          `json:"reference,omitempty"`
-	Expected              expected        `json:"expected"`
-	Now                   string          `json:"now,omitempty"`
-	MachineID             string          `json:"machine_id,omitempty"`
-	Authorization         string          `json:"authorization,omitempty"`
-	PinnedPublicKeyBase64 string          `json:"pinned_public_key_base64,omitempty"`
-	PinnedKeyID           string          `json:"pinned_key_id,omitempty"`
-	ConfiguredCAKeyID     string          `json:"configured_ca_fingerprint,omitempty"`
-	PriorResultSHA256     string          `json:"prior_result_sha256,omitempty"`
-	ExpectedResultSHA256  string          `json:"expected_result_sha256,omitempty"`
+	Name                  string           `json:"name"`
+	Description           string           `json:"description"`
+	Kind                  string           `json:"kind"`
+	Schema                string           `json:"schema,omitempty"`
+	Message               json.RawMessage  `json:"message,omitempty"`
+	Reference             string           `json:"reference,omitempty"`
+	Expected              expected         `json:"expected"`
+	Now                   string           `json:"now,omitempty"`
+	MachineID             string           `json:"machine_id,omitempty"`
+	Authorization         string           `json:"authorization,omitempty"`
+	PinnedPublicKeyBase64 string           `json:"pinned_public_key_base64,omitempty"`
+	PinnedKeyID           string           `json:"pinned_key_id,omitempty"`
+	ConfiguredCAKeyID     string           `json:"configured_ca_fingerprint,omitempty"`
+	PriorResultSHA256     string           `json:"prior_result_sha256,omitempty"`
+	ExpectedResultSHA256  string           `json:"expected_result_sha256,omitempty"`
+	OperatorRevoked       bool             `json:"operator_revoked,omitempty"`
+	Binding               *opVectorBinding `json:"binding,omitempty"`
+}
+
+type opVectorBinding struct {
+	JobID               string `json:"job_id"`
+	CommandID           string `json:"command_id"`
+	ParametersSHA256    string `json:"parameters_sha256"`
+	CatalogueVersion    int64  `json:"catalogue_version"`
+	JobCatalogueVersion int64  `json:"job_catalogue_version"`
+	JobIssuedAt         string `json:"job_issued_at"`
+	JobExpiresAt        string `json:"job_expires_at"`
 }
 
 type vectorFile struct {
@@ -597,7 +619,7 @@ func loadVectorFile(t *testing.T, name string) []vector {
 		if v.Kind == "invalid" && v.Expected.Outcome != "reject" {
 			t.Fatalf("%s/%s: invalid kind must expect reject", name, v.Name)
 		}
-		if v.Expected.Code != "" && !registry33[v.Expected.Code] {
+		if v.Expected.Code != "" && !registry46[v.Expected.Code] {
 			t.Fatalf("%s/%s: expected code %q outside the closed registry", name, v.Name, v.Expected.Code)
 		}
 	}
@@ -1120,7 +1142,7 @@ func resultSemantics(payload map[string]any) bool {
 	}
 	code, ok1 := errObj["code"].(string)
 	_, ok2 := errObj["message"].(string)
-	return ok1 && ok2 && registry33[code]
+	return ok1 && ok2 && registry46[code]
 }
 
 func processResult(schemas map[string]any, v vector) (verdict, error) {
@@ -1202,6 +1224,127 @@ func processError(schemas map[string]any, v vector) (verdict, error) {
 		return verdict{}, err
 	}
 	return verdict{Code: errorBodyVerdict(schemas, msg)}, nil
+}
+
+// --- operator authorisation (phase 3) ---------------------------------------
+
+// processOperatorAuthorisation mirrors the pinned verification
+// order (steps 14-19): envelope schema and caps, exact
+// payloadType, canonical base64, known non-revoked operator
+// anchor, Ed25519 over the PAE, payload schema and lifetime,
+// operator_key_id consistency, exact binding, then temporal
+// validity against the vector now (local clock only).
+func processOperatorAuthorisation(schemas map[string]any, v vector) (verdict, error) {
+	msg, err := decodeMessage(v)
+	if err != nil {
+		return verdict{}, err
+	}
+	if err := validateAgainst(schemas, "operator-authorisation-envelope.json", msg); err != nil {
+		return verdict{Code: "operator_authorisation_invalid"}, nil
+	}
+	if len(v.Message) > 8192 {
+		return verdict{Code: "operator_authorisation_invalid"}, nil
+	}
+	parts, ok := envelopePartsOf(msg)
+	if !ok || parts.payloadType != operatorPayloadType {
+		return verdict{Code: "operator_authorisation_invalid"}, nil
+	}
+	if len(parts.payload) == 0 || len(parts.payload) > 4096 || len(parts.sig) != ed25519.SignatureSize {
+		return verdict{Code: "operator_authorisation_invalid"}, nil
+	}
+	if parts.keyid != v.PinnedKeyID {
+		return verdict{Code: "operator_authorisation_unknown_key"}, nil
+	}
+	if v.OperatorRevoked {
+		return verdict{Code: "trust_anchor_revoked"}, nil
+	}
+	pub, err := pinnedPublicKey(v)
+	if err != nil {
+		return verdict{}, err
+	}
+	if !ed25519.Verify(pub, pae(parts.payloadType, parts.payload), parts.sig) {
+		return verdict{Code: "operator_authorisation_invalid"}, nil
+	}
+	payloadAny, err := strictDecode(parts.payload)
+	if err != nil {
+		return verdict{Code: "operator_authorisation_invalid"}, nil
+	}
+	if err := validateAgainst(schemas, "operator-authorisation-payload.json", payloadAny); err != nil {
+		return verdict{Code: "operator_authorisation_invalid"}, nil
+	}
+	payload := payloadAny.(map[string]any)
+	issuedStr, _ := payload["issued_at"].(string)
+	expiresStr, _ := payload["expires_at"].(string)
+	issued, err1 := parseStrictTime(issuedStr)
+	expires, err2 := parseStrictTime(expiresStr)
+	if err1 != nil || err2 != nil || !expires.After(issued) || expires.Sub(issued) > 900*time.Second {
+		return verdict{Code: "operator_authorisation_invalid"}, nil
+	}
+	nonceStr, _ := payload["nonce"].(string)
+	nonceBytes, ok := canonicalB64Decode(nonceStr)
+	if !ok || len(nonceBytes) != 32 {
+		return verdict{Code: "operator_authorisation_invalid"}, nil
+	}
+	opKeyID, _ := payload["operator_key_id"].(string)
+	if opKeyID != parts.keyid {
+		return verdict{Code: "operator_authorisation_invalid"}, nil
+	}
+	if v.Binding == nil {
+		return verdict{}, fmt.Errorf("vector %s: missing binding context", v.Name)
+	}
+	catVersion, _ := payload["catalogue_version"].(json.Number)
+	catVersionInt, err := catVersion.Int64()
+	if err != nil {
+		return verdict{Code: "operator_authorisation_invalid"}, nil
+	}
+	jobIssued, err1 := parseStrictTime(v.Binding.JobIssuedAt)
+	jobExpires, err2 := parseStrictTime(v.Binding.JobExpiresAt)
+	if err1 != nil || err2 != nil {
+		return verdict{}, fmt.Errorf("vector %s: bad binding job window", v.Name)
+	}
+	machineID, _ := payload["machine_id"].(string)
+	jobID, _ := payload["job_id"].(string)
+	commandID, _ := payload["command_id"].(string)
+	digest, _ := payload["parameters_sha256"].(string)
+	if (v.MachineID != "" && machineID != v.MachineID) ||
+		jobID != v.Binding.JobID ||
+		commandID != v.Binding.CommandID ||
+		digest != v.Binding.ParametersSHA256 ||
+		catVersionInt != v.Binding.CatalogueVersion ||
+		catVersionInt != v.Binding.JobCatalogueVersion ||
+		issued.Before(jobIssued.Add(-120*time.Second)) ||
+		expires.After(jobExpires) {
+		return verdict{Code: "operator_authorisation_mismatch"}, nil
+	}
+	now, err := parseStrictTime(v.Now)
+	if err != nil {
+		return verdict{}, fmt.Errorf("vector %s: bad now: %w", v.Name, err)
+	}
+	if now.After(expires.Add(120*time.Second)) || issued.After(now.Add(120*time.Second)) {
+		return verdict{Code: "operator_authorisation_expired"}, nil
+	}
+	return verdict{}, nil
+}
+
+func TestOperatorAuthorisationVectors(t *testing.T) {
+	schemas := loadSchemas(t)
+	vecs := loadVectorFile(t, "operator-authorisation-vectors.json")
+	requireVectorNames(t, "operator-authorisation-vectors.json", vecs,
+		"valid-authorisation", "valid-lifetime-900", "boundary-expires-plus-120",
+		"tampered-signature", "wrong-payload-type-catalogue", "wrong-payload-type-job",
+		"two-signatures", "zero-signatures", "non-canonical-base64", "oversized-payload",
+		"unknown-payload-field", "malformed-uuid", "malformed-nonce", "lifetime-901",
+		"unknown-key", "revoked-anchor", "operator-key-id-mismatch",
+		"wrong-machine", "wrong-job", "wrong-command", "digest-mismatch",
+		"catalogue-version-differs-from-job", "catalogue-version-differs-from-snapshot",
+		"window-not-contained", "expired", "not-yet-valid")
+	if len(vecs) != 26 {
+		t.Fatalf("operator-authorisation vectors = %d, want 26", len(vecs))
+	}
+	for _, v := range vecs {
+		got, err := processOperatorAuthorisation(schemas, v)
+		checkVerdict(t, "operator-authorisation-vectors.json", v, got, err)
+	}
 }
 
 // --- OpenAPI check -------------------------------------------------------------
@@ -1321,7 +1464,7 @@ func TestOpenAPI(t *testing.T) {
 	}
 }
 
-func TestRegistryTableExact33(t *testing.T) {
+func TestRegistryTableExact46(t *testing.T) {
 	text := string(readFile(t, "README.md"))
 	start := strings.Index(text, "## 10.")
 	if start < 0 {
@@ -1346,16 +1489,16 @@ func TestRegistryTableExact33(t *testing.T) {
 		code := strings.Trim(strings.TrimSpace(parts[1]), "`")
 		codes[code] = true
 	}
-	if len(codes) != 33 {
-		t.Fatalf("registry table lists %d codes, want 33: %v", len(codes), codes)
+	if len(codes) != 46 {
+		t.Fatalf("registry table lists %d codes, want 46: %v", len(codes), codes)
 	}
-	for code := range registry33 {
+	for code := range registry46 {
 		if !codes[code] {
 			t.Errorf("registry table missing code %s", code)
 		}
 	}
 	for code := range codes {
-		if !registry33[code] {
+		if !registry46[code] {
 			t.Errorf("registry table has unexpected code %s", code)
 		}
 	}

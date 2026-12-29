@@ -33,6 +33,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/identity"
 	"github.com/k9fr4n/sealrun/agent/internal/jobs"
 	"github.com/k9fr4n/sealrun/agent/internal/jobstate"
+	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/policy"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
@@ -670,6 +671,14 @@ func (l *managedLoop) JobCounters() (completed, rejected, failed uint64) {
 
 func (l *managedLoop) OnCatalogueHint(hint uint64) { l.syncer.OnCatalogueHint(hint) }
 
+// OperatorAuthorisationAdvertised reports the phase-3 heartbeat
+// capability hint from the poller (non-revoked operator anchor
+// provisioned and policy mode operate). Transport treats it as a
+// hint only.
+func (l *managedLoop) OperatorAuthorisationAdvertised() bool {
+	return l.poller.OperatorAuthorisationAdvertised()
+}
+
 func (l *managedLoop) Run(ctx context.Context) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -815,23 +824,50 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 		AgentVersion:  buildinfo.Version,
 	})
 	adapter := newManagedStore(pre.store, runnerInst, deps.Audit, policyPath, deps.Stderr)
+	// Phase-3 operator authorisation (local files only): anchors
+	// from <config>/operator-trust.json (absent = no anchor;
+	// malformed = flagged invalid, read-only continues) and the
+	// persistent replay store under the state directory
+	// (corrupt = flagged, read-only continues). No sensitive
+	// next stage is wired in production in this issue: the
+	// production registry implements no sensitive command, so
+	// sensitive jobs refuse before dispatch, and a verified
+	// sensitive job would still execute nothing here.
+	operatorTrustPath := filepath.Join(deps.ConfigDir, paths.OperatorTrustFileName)
+	anchorLoader := func() *operatorauth.AnchorStore {
+		// Reloaded fresh once per batch by the poller (like
+		// policy), so local provisioning/revocation applies
+		// without a restart; a malformed reload returns the
+		// flagged-invalid store and fails sensitive work closed.
+		store, err := operatorauth.LoadAnchors(operatorTrustPath)
+		if err != nil {
+			fmt.Fprintf(deps.Stderr, "sealrun serve: %s: operator trust store is invalid; sensitive work disabled\n", rejection.CodeOf(err))
+		}
+		return store
+	}
+	operatorReplay, replayErr := operatorauth.OpenReplayStore(deps.StateDir, deps.Now)
+	if replayErr != nil {
+		fmt.Fprintf(deps.Stderr, "sealrun serve: %s: operator authorisation replay store is invalid; sensitive work disabled\n", rejection.CodeOf(replayErr))
+	}
 	poller, err := jobs.NewPoller(jobs.Deps{
-		Client:              deps.Client,
-		Store:               adapter,
-		Audit:               deps.Audit,
-		MachineID:           pre.machineID,
-		JobSigningPublicKey: pre.jobPub,
-		JobSigningKeyID:     pre.jobKeyID,
-		Holder:              syncer,
-		SyncTrigger:         syncer,
-		Registry:            registry,
-		PolicyPath:          policyPath,
-		Config:              deps.Config,
-		Stderr:              deps.Stderr,
-		Now:                 deps.Now,
-		BackoffRand:         deps.BackoffRand,
-		JitterRand:          deps.JitterRand,
-		GracePeriod:         deps.GracePeriod,
+		Client:               deps.Client,
+		Store:                adapter,
+		Audit:                deps.Audit,
+		MachineID:            pre.machineID,
+		JobSigningPublicKey:  pre.jobPub,
+		JobSigningKeyID:      pre.jobKeyID,
+		Holder:               syncer,
+		SyncTrigger:          syncer,
+		Registry:             registry,
+		PolicyPath:           policyPath,
+		Config:               deps.Config,
+		Stderr:               deps.Stderr,
+		Now:                  deps.Now,
+		BackoffRand:          deps.BackoffRand,
+		JitterRand:           deps.JitterRand,
+		GracePeriod:          deps.GracePeriod,
+		OperatorAnchorLoader: anchorLoader,
+		OperatorReplay:       operatorReplay,
 	})
 	if err != nil {
 		return nil, err

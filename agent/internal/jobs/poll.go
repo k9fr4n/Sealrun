@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
 )
 
@@ -171,10 +172,27 @@ func (p *Poller) addAccepted() {
 	p.status.JobsAccepted++
 }
 
+// sensitiveRefusalCodes are the phase-3 operator-authorisation
+// refusal codes counted separately in SensitiveRefusals status.
+// Sensitive jobs refused earlier (policy/parameters/state codes)
+// are counted in JobsRejected, which covers every code.
+var sensitiveRefusalCodes = map[string]bool{
+	rejection.CodeOperatorAuthorisationMissing:    true,
+	rejection.CodeOperatorAuthorisationInvalid:    true,
+	rejection.CodeOperatorAuthorisationUnknownKey: true,
+	rejection.CodeOperatorAuthorisationExpired:    true,
+	rejection.CodeOperatorAuthorisationMismatch:   true,
+	rejection.CodeOperatorAuthorisationReplayed:   true,
+	rejection.CodeTrustAnchorRevoked:              true,
+}
+
 func (p *Poller) addRejected(code string) {
 	p.statusMu.Lock()
 	defer p.statusMu.Unlock()
 	p.status.JobsRejected[code]++
+	if sensitiveRefusalCodes[code] {
+		p.status.SensitiveRefusals[code]++
+	}
 }
 
 func (p *Poller) addDuplicate() {

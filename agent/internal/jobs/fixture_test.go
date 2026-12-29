@@ -46,6 +46,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/commands/systeminfo"
 	"github.com/k9fr4n/sealrun/agent/internal/config"
 	"github.com/k9fr4n/sealrun/agent/internal/identity"
+	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
 )
@@ -585,6 +586,13 @@ type env struct {
 	// storeOverride, when set, replaces store (nil-store test uses
 	// direct NewPoller calls instead).
 	storeOverride Store
+	// Operator-authorisation wiring (phase-3 tests); nil means
+	// the phase-2 shape (no anchors, no replay store, no next
+	// stage).
+	operatorAnchors      *operatorauth.AnchorStore
+	operatorAnchorLoader func() *operatorauth.AnchorStore
+	operatorReplay       *operatorauth.ReplayStore
+	sensitiveNext        operatorauth.NextStage
 }
 
 const testNowText = "2026-12-29T10:05:00Z"
@@ -732,20 +740,24 @@ func (e *env) buildPollerClient(t *testing.T, client *transport.Client) *Poller 
 		jobPub = e.pollerJobPub
 	}
 	p, err := NewPoller(Deps{
-		Client:              client,
-		Store:               store,
-		Audit:               auditW,
-		MachineID:           machineID,
-		JobSigningPublicKey: jobPub,
-		JobSigningKeyID:     jobKeyID,
-		Holder:              e.source,
-		SyncTrigger:         e.trigger,
-		Registry:            e.registry,
-		PolicyPath:          e.policyPath,
-		Config:              e.cfg,
-		Stderr:              e.stderr,
-		Now:                 e.nowFn,
-		GOOS:                e.goos,
+		Client:               client,
+		Store:                store,
+		Audit:                auditW,
+		MachineID:            machineID,
+		JobSigningPublicKey:  jobPub,
+		JobSigningKeyID:      jobKeyID,
+		Holder:               e.source,
+		SyncTrigger:          e.trigger,
+		Registry:             e.registry,
+		PolicyPath:           e.policyPath,
+		Config:               e.cfg,
+		Stderr:               e.stderr,
+		Now:                  e.nowFn,
+		GOOS:                 e.goos,
+		OperatorAnchors:      e.operatorAnchors,
+		OperatorAnchorLoader: e.operatorAnchorLoader,
+		OperatorReplay:       e.operatorReplay,
+		SensitiveNext:        e.sensitiveNext,
 	})
 	if err != nil {
 		t.Fatal(err)

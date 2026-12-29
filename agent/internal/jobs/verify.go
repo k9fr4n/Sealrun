@@ -13,9 +13,17 @@
 //	                                    command_not_in_catalogue
 //	9 implemented in the registry       command_not_implemented
 //	10 platform supported               platform_not_supported
-//	11 local policy (fresh per batch)   policy_* codes
+//	11a local policy loads; allowlisted policy_missing / invalid /
+//	  command_not_allowed
+//	11b sensitive + mode not operate    policy_sensitive_not_authorised
 //	12 parameters satisfy the schema    parameters_invalid
-//	13 hand to the Store                store outcomes
+//	  (+ canonical digest for sensitive commands)
+//	13 authorisation presence           missing / mismatch
+//	14-19 envelope, anchor, signature,  invalid / unknown_key /
+//	  payload, binding, temporal        revoked / mismatch / expired
+//	20-21 replay check + reservation    replayed / job_state_invalid
+//	13 hand read-only jobs to the Store; verified sensitive jobs
+//	  to the NextStage (step 21)        store/next-stage outcomes
 //
 // One catalogue snapshot is captured at batch start (the pinned
 // step-8 re-capture after a triggered sync is the only
@@ -29,6 +37,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -36,6 +45,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
 	"github.com/k9fr4n/sealrun/agent/internal/cataloguesync"
+	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
 	"github.com/k9fr4n/sealrun/agent/internal/policy"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 )
@@ -57,6 +67,22 @@ type batchState struct {
 	policyLoaded bool
 	policy       *policy.Policy
 	policyCode   string // load-failure code, "" when loaded
+	allowedSet   map[string]struct{}
+
+	anchorsLoaded bool
+	anchors       *operatorauth.AnchorStore
+}
+
+// anchorsFor returns the operator anchor store for this batch,
+// loading it fresh (once per batch) when a loader is wired, so
+// local provisioning/revocation applies from the next batch.
+func (bs *batchState) anchorsFor(p *Poller) *operatorauth.AnchorStore {
+	if !bs.anchorsLoaded {
+		bs.anchorsLoaded = true
+		bs.anchors = p.currentAnchors()
+		p.updateOperatorAnchorCounts(bs.anchors)
+	}
+	return bs.anchors
 }
 
 func (bs *batchState) policyFor(p *Poller) (*policy.Policy, string) {
@@ -71,6 +97,17 @@ func (bs *batchState) policyFor(p *Poller) (*policy.Policy, string) {
 			bs.policyCode = code
 		} else {
 			bs.policy = pol
+			bs.allowedSet = make(map[string]struct{}, len(pol.AllowedCommands()))
+			for _, id := range pol.AllowedCommands() {
+				bs.allowedSet[id] = struct{}{}
+			}
+			// Keep the cached status capability honest against
+			// the policy in force for this batch.
+			p.statusMu.Lock()
+			p.status.OperatorCapabilityAdvertised =
+				p.currentAnchors().NonRevokedCount() > 0 &&
+					pol.Mode() == policy.ModeOperate
+			p.statusMu.Unlock()
 		}
 	}
 	return bs.policy, bs.policyCode
@@ -82,9 +119,14 @@ func (bs *batchState) policyFor(p *Poller) (*policy.Policy, string) {
 type verdict struct {
 	rejected bool
 	code     string
-	detail   string // stderr-only distinction (step 6), never a new code
+	detail   string // stderr-only distinction (steps 6/19), never a new code
 	step     int
 	payload  *jobPayload
+	// sensitive marks a verified sensitive job (steps 13-21
+	// passed); verifiedSensitive is its step-21 hand-over.
+	sensitive         bool
+	verifiedSensitive *operatorauth.VerifiedSensitive
+	opKeyID           string // operator key id for stderr, when known
 	// catVersion is the snapshot version for audit: set only
 	// when step 8 was reached with a snapshot in force.
 	catVersion uint64
@@ -167,6 +209,26 @@ func (p *Poller) processBatch(ctx context.Context, envelopes [][]byte) batchOutc
 				return batchOutcome{outcome: "audit_unavailable"}
 			}
 			p.logRejection(v)
+			continue
+		}
+		if v.sensitive {
+			// Step 21 hand-over: the authorisation is already
+			// reserved and burned whatever happens next. With
+			// no next stage wired (production in this issue) or
+			// a next-stage error the job is deferred, never
+			// executed here.
+			if p.sensitiveNext == nil {
+				p.logLine(fmt.Sprintf("sensitive job %s verified but no next stage is wired; not executed", v.payload.JobID))
+				p.addDeferred(1)
+				continue
+			}
+			if err := p.sensitiveNext.ReceiveSensitive(ctx, *v.verifiedSensitive); err != nil {
+				p.logLine(fmt.Sprintf("sensitive job %s deferred (next stage unavailable)", v.payload.JobID))
+				p.addDeferred(1)
+				continue
+			}
+			p.addAccepted()
+			p.addSensitiveAccepted()
 			continue
 		}
 		admission, err := p.store.Admit(ctx, v.job)
@@ -252,10 +314,18 @@ func (p *Poller) rejectWholeBatch(realStart time.Time) batchOutcome {
 // job_id appears only for authenticated payloads (steps 5+),
 // where it is a verified identifier.
 func (p *Poller) logRejection(v verdict) {
+	// Stderr carries reason codes and the public operator key id
+	// only: never parameter values, payload bytes, secrets or the
+	// nonce.
 	if v.step >= 5 && v.payload != nil {
-		if v.detail != "" {
+		switch {
+		case v.detail != "" && v.opKeyID != "":
+			p.logLine(fmt.Sprintf("job %s rejected (%s: %s, operator_key_id %s)", v.payload.JobID, v.code, v.detail, v.opKeyID))
+		case v.detail != "":
 			p.logLine(fmt.Sprintf("job %s rejected (%s: %s)", v.payload.JobID, v.code, v.detail))
-		} else {
+		case v.opKeyID != "":
+			p.logLine(fmt.Sprintf("job %s rejected (%s, operator_key_id %s)", v.payload.JobID, v.code, v.opKeyID))
+		default:
 			p.logLine(fmt.Sprintf("job %s rejected (%s)", v.payload.JobID, v.code))
 		}
 		return
@@ -361,6 +431,17 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 		return r
 	}
+	if catCmd.Risk == "sensitive" {
+		// From here the catalogue risk is known: a sensitive
+		// job's audit digest is the canonical effective-
+		// parameter digest whenever the presented parameters
+		// canonicalise (it equals the authorisation digest
+		// once step 12 validates them). Read-only jobs keep
+		// the phase-2 raw-bytes digest unchanged.
+		if digest, _, err := operatorauth.ParametersDigest(payload.Parameters); err == nil {
+			payload.ParametersSHA256 = digest
+		}
+	}
 	// Step 9: implemented in the binary registry.
 	if _, implemented := p.registry.Lookup(payload.CommandID); !implemented {
 		r := reject(rejection.CodeCommandNotImplemented, 9)
@@ -374,12 +455,10 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 		return r
 	}
-	// Step 11: local policy, loaded fresh for this batch.
-	// Sensitive refusal precedes Authorize's listed check so a
-	// sensitive command is refused with
-	// policy_sensitive_not_authorised in both modes, listed or
-	// not (the pinned rule); Authorize decides every other
-	// case. A load failure rejects with its policy code.
+	// Step 11a: local policy, loaded fresh for this batch; the
+	// allowlist is checked first, before any sensitive-mode or
+	// authorisation check. A load failure rejects with its
+	// policy code.
 	pol, policyCode := bs.policyFor(p)
 	if policyCode != "" {
 		r := reject(policyCode, 11)
@@ -391,39 +470,141 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 		return r
 	}
-	if catCmd.Risk == "sensitive" {
+	if _, allowed := bs.allowedSet[payload.CommandID]; !allowed {
+		r := reject(rejection.CodePolicyCommandNotAllowed, 11)
+		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+		return r
+	}
+	// Step 11b: a sensitive command in a non-operate mode is
+	// refused here, before parameters or any authorisation
+	// parsing. Read-only mode always refuses sensitive work.
+	if catCmd.Risk == "sensitive" && pol.Mode() != policy.ModeOperate {
 		r := reject(rejection.CodePolicySensitiveNotAuthorised, 11)
 		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 		return r
 	}
-	decision, authErr := pol.Authorize(catCmd)
-	if authErr != nil || !decision.Allowed {
-		code := decision.ReasonCode
-		if code == "" {
-			code = rejection.CodeOf(authErr)
+	if catCmd.Risk != "sensitive" {
+		// Read-only path: policy.Authorize keeps its pinned
+		// decision (the allowlist was just re-checked above, so
+		// it allows). Sensitive+operate deliberately does not
+		// go through Authorize, which refuses every sensitive
+		// command in this version; steps 13-21 decide instead.
+		decision, authErr := pol.Authorize(catCmd)
+		if authErr != nil || !decision.Allowed {
+			code := decision.ReasonCode
+			if code == "" {
+				code = rejection.CodeOf(authErr)
+			}
+			switch code {
+			case rejection.CodePolicyMissing,
+				rejection.CodePolicyCommandNotAllowed,
+				rejection.CodePolicySensitiveNotAuthorised:
+				// pinned step-11 codes, used as-is
+			default:
+				code = rejection.CodePolicyInvalid
+			}
+			r := reject(code, 11)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
 		}
-		switch code {
-		case rejection.CodePolicyMissing,
-			rejection.CodePolicyCommandNotAllowed,
-			rejection.CodePolicySensitiveNotAuthorised:
-			// pinned step-11 codes, used as-is
-		default:
-			code = rejection.CodePolicyInvalid
-		}
-		r := reject(code, 11)
-		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
-		return r
 	}
-	// Step 12: parameters against the catalogue schema.
+	// Step 12: parameters against the catalogue schema, then
+	// (sensitive only) the canonical effective-parameter digest.
+	// A non-integer number in sensitive parameters has no
+	// canonical form and is parameters_invalid here, before any
+	// authorisation check.
 	if err := catalogue.ValidateParameters(catCmd.Parameters, payload.Parameters); err != nil {
 		r := reject(rejection.CodeParametersInvalid, 12)
 		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 		return r
 	}
+	var canonicalDigest string
+	var canonicalBytes []byte
+	if catCmd.Risk == "sensitive" {
+		digest, canonical, err := operatorauth.ParametersDigest(payload.Parameters)
+		if err != nil {
+			r := reject(rejection.CodeParametersInvalid, 12)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
+		}
+		canonicalDigest = digest
+		canonicalBytes = canonical
+		payload.ParametersSHA256 = digest
+	}
+	// Step 13: authorisation presence. Read-only with an
+	// authorisation is a mismatch (never silently ignored);
+	// sensitive without one is missing. Null already failed
+	// step 4 as job_invalid.
+	if catCmd.Risk != "sensitive" && payload.OperatorAuthorisationPresent {
+		r := reject(rejection.CodeOperatorAuthorisationMismatch, 13)
+		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+		return r
+	}
+	if catCmd.Risk == "sensitive" && !payload.OperatorAuthorisationPresent {
+		r := reject(rejection.CodeOperatorAuthorisationMissing, 13)
+		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+		return r
+	}
+	if catCmd.Risk == "sensitive" {
+		// Steps 14-21: envelope, anchor, signature, payload,
+		// binding, temporal, replay check and reservation.
+		binding := operatorauth.Binding{
+			MachineID:           p.machine,
+			JobID:               payload.JobID,
+			CommandID:           payload.CommandID,
+			ParametersSHA256:    canonicalDigest,
+			CatalogueVersion:    snap.Version,
+			JobCatalogueVersion: payload.CatalogueVersion,
+			JobIssuedAt:         payload.IssuedAt,
+			JobExpiresAt:        payload.ExpiresAt,
+		}
+		verified, failure := operatorauth.VerifyAndReserve(
+			payload.OperatorAuthorisation, bs.anchorsFor(p), p.operatorReplay, binding, now)
+		if failure != nil {
+			r := reject(failure.Code, 14)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			r.detail = failure.Detail
+			r.opKeyID = failure.OperatorKeyID
+			return r
+		}
+		v.step = 21
+		v.catVersion = snap.Version
+		v.sensitive = true
+		v.opKeyID = verified.KeyID
+		v.verifiedSensitive = p.verifiedSensitive(payload, env, snap, canonicalBytes, canonicalDigest, verified, now, pol, catCmd)
+		return v
+	}
 	v.step = 12
 	v.catVersion = snap.Version
 	v.job = p.verifiedJob(payload, env, snap, pol, catCmd, now)
 	return v
+}
+
+// verifiedSensitive builds the step-21 hand-over value.
+func (p *Poller) verifiedSensitive(payload *jobPayload, env *envelope, snap *cataloguesync.Snapshot, canonical []byte, digest string, verified *operatorauth.Verified, now time.Time, pol *policy.Policy, catCmd catalogue.Command) *operatorauth.VerifiedSensitive {
+	vj := p.verifiedJob(payload, env, snap, pol, catCmd, now)
+	ap := verified.Payload
+	return &operatorauth.VerifiedSensitive{
+		JobID:                  payload.JobID,
+		MachineID:              payload.MachineID,
+		CommandID:              payload.CommandID,
+		Parameters:             append(json.RawMessage(nil), payload.Parameters...),
+		CanonicalParameters:    append([]byte(nil), canonical...),
+		ParametersSHA256:       digest,
+		CatalogueVersion:       snap.Version,
+		JobCatalogueVersion:    payload.CatalogueVersion,
+		AuthorisationID:        ap.AuthorisationID,
+		Nonce:                  ap.Nonce,
+		OperatorKeyID:          ap.OperatorKeyID,
+		AuthorisationIssuedAt:  ap.IssuedAt,
+		AuthorisationExpiresAt: ap.ExpiresAt,
+		JobIssuedAt:            payload.IssuedAt,
+		JobExpiresAt:           payload.ExpiresAt,
+		SignerKeyID:            p.jobKeyID,
+		PayloadSHA256:          vj.PayloadSHA256,
+		EffectiveTimeout:       vj.EffectiveTimeout,
+		ReceivedAt:             now,
+	}
 }
 
 // verifiedJob builds the step-13 hand-over value.

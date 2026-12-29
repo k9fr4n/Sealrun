@@ -96,7 +96,7 @@ func TestVerifyValidSeveralCommands(t *testing.T) {
 	schemaAllTypes := `{"type":"object","properties":{"name":{"type":"string","min_length":1,"max_length":8,"enum":["a","b"]},"count":{"type":"integer","minimum":0,"maximum":10},"ratio":{"type":"number","minimum":0.5,"maximum":2.5},"flag":{"type":"boolean"}},"required":["name","count"],"additional_properties":false}`
 	commands := "[" + joinParts(
 		`{"id":"system.info","platforms":["linux","windows","darwin"],"risk":"read-only","max_timeout_seconds":30,"parameters":`+emptySchemaRaw+`}`,
-		`{"id":"disk.list","platforms":["linux"],"risk":"sensitive","max_timeout_seconds":3600,"parameters":`+schemaAllTypes+`}`,
+		`{"id":"disk.list","platforms":["linux"],"risk":"read-only","max_timeout_seconds":3600,"parameters":`+schemaAllTypes+`}`,
 		`{"id":"net.check2","platforms":["darwin"],"risk":"read-only","max_timeout_seconds":1,"parameters":`+emptySchemaRaw+`}`,
 	) + "]"
 	payload := payloadWithCommands(7, "2026-06-01T12:00:00.123456Z", commands)
@@ -111,7 +111,10 @@ func TestVerifyValidSeveralCommands(t *testing.T) {
 	if !ok {
 		t.Fatal("Lookup(disk.list) missed")
 	}
-	if cmd.Risk != "sensitive" || cmd.MaxTimeoutSeconds != 3600 {
+	// disk.list is read-only here: the all-types schema carries a
+	// "number" property, which a sensitive schema may not admit
+	// (see TestVerifySensitiveNumberSchemaRejected).
+	if cmd.Risk != "read-only" || cmd.MaxTimeoutSeconds != 3600 {
 		t.Errorf("disk.list = %+v", cmd)
 	}
 	if len(cmd.Parameters.Properties) != 4 {
@@ -128,6 +131,21 @@ func TestVerifyValidSeveralCommands(t *testing.T) {
 	if err := ValidateParameters(cmd.Parameters, json.RawMessage(`{"name":"a","count":10,"ratio":2.5,"flag":true}`)); err != nil {
 		t.Errorf("ValidateParameters on parsed schema: %v", err)
 	}
+}
+
+// TestVerifySensitiveNumberSchemaRejected pins the phase-3 rule:
+// a sensitive command whose parameter schema admits a non-integer
+// number (a "number" property) is catalogue_invalid at catalogue
+// validation, however valid the signature. The same schema under
+// a read-only command verifies (covered by
+// TestVerifyValidSeveralCommands).
+func TestVerifySensitiveNumberSchemaRejected(t *testing.T) {
+	trust := defaultTrust(t)
+	schemaAllTypes := `{"type":"object","properties":{"name":{"type":"string"},"ratio":{"type":"number"}},"required":["name"],"additional_properties":false}`
+	commands := "[" + cmdWith(`"disk.wipe"`, `["linux"]`, `"sensitive"`, "30", schemaAllTypes) + "]"
+	payload := payloadWithCommands(7, "2026-06-01T12:00:00Z", commands)
+	cat, err := Verify(signedEnvelope(payload), trust)
+	assertRejected(t, cat, err, rejection.CodeCatalogueInvalid)
 }
 
 func joinParts(parts ...string) string { return strings.Join(parts, ",") }

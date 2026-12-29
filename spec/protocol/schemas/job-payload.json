@@ -11,7 +11,8 @@
     "issued_at": {"type": "string", "format": "date-time"},
     "expires_at": {"type": "string", "format": "date-time"},
     "catalogue_version": {"type": "integer", "minimum": 1},
-    "requested_timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600}
+    "requested_timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+    "operator_authorisation": {"$ref": "./schemas/operator-authorisation-envelope.json"}
   },
   "additionalProperties": false
 }

@@ -1,0 +1,18 @@
+{
+  "type": "object",
+  "required": ["protocol_version", "authorisation_id", "machine_id", "job_id", "command_id", "parameters_sha256", "catalogue_version", "issued_at", "expires_at", "nonce", "operator_key_id"],
+  "properties": {
+    "protocol_version": {"const": "1"},
+    "authorisation_id": {"type": "string", "format": "uuid"},
+    "machine_id": {"type": "string", "format": "uuid"},
+    "job_id": {"type": "string", "format": "uuid"},
+    "command_id": {"type": "string", "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+$", "maxLength": 64},
+    "parameters_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "catalogue_version": {"type": "integer", "minimum": 1},
+    "issued_at": {"type": "string", "format": "date-time"},
+    "expires_at": {"type": "string", "format": "date-time"},
+    "nonce": {"type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$"},
+    "operator_key_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}

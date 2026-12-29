@@ -1,0 +1,42 @@
+//go:build windows
+
+package helper
+
+import (
+	"fmt"
+	"path/filepath"
+
+	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
+	"github.com/k9fr4n/sealrun/agent/internal/paths"
+)
+
+// ProductionConfig resolves the pinned Windows locations and
+// identities: anchors/allowlist under
+// %ProgramData%\Sealrun\helper, state+audit under its state
+// subdirectory, pipe \\.\pipe\sealrun-helper, agent service
+// SID resolved from the NT SERVICE\Sealrun account name at
+// startup. The production controller is nil here, which
+// installs the fail-closed controller in NewServer.
+func ProductionConfig() (*Config, error) {
+	configDir, err := paths.HelperConfigDir()
+	if err != nil {
+		return nil, err
+	}
+	stateDir, err := paths.HelperStateDir()
+	if err != nil {
+		return nil, err
+	}
+	agentSID, err := lookupAccountSIDString(`NT SERVICE\Sealrun`)
+	if err != nil {
+		return nil, fmt.Errorf("agent service account NT SERVICE\\Sealrun cannot be resolved")
+	}
+	return &Config{
+		AnchorsPath:       filepath.Join(configDir, paths.HelperAnchorsFileName),
+		AllowlistPath:     filepath.Join(configDir, paths.HelperAllowlistFileName),
+		StatePath:         filepath.Join(stateDir, paths.HelperStateFileName),
+		AuditPath:         filepath.Join(stateDir, paths.HelperAuditFileName),
+		PipeName:          helperipc.WindowsPipePath,
+		AgentSID:          agentSID,
+		ExpectedImageName: "sealrun.exe",
+	}, nil
+}

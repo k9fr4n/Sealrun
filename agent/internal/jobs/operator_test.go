@@ -8,6 +8,7 @@ package jobs
 // sensitive next stage unless the case verifies.
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -42,6 +43,7 @@ func (f *fakeNextStage) ReceiveSensitive(_ context.Context, job operatorauth.Ver
 		return f.err
 	}
 	job.Parameters = append(json.RawMessage(nil), job.Parameters...)
+	job.OperatorAuthorisation = append(json.RawMessage(nil), job.OperatorAuthorisation...)
 	job.CanonicalParameters = append([]byte(nil), job.CanonicalParameters...)
 	f.jobs = append(f.jobs, job)
 	return nil
@@ -208,6 +210,12 @@ func TestOperatorValidVerifiesReservedAndHandedToNextStage(t *testing.T) {
 	}
 	if string(job.Parameters) != `{"count":3,"name":"svc"}` {
 		t.Errorf("raw parameters = %q", job.Parameters)
+	}
+	// Envelope transport (issue #40): the fake NextStage must
+	// receive the exact envelope bytes the job carried, so the
+	// privileged helper can re-verify from scratch over IPC.
+	if !bytes.Equal(job.OperatorAuthorisation, authEnv) {
+		t.Errorf("operator authorisation envelope = %q, want byte-identical %q", job.OperatorAuthorisation, authEnv)
 	}
 	if job.CatalogueVersion != 1 || job.JobCatalogueVersion != 1 {
 		t.Errorf("catalogue versions snapshot/job = %d/%d, want 1/1", job.CatalogueVersion, job.JobCatalogueVersion)

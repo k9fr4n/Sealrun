@@ -1,0 +1,72 @@
+//go:build linux
+
+package helper
+
+import (
+	"fmt"
+	"os"
+	"os/user"
+	"path/filepath"
+	"strconv"
+
+	"github.com/k9fr4n/sealrun/agent/internal/paths"
+)
+
+// ProductionConfig resolves the pinned Linux locations and
+// identities: anchors/allowlist under /etc/sealrun-helper,
+// state+audit under /var/lib/sealrun-helper, socket at
+// /run/sealrun-helper/helper.sock, agent uid/gid resolved from
+// the pinned sealrun account/group names. The production
+// controller is nil here, which installs the fail-closed
+// controller in NewServer. No environment variable is read
+// for any security decision.
+func ProductionConfig() (*Config, error) {
+	configDir, err := paths.HelperConfigDir()
+	if err != nil {
+		return nil, err
+	}
+	stateDir, err := paths.HelperStateDir()
+	if err != nil {
+		return nil, err
+	}
+	socketPath, err := paths.HelperSocketPath()
+	if err != nil {
+		return nil, err
+	}
+	agentUser, err := user.Lookup("sealrun")
+	if err != nil {
+		return nil, fmt.Errorf("agent account sealrun cannot be resolved")
+	}
+	agentUID, err := strconv.ParseUint(agentUser.Uid, 10, 32)
+	if err != nil {
+		return nil, fmt.Errorf("agent uid is malformed")
+	}
+	agentGroup, err := user.LookupGroup("sealrun")
+	if err != nil {
+		return nil, fmt.Errorf("agent group sealrun cannot be resolved")
+	}
+	agentGID, err := strconv.ParseUint(agentGroup.Gid, 10, 32)
+	if err != nil {
+		return nil, fmt.Errorf("agent gid is malformed")
+	}
+	// Ownership pin, as far as the running identity permits:
+	// group sealrun always; owner root when running as root,
+	// otherwise this process's uid (a dedicated helper user
+	// cannot chown to root — installed root ownership proof
+	// is deferred to Linux packaging, #42).
+	socketUID := int64(os.Geteuid())
+	if os.Geteuid() == 0 {
+		socketUID = 0
+	}
+	return &Config{
+		AnchorsPath:   filepath.Join(configDir, paths.HelperAnchorsFileName),
+		AllowlistPath: filepath.Join(configDir, paths.HelperAllowlistFileName),
+		StatePath:     filepath.Join(stateDir, paths.HelperStateFileName),
+		AuditPath:     filepath.Join(stateDir, paths.HelperAuditFileName),
+		SocketPath:    socketPath,
+		AgentUID:      uint32(agentUID),
+		AgentGID:      uint32(agentGID),
+		SocketUID:     socketUID,
+		SocketGID:     int64(agentGID),
+	}, nil
+}

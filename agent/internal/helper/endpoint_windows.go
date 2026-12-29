@@ -273,7 +273,13 @@ func (l *windowsListener) authenticate(handle uintptr) (PeerIdentity, bool) {
 	var pid uint32
 	r1, _, _ := procGetNamedPipeClientProcessID.Call(handle, uintptr(unsafe.Pointer(&pid)))
 	pidKnown := r1 != 0
+	if l.cfg.Stderr != nil {
+		fmt.Fprintf(l.cfg.Stderr, "sealrun-helper: authenticate stage pid=%d known=%v\n", pid, pidKnown)
+	}
 	r1, _, lerr := procImpersonateNamedPipeClient.Call(handle)
+	if l.cfg.Stderr != nil {
+		fmt.Fprintf(l.cfg.Stderr, "sealrun-helper: authenticate stage impersonate r1=%d errno=%d\n", r1, errnoCode(lerr))
+	}
 	if r1 == 0 {
 		return PeerIdentity{
 			Description: fmt.Sprintf("sid:unknown pid:%d", pid),
@@ -282,6 +288,9 @@ func (l *windowsListener) authenticate(handle uintptr) (PeerIdentity, bool) {
 		}, false
 	}
 	sidStr, sidErr := impersonatedTokenSIDString()
+	if l.cfg.Stderr != nil {
+		fmt.Fprintf(l.cfg.Stderr, "sealrun-helper: authenticate stage token sid=%q err=%v\n", sidStr, sidErr)
+	}
 	// Revert before any further work or return: the helper
 	// never acts while impersonating the client.
 	_, _, _ = procRevertToSelf.Call()
@@ -298,7 +307,11 @@ func (l *windowsListener) authenticate(handle uintptr) (PeerIdentity, bool) {
 		peer.detail = "peer SID mismatch"
 		return peer, false
 	}
-	if !checkProcessImage(pid, l.cfg.ExpectedImageName) {
+	imageOK := checkProcessImage(pid, l.cfg.ExpectedImageName)
+	if l.cfg.Stderr != nil {
+		fmt.Fprintf(l.cfg.Stderr, "sealrun-helper: authenticate stage image ok=%v expected=%q\n", imageOK, l.cfg.ExpectedImageName)
+	}
+	if !imageOK {
 		peer.detail = "process image mismatch"
 		return peer, false
 	}

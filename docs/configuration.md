@@ -1,16 +1,17 @@
 # Agent configuration and machine identity
 
-> **Status: local configuration and identity only.** This document
-> describes the agent configuration file and the machine identity
-> implemented for phase 2 (protocol v1 specification in
-> [`spec/protocol/`](../spec/protocol/README.md)). The agent can
-> validate its configuration and generate/load its machine identity
-> locally. **It still cannot enrol or talk to a server: there is no
-> enrolment, no network behaviour, no heartbeat and no job polling
-> yet, and nothing in this issue is deployable.** Enrolment is the
-> next phase-2 issue and will consume exactly the `config.Load`
-> loading, the `identity.Ensure`/`identity.Load` API and the file
-> layout pinned here.
+> **Status: local configuration and identity (plus enrolment).**
+> This document describes the agent configuration file and the
+> machine identity implemented for phase 2 (protocol v1
+> specification in [`spec/protocol/`](../spec/protocol/README.md)).
+> The agent can validate its configuration and generate/load its
+> machine identity locally, and can now enrol once via
+> `sealrun enrol` ([`docs/enrolment.md`](enrolment.md)), which
+> consumes exactly the `config.Load` loading, the
+> `identity.Ensure`/`identity.Load` API and the file layout pinned
+> here. **There is still no heartbeat, catalogue sync or job
+> polling, no server exists, and nothing in this repository is
+> deployable.**
 
 Referenced security context: threat model §2 (local private keys and
 local policy/state as assets), §3.5 (the local administrator who
@@ -29,10 +30,10 @@ files belong to the service account).
 | Windows | `%ProgramData%\Sealrun\config.yaml` | `%ProgramData%\Sealrun\state\` | `<state>\identity\` | `<state>\enrolment\` |
 | Linux | `/etc/sealrun/config.yaml` | `/var/lib/sealrun/` | `<state>/identity/` | `<state>/enrolment/` |
 
-- The enrolment directory *name* is pinned now so the enrolment
-  issue does not invent a variant. **Creating it is the enrolment
-  issue's job, not this issue's**: nothing here creates
-  `<state>/enrolment/`.
+- The enrolment directory *name* was pinned here so the enrolment
+  issue did not invent a variant. This issue creates nothing
+  there; `sealrun enrol` creates `<state>/enrolment/` atomically
+  (see [`docs/enrolment.md`](enrolment.md)).
 - Identity and enrolment directories are always derived below the
   state directory. They are deliberately **not** separately
   configurable, so identity material cannot be scattered by config.
@@ -175,9 +176,10 @@ never `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`. The proxy is an HTTP
 `CONNECT` tunnel (or its HTTPS equivalent): TLS remains end-to-end
 through it, the proxy sees no plaintext and holds no trust.
 Credentials in the proxy URL are out of phase 2 and rejected — a
-password in config would be a secret at rest. No proxy dialling
-exists yet in this issue; this section pins the configuration rule
-the transport issue will consume.
+password in config would be a secret at rest. The enrolment
+client dials through this proxy with an end-to-end TLS CONNECT
+tunnel (see [`docs/enrolment.md`](enrolment.md)); the later daemon
+transport will consume the same rule.
 
 ### Config cannot widen policy or trust
 
@@ -193,7 +195,9 @@ generation is local, random and persistent.
 
 ## CLI commands
 
-Exactly three phase-2 subcommands exist (plus the v0.1 `run`):
+Three local phase-2 subcommands exist in this document (plus the
+v0.1 `run`; `sealrun enrol` is documented in
+[`docs/enrolment.md`](enrolment.md)):
 
 ```text
 sealrun config validate [--config PATH]
@@ -222,9 +226,10 @@ for outcomes. Exit codes: `0` success, `3` rejection
   exit 0; `identity_missing` / `identity_invalid` are rejections,
   exit 3. It creates nothing, not even directories.
 - Unknown subcommands, flags and extra arguments are usage errors
-  (exit 2). In particular `sealrun enrol`, `sealrun serve` and
-  `sealrun status` remain unknown commands (exit 2) after this
-  issue; they are reserved for later issues and are not stubbed.
+  (exit 2). `sealrun enrol` now exists (see
+  [`docs/enrolment.md`](enrolment.md)); `sealrun serve` and
+  `sealrun status` remain unknown commands (exit 2), reserved for
+  later issues and not stubbed.
   `help`/`--help`/`--version` still read no files and create
   nothing.
 
@@ -366,18 +371,20 @@ enrolment may already have seen must not mutate):
 If the state directory is not writable by the service account,
 `identity init` fails with a clear rejection rather than
 escalating privileges or falling back to a world-writable
-location. Config and identity failures write no audit entries in
-this issue (audit extension belongs to enrolment and later
-issues); the CLI JSON on stdout is the operator-visible signal.
+location. The local config/identity commands write no audit
+entries; `sealrun enrol` failures are audited (see
+[`docs/enrolment.md`](enrolment.md)). For the local commands the
+CLI JSON on stdout is the operator-visible signal.
 
 ## What does not exist yet
 
-After this issue: no enrolment (no CSR is generated or stored, no
-token handling, no `sealrun enrol`), no HTTP/TLS/DNS/proxy
-dialling, no heartbeat/poll/catalogue fetch, no daemon or
-`sealrun serve`/`status`, no certificate storage, renewal or
-rotation, and no identity export/import or reset command. The
-agent remains unprivileged and shell-free (`os/exec` appears
-nowhere in the new packages), outbound-only by construction
-because it makes no connections at all. Nothing here is
-deployable against a phase-2 server.
+After this issue (plus enrolment): `sealrun enrol` exists — it
+generates a CSR (never stored), handles the token in memory only
+and stores the issued certificate/bundle under
+`<state>/enrolment/` — but there is still no heartbeat, polling
+or catalogue fetch, no daemon or `sealrun serve`/`status`, no
+certificate renewal/rotation (renewal is re-enrolment), and no
+identity export/import or reset command. The agent remains
+unprivileged and shell-free (`os/exec` appears nowhere in the
+new packages), outbound-only. Nothing here is deployable
+against a phase-2 server.

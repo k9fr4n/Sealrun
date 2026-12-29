@@ -7,7 +7,9 @@ fail-closed semantics, rotation, file handling, and its honest
 limitations. The audit log is what makes the trust chain provable:
 every execution and every rejection the runner produces appends
 exactly one structured entry, correlated by `job_id` to the result
-envelope.
+envelope. Phase-2 enrolment (`sealrun enrol`,
+[`docs/enrolment.md`](enrolment.md)) appends its own enrolment
+entries under the same schema (see "Enrolment entries" below).
 
 ## Schema (exact, versioned)
 
@@ -15,20 +17,20 @@ One JSON object per line, UTF-8, LF-terminated, fields always in
 this order (Go struct field order), **no `omitempty` anywhere**:
 every field is always present, with `0` / `""` / `[]` when not
 applicable, so readers never guess whether a field was forgotten.
-`schema_version` is always `1` in v0.1.
+`schema_version` is always `1` (unchanged by the phase-2 enrolment enum extension, which is an enum extension within the agent's own log, not a schema change).
 
 | Field | Type | Value |
 |---|---|---|
-| `schema_version` | int | always `1` in v0.1 |
+| `schema_version` | int | always `1` |
 | `ts` | string | completion time, UTC, `time.RFC3339Nano` format |
-| `job_id` | string | identical to the result envelope `job_id` (UUIDv4) |
-| `event` | string | `execution` \| `rejection` |
-| `command_id` | string | command ID as requested, verbatim (JSON-escaped) |
+| `job_id` | string | identical to the result envelope `job_id` (UUIDv4); `""` for enrolment entries |
+| `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` |
+| `command_id` | string | command ID as requested, verbatim (JSON-escaped); `""` for enrolment entries |
 | `catalogue_version` | uint64 | verified catalogue version, `0` if none verified |
 | `signer_key_id` | string | verified signer `keyid`, `""` if none |
 | `parameter_names` | []string | sorted parameter names, `[]` if none; never null |
 | `parameters_sha256` | string | lowercase hex SHA-256 of the raw params JSON, `""` only if no params bytes at all |
-| `status` | string | `success` \| `failed` \| `timeout` \| `rejected` (same vocabulary as the envelope) |
+| `status` | string | `success` \| `failed` \| `timeout` \| `rejected` (same vocabulary as the envelope; enrolment uses success/rejected/failed) |
 | `reason_code` | string | rejection/failure reason code, `""` on success only |
 | `exit_code` | int | identical to the envelope `exit_code` |
 | `duration_ms` | int64 | pipeline duration, milliseconds, ≥ 0 |
@@ -73,6 +75,9 @@ values (`job_id`, `status`, `reason_code`, `exit_code`).
 | Policy missing/invalid/not allowed/sensitive not authorised | rejection | rejected | the code | 3 |
 | Parameters invalid | rejection | rejected | `parameters_invalid` | 3 |
 | Job ID generation failure (zero UUID) | execution | failed | `execution_failed` | 1 |
+| Enrolment success | enrolment_success | success | `""` | 0 |
+| Enrolment trust/config/identity/token/response rejection | enrolment_failure | rejected | the code (`server_untrusted`, `config_missing`, `config_invalid`, `identity_invalid`, `enrolment_rejected`) | 3 |
+| Enrolment transport/local failure (single attempt) | enrolment_failure | failed | `enrolment_rejected` | 1 |
 
 The sole pinned exceptions:
 
@@ -86,12 +91,46 @@ The sole pinned exceptions:
   and the envelope says so — `failed` / `audit_unavailable` /
   exit 1, never an audited success and never an audited
   rejection. Result `data` already produced is still returned.
+- **Enrolment audit-open failure**: no entry can be written, so
+  there is none; the CLI outcome is `rejected` /
+  `audit_unavailable` / exit 3 and the token is not read
+  (pinned in enrolment.md). A config failure before a state
+  directory is known also writes no entry (see enrolment.md
+  step 1). **Enrolment success-audit-write failure** after the
+  artefacts were persisted: no successful entry exists, and the
+  CLI says so plainly (`audit_unavailable`, exit 1) instead of
+  claiming audited success.
 - **CLI usage errors** (exit 2), **help/version**: not pipeline
   outcomes — no entry, and no file is created.
 - **Pre-pipeline wiring failures** via the `ImmediateFailure`
   path (default-path resolution or registry registration failure,
   before any audit path is usable): no entry, no file.
 - **Process death mid-execution**: no entry. See Limitations.
+
+## Enrolment entries (phase 2)
+
+`sealrun enrol` writes **exactly one** entry per invocation that
+gets past audit-open, with the 14 fields above: `job_id: ""`,
+`command_id: ""`, `catalogue_version: 0`, `signer_key_id: ""`,
+`parameter_names: []`, `parameters_sha256: ""`,
+`status: "success"` for `enrolment_success` and `"rejected"`
+(trust/config/identity/token/response refusal) or `"failed"`
+(transport/local I/O) for `enrolment_failure`,
+`reason_code: ""` only on success else the exact registry code
+(pure transport and local persistence failures use
+`enrolment_rejected` with status `"failed"`), `exit_code`
+matching the CLI exit, measured `duration_ms`, the usual
+`agent_version` and RFC3339Nano `ts`. This one-shot
+administrator-invoked attempt is the single pinned exception to
+"transport failures are not rejections": that rule governs
+daemon polling (no audit spam per retry); an enrolment attempt
+is always audited exactly once. Token, CSR, certificate
+contents, job-signing key bytes and response bodies never
+appear (the job-signing key id lives in `enrolment.json` and
+the CLI success output, not here; `signer_key_id` stays `""`).
+The audit writer enforces the enrolment shape: enrolment
+events must carry empty `job_id`/`command_id`, while
+`execution`/`rejection` keep their non-empty rule.
 
 ## Fail-closed semantics
 

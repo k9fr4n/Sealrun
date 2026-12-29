@@ -720,7 +720,7 @@ Objective: connect an agent to any compatible server.
 
 - Minimal privileged helper (ADR 0003) and first sensitive commands.
 - Windows and Linux service packaging, non-privileged account.
-- Operator-signed authorisations.
+- Operator-signed authorisations. Specification and agent-side verification merged (phase 3, issue #39: DSSE envelope/payload, canonical parameter digest, local operator anchors, replay store, capability hint, 46-code registry); production `sealrun serve` still executes no sensitive command — the privileged helper and first sensitive command follow in later phase-3 issues.
 - Rotation and revocation.
 - Key management.
 - Log protection.

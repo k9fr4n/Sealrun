@@ -56,6 +56,29 @@ const (
 	CodeJobReplay           = "job_replay"
 	CodeJobStateInvalid     = "job_state_invalid"
 	CodeResultQueueFull     = "result_queue_full"
+
+	// Phase-3 codes, registered now as the complete closed set (46
+	// total) exactly as pinned in spec/protocol/README.md section 10.
+	// Defining a constant is not implementing the feature: the first
+	// producer of helper_unavailable/helper_rejected (privileged
+	// helper sibling), certificate_revoked (revocation sibling),
+	// update_invalid/update_rollback (signed-update sibling) and
+	// audit_chain_invalid (audit-chain sibling) is a later phase-3
+	// issue; this issue produces the six operator_authorisation_*
+	// codes and trust_anchor_revoked.
+	CodeOperatorAuthorisationMissing    = "operator_authorisation_missing"
+	CodeOperatorAuthorisationInvalid    = "operator_authorisation_invalid"
+	CodeOperatorAuthorisationUnknownKey = "operator_authorisation_unknown_key"
+	CodeOperatorAuthorisationExpired    = "operator_authorisation_expired"
+	CodeOperatorAuthorisationMismatch   = "operator_authorisation_mismatch"
+	CodeOperatorAuthorisationReplayed   = "operator_authorisation_replayed"
+	CodeHelperUnavailable               = "helper_unavailable"
+	CodeHelperRejected                  = "helper_rejected"
+	CodeTrustAnchorRevoked              = "trust_anchor_revoked"
+	CodeCertificateRevoked              = "certificate_revoked"
+	CodeUpdateInvalid                   = "update_invalid"
+	CodeUpdateRollback                  = "update_rollback"
+	CodeAuditChainInvalid               = "audit_chain_invalid"
 )
 
 // Error is a typed rejection carrying a stable reason code.

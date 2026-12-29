@@ -4,9 +4,14 @@
 //
 // The request carries exactly the pinned fields and nothing else:
 // no hostname, no IP addresses, no operating system, no parameter
-// values, no secrets, no enrolment token. Capabilities are exactly
-// ["heartbeat.v1"] in this phase; survey data is never announced
-// beyond liveness (threat model §5 metadata minimisation).
+// values, no secrets, no enrolment token. Capabilities are
+// ["heartbeat.v1"], plus the phase-3 "operator-authorisation.v1"
+// hint exactly when the status provider reports operator
+// authorisation is advertised (a non-revoked operator anchor is
+// provisioned and local policy mode is operate; see the jobs
+// package). The capability is a hint only and authorises nothing;
+// survey data is never announced beyond liveness (threat model
+// §5 metadata minimisation).
 package transport
 
 import (
@@ -110,6 +115,10 @@ func (c *Client) Heartbeat(ctx context.Context, provider StatusProvider, started
 		uptime = 0
 	}
 	completed, rejected, failed := provider.JobCounters()
+	capabilities := []string{"heartbeat.v1"}
+	if advertised, ok := provider.(interface{ OperatorAuthorisationAdvertised() bool }); ok && advertised.OperatorAuthorisationAdvertised() {
+		capabilities = append(capabilities, "operator-authorisation.v1")
+	}
 	body, err := json.Marshal(heartbeatRequestBody{
 		ProtocolVersion:  "1",
 		MachineID:        c.machineID,
@@ -121,7 +130,7 @@ func (c *Client) Heartbeat(ctx context.Context, provider StatusProvider, started
 			RejectedTotal:  rejected,
 			FailedTotal:    failed,
 		},
-		Capabilities: []string{"heartbeat.v1"},
+		Capabilities: capabilities,
 		SentAt:       now.UTC().Truncate(time.Second).Format(time.RFC3339),
 	})
 	if err != nil || len(body) > maxHeartbeatRequestBytes {

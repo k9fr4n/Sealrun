@@ -238,6 +238,19 @@ func decodeCommand(v any) (Command, error) {
 	if err != nil {
 		return Command{}, fmt.Errorf("parameters: %v", err)
 	}
+	if risk == "sensitive" {
+		// Phase 3 pin: a schema that would admit a non-integer
+		// number for a sensitive command is rejected at catalogue
+		// validation. The "number" property type admits
+		// non-integers and has no canonical form for the
+		// operator-authorisation parameter digest; sensitive
+		// schemas declare string, integer and boolean only.
+		for name, prop := range schema.Properties {
+			if prop.Type == "number" {
+				return Command{}, fmt.Errorf("parameters: sensitive property %q has type number, which admits non-integer values", name)
+			}
+		}
+	}
 	return Command{
 		ID:                id,
 		Platforms:         platforms,

@@ -38,6 +38,18 @@ const (
 	// issue does not invent a variant; creating that directory
 	// is the enrolment issue's job, not this package's.
 	EnrolmentDirName = "enrolment"
+
+	// OperatorTrustFileName is the operator trust-anchor store file
+	// inside a configuration directory (phase 3, issue #39). It is
+	// provisioned locally by an administrator only; packaging
+	// siblings install it root/administrator-owned beside the
+	// catalogue trust directory. Absence means no operator anchor
+	// is provisioned (read-only operation continues).
+	OperatorTrustFileName = "operator-trust.json"
+
+	// OperatorReplayFileName is the persistent operator-authorisation
+	// replay store file inside a state directory (phase 3, #39).
+	OperatorReplayFileName = "operator-authorisation-replay.json"
 )
 
 // ConfigFile returns the configuration file path inside configDir:

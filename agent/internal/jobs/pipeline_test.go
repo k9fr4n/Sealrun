@@ -134,7 +134,9 @@ func TestPolicyCases(t *testing.T) {
 			envelope: func(t *testing.T, e *env) []byte {
 				return e.validEnvelope(t, mutateMap(nil, "command_id", "test.sensitive"))
 			},
-			code: rejection.CodePolicySensitiveNotAuthorised, shape: "auth", catVer: 1, commandID: "test.sensitive",
+			// Phase-3 pin (steps 11a-13): operate + allowlisted
+			// passes policy, then absence is missing.
+			code: rejection.CodeOperatorAuthorisationMissing, shape: "auth", catVer: 1, commandID: "test.sensitive",
 		},
 		{
 			name: "sensitive unlisted read-only",
@@ -145,7 +147,7 @@ func TestPolicyCases(t *testing.T) {
 			envelope: func(t *testing.T, e *env) []byte {
 				return e.validEnvelope(t, mutateMap(nil, "command_id", "test.sensitive"))
 			},
-			code: rejection.CodePolicySensitiveNotAuthorised, shape: "auth", catVer: 1, commandID: "test.sensitive",
+			code: rejection.CodePolicyCommandNotAllowed, shape: "auth", catVer: 1, commandID: "test.sensitive",
 		},
 		{
 			name: "sensitive unlisted operate",
@@ -156,7 +158,7 @@ func TestPolicyCases(t *testing.T) {
 			envelope: func(t *testing.T, e *env) []byte {
 				return e.validEnvelope(t, mutateMap(nil, "command_id", "test.sensitive"))
 			},
-			code: rejection.CodePolicySensitiveNotAuthorised, shape: "auth", catVer: 1, commandID: "test.sensitive",
+			code: rejection.CodePolicyCommandNotAllowed, shape: "auth", catVer: 1, commandID: "test.sensitive",
 		},
 		{
 			name: "policy missing",

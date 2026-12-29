@@ -1,8 +1,9 @@
 // Strict job payload decoding (pipeline step 4).
 //
 // The decoded payload is one JSON object with exactly the
-// pinned fields (requested_timeout_seconds the only optional
-// one), strictly decoded: duplicate keys at any depth, unknown
+// pinned fields (requested_timeout_seconds and the phase-3
+// operator_authorisation envelope the only optional ones),
+// strictly decoded: duplicate keys at any depth, unknown
 // fields, trailing data, null required fields, wrong types and
 // non-integer number forms all reject as job_invalid. Field
 // rules: protocol_version exactly "1", UUIDv4 lowercase
@@ -37,6 +38,12 @@ type jobPayload struct {
 	Nonce            string
 	CatalogueVersion uint64 // minimum catalogue version (job field)
 	RequestedTimeout *int64
+	// OperatorAuthorisation is the exact raw embedded envelope
+	// object bytes (phase 3 additive field), present only when
+	// the field was supplied. A null value never reaches here:
+	// it is job_invalid at step 4 by the object-form check.
+	OperatorAuthorisation        json.RawMessage
+	OperatorAuthorisationPresent bool
 }
 
 var payloadFields = map[string]bool{
@@ -50,6 +57,7 @@ var payloadFields = map[string]bool{
 	"expires_at":                true,
 	"catalogue_version":         true,
 	"requested_timeout_seconds": true,
+	"operator_authorisation":    true,
 }
 
 var payloadRequired = []string{
@@ -132,6 +140,21 @@ func decodePayload(data []byte) (*jobPayload, bool) {
 	if !ok {
 		return nil, false
 	}
+	// Phase-3 additive carriage: when present the value must be
+	// a JSON object (the DSSE envelope). Null, arrays and scalars
+	// are job_invalid here, never absence. Envelope internals
+	// are judged only at pipeline steps 14-18, after signature
+	// and policy checks.
+	var operatorAuthorisation json.RawMessage
+	operatorPresent := false
+	if raw, present := fields["operator_authorisation"]; present {
+		trimmedOp := bytes.TrimSpace(raw)
+		if len(trimmedOp) == 0 || trimmedOp[0] != '{' {
+			return nil, false
+		}
+		operatorAuthorisation = append(json.RawMessage(nil), raw...)
+		operatorPresent = true
+	}
 	var requested *int64
 	if raw, present := fields["requested_timeout_seconds"]; present {
 		v, parsed := strictInt64Field(raw)
@@ -141,17 +164,19 @@ func decodePayload(data []byte) (*jobPayload, bool) {
 		requested = &v
 	}
 	return &jobPayload{
-		JobID:            jobID,
-		MachineID:        machineID,
-		CommandID:        commandID,
-		Parameters:       append(json.RawMessage(nil), paramsRaw...),
-		ParameterNames:   names,
-		ParametersSHA256: parametersSHA256(paramsRaw),
-		IssuedAt:         issuedAt,
-		ExpiresAt:        expiresAt,
-		Nonce:            nonce,
-		CatalogueVersion: catalogueVersion,
-		RequestedTimeout: requested,
+		JobID:                        jobID,
+		MachineID:                    machineID,
+		CommandID:                    commandID,
+		Parameters:                   append(json.RawMessage(nil), paramsRaw...),
+		ParameterNames:               names,
+		ParametersSHA256:             parametersSHA256(paramsRaw),
+		IssuedAt:                     issuedAt,
+		ExpiresAt:                    expiresAt,
+		Nonce:                        nonce,
+		CatalogueVersion:             catalogueVersion,
+		RequestedTimeout:             requested,
+		OperatorAuthorisation:        operatorAuthorisation,
+		OperatorAuthorisationPresent: operatorPresent,
 	}, true
 }
 

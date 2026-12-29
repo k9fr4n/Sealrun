@@ -45,6 +45,19 @@ func TestCodes(t *testing.T) {
 		{"job replay", CodeJobReplay, "job_replay"},
 		{"job state invalid", CodeJobStateInvalid, "job_state_invalid"},
 		{"result queue full", CodeResultQueueFull, "result_queue_full"},
+		{"operator authorisation missing", CodeOperatorAuthorisationMissing, "operator_authorisation_missing"},
+		{"operator authorisation invalid", CodeOperatorAuthorisationInvalid, "operator_authorisation_invalid"},
+		{"operator authorisation unknown key", CodeOperatorAuthorisationUnknownKey, "operator_authorisation_unknown_key"},
+		{"operator authorisation expired", CodeOperatorAuthorisationExpired, "operator_authorisation_expired"},
+		{"operator authorisation mismatch", CodeOperatorAuthorisationMismatch, "operator_authorisation_mismatch"},
+		{"operator authorisation replayed", CodeOperatorAuthorisationReplayed, "operator_authorisation_replayed"},
+		{"helper unavailable", CodeHelperUnavailable, "helper_unavailable"},
+		{"helper rejected", CodeHelperRejected, "helper_rejected"},
+		{"trust anchor revoked", CodeTrustAnchorRevoked, "trust_anchor_revoked"},
+		{"certificate revoked", CodeCertificateRevoked, "certificate_revoked"},
+		{"update invalid", CodeUpdateInvalid, "update_invalid"},
+		{"update rollback", CodeUpdateRollback, "update_rollback"},
+		{"audit chain invalid", CodeAuditChainInvalid, "audit_chain_invalid"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -52,6 +65,18 @@ func TestCodes(t *testing.T) {
 				t.Errorf("code = %q, want %q", tc.code, tc.want)
 			}
 		})
+	}
+	// The closed set is exactly 46 codes (19 v0.1 + 14 phase 2 + 13
+	// phase 3); this table is the only enumeration and must not drift.
+	if len(tests) != 46 {
+		t.Errorf("closed reason-code set = %d codes, want exactly 46", len(tests))
+	}
+	seen := make(map[string]bool, len(tests))
+	for _, tc := range tests {
+		if seen[tc.want] {
+			t.Errorf("duplicate reason code %q in closed set", tc.want)
+		}
+		seen[tc.want] = true
 	}
 }
 

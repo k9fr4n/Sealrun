@@ -623,10 +623,10 @@ func TestPhase2ReferenceServer(t *testing.T) {
 		heartbeatsBefore := len(srv.heartbeatLog())
 		payload, spec := buildJobPayload(t, p2JobSpec{MachineID: ag.machineID})
 		p2ServeBadJob(t, ag, signJob(t, srv, payload))
-		found := p2WaitAudit(t, ag, "policy_sensitive_not_authorised delivery", func(e auditEntryBody) bool {
-			return e.ReasonCode == "policy_sensitive_not_authorised" && e.JobID == spec.JobID
+		found := p2WaitAudit(t, ag, "operator_authorisation_missing delivery", func(e auditEntryBody) bool {
+			return e.ReasonCode == "operator_authorisation_missing" && e.JobID == spec.JobID
 		})
-		p2AssertDelivery(t, found[0], "policy_sensitive_not_authorised", spec.JobID, "system.info", srv.jobKeyID, 1, p2EmptyParamsHash())
+		p2AssertDelivery(t, found[0], "operator_authorisation_missing", spec.JobID, "system.info", srv.jobKeyID, 1, p2EmptyParamsHash())
 		p2ClearAndNextPoll(t, ag)
 		if n := len(auditMatching(ag.auditEntries(), func(e auditEntryBody) bool { return e.JobID == spec.JobID })); n != 1 {
 			t.Errorf("%s: delivery entries = %d, want exactly 1", t.Name(), n)

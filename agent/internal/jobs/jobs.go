@@ -50,6 +50,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/cataloguesync"
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
 	"github.com/k9fr4n/sealrun/agent/internal/config"
+	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
 	"github.com/k9fr4n/sealrun/agent/internal/policy"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
 )
@@ -192,6 +193,34 @@ type Deps struct {
 	// GOOS overrides the platform check (test seam); empty uses
 	// runtime.GOOS.
 	GOOS string
+	// OperatorAnchors is the locally provisioned operator trust
+	// store (phase 3). Nil means no anchor is provisioned:
+	// sensitive jobs then refuse operator_authorisation_missing
+	// or operator_authorisation_unknown_key exactly as pinned,
+	// and the heartbeat capability is omitted. Anchors are
+	// never accepted from the network. When
+	// OperatorAnchorLoader is set it replaces this static store:
+	// anchors are then reloaded fresh once per batch (like
+	// policy), so a locally provisioned anchor or revocation
+	// takes effect on the next batch without a restart, and a
+	// malformed reload fails closed for that batch.
+	OperatorAnchors *operatorauth.AnchorStore
+	// OperatorAnchorLoader, when set, supplies the current
+	// operator anchor store. It must return a store (possibly
+	// empty or flagged invalid), never nil-or-trust-on-error.
+	OperatorAnchorLoader func() *operatorauth.AnchorStore
+	// OperatorReplay is the persistent authorisation replay
+	// store. Nil (or a corrupt store) fails sensitive work
+	// closed with job_state_invalid at steps 20-21; read-only
+	// work is unaffected.
+	OperatorReplay *operatorauth.ReplayStore
+	// SensitiveNext is the step-21 sink for verified, reserved
+	// sensitive jobs. Nil is the production wiring in this
+	// issue: no sensitive executor exists, so a verified
+	// sensitive job in production cannot be dispatched (in
+	// practice production registries implement no sensitive
+	// command, so step 9 refuses first). Tests supply a fake.
+	SensitiveNext operatorauth.NextStage
 }
 
 // Poller polls GET /v1/jobs, verifies each batch sequentially in
@@ -220,6 +249,11 @@ type Poller struct {
 	timeout  time.Duration
 	backoff  transport.Backoff
 
+	operatorAnchors      *operatorauth.AnchorStore
+	operatorAnchorLoader func() *operatorauth.AnchorStore
+	operatorReplay       *operatorauth.ReplayStore
+	sensitiveNext        operatorauth.NextStage
+
 	jitterRand io.Reader
 	// minInterval is the poll floor across all triggers
 	// (schedule, hint, startup): no two poll starts are closer
@@ -247,6 +281,16 @@ type StatusSnapshot struct {
 	JobsDeferred        uint64
 	ConsecutiveFailures int
 	NextDelay           time.Duration
+	// Phase-3 operator-authorisation status (in-memory only):
+	// provisioned/revoked anchor counts, whether the
+	// operator-authorisation.v1 capability is currently
+	// advertised, sensitive refusals by reason code, and
+	// sensitive jobs handed to the next stage.
+	OperatorAnchorsProvisioned   uint64
+	OperatorAnchorsRevoked       uint64
+	OperatorCapabilityAdvertised bool
+	SensitiveRefusals            map[string]uint64
+	SensitiveAccepted            uint64
 }
 
 // NewPoller builds a Poller from deps, refusing a nil Store and
@@ -330,8 +374,16 @@ func NewPoller(deps Deps) (*Poller, error) {
 		goos:         goos,
 		grace:        grace,
 		triggerCh:    make(chan struct{}, 1),
+
+		operatorAnchors:      deps.OperatorAnchors,
+		operatorAnchorLoader: deps.OperatorAnchorLoader,
+		operatorReplay:       deps.OperatorReplay,
+		sensitiveNext:        deps.SensitiveNext,
 	}
 	p.status.JobsRejected = map[string]uint64{}
+	p.status.SensitiveRefusals = map[string]uint64{}
+	p.updateOperatorAnchorCounts(p.currentAnchors())
+	p.refreshOperatorCapability()
 	return p, nil
 }
 
@@ -344,7 +396,67 @@ func (p *Poller) Snapshot() StatusSnapshot {
 	for k, v := range p.status.JobsRejected {
 		out.JobsRejected[k] = v
 	}
+	out.SensitiveRefusals = make(map[string]uint64, len(p.status.SensitiveRefusals))
+	for k, v := range p.status.SensitiveRefusals {
+		out.SensitiveRefusals[k] = v
+	}
 	return out
+}
+
+// OperatorAuthorisationAdvertised reports whether the heartbeat
+// must advertise operator-authorisation.v1 right now: at least
+// one non-revoked operator anchor is provisioned and local
+// policy mode is operate (loaded fresh). It is a hint for the
+// server only; verification behaviour is identical either way.
+func (p *Poller) OperatorAuthorisationAdvertised() bool {
+	if p.currentAnchors().NonRevokedCount() == 0 {
+		return false
+	}
+	pol, err := p.loadPolicy()
+	if err != nil || pol == nil {
+		return false
+	}
+	return pol.Mode() == policy.ModeOperate
+}
+
+// refreshOperatorCapability updates the cached status value from
+// a best-effort policy load; a load failure caches false (the
+// capability is omitted whenever advertisement cannot be
+// justified).
+func (p *Poller) refreshOperatorCapability() {
+	advertised := p.OperatorAuthorisationAdvertised()
+	p.statusMu.Lock()
+	p.status.OperatorCapabilityAdvertised = advertised
+	p.statusMu.Unlock()
+}
+
+// currentAnchors returns the operator anchor store in force
+// now: the loader's fresh load when wired, else the static
+// store (possibly nil, which counts as no anchor provisioned).
+func (p *Poller) currentAnchors() *operatorauth.AnchorStore {
+	if p.operatorAnchorLoader != nil {
+		if store := p.operatorAnchorLoader(); store != nil {
+			return store
+		}
+	}
+	return p.operatorAnchors
+}
+
+func (p *Poller) updateOperatorAnchorCounts(store *operatorauth.AnchorStore) {
+	var provisioned, revoked int
+	if store != nil {
+		provisioned, revoked = store.Counts()
+	}
+	p.statusMu.Lock()
+	p.status.OperatorAnchorsProvisioned = uint64(provisioned)
+	p.status.OperatorAnchorsRevoked = uint64(revoked)
+	p.statusMu.Unlock()
+}
+
+func (p *Poller) addSensitiveAccepted() {
+	p.statusMu.Lock()
+	defer p.statusMu.Unlock()
+	p.status.SensitiveAccepted++
 }
 
 // JobCounters implements the shape of transport.StatusProvider's

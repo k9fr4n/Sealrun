@@ -1,14 +1,16 @@
 # mTLS transport and heartbeat (`sealrun serve`)
 
-> **Status: heartbeat only.** `sealrun serve` runs a foreground
-> daemon loop that heartbeats to the configured server over mTLS
-> (`POST /v1/heartbeat`). **It does not synchronise catalogues,
-> poll for jobs, execute anything from the network, or transmit
+> **Status: heartbeat + catalogue sync.** `sealrun serve` runs a
+> foreground daemon that heartbeats to the configured server over
+> mTLS (`POST /v1/heartbeat`) and synchronises its signed catalogue
+> beside the heartbeat loop (see
+> [`docs/catalogue-sync.md`](catalogue-sync.md)). **It still does
+> not poll for jobs, execute anything from the network, or transmit
 > results yet**, and **nothing in this repository is deployable**:
 > no server implementation exists here (the `httptest` fixtures in
-> tests are test-only and never shipped). Catalogue synchronisation
-> and job retrieval will travel over this same transport in later
-> phase-2 issues. Certificate renewal in phase 2 is explicit
+> tests are test-only and never shipped). Job retrieval will
+> travel over this same transport in a later phase-2 issue.
+> Certificate renewal in phase 2 is explicit
 > re-enrolment (`sealrun enrol --force-reenrol`); there is no
 > rotation, revocation checking, service packaging or Windows ACL
 > hardening yet (phase 3).
@@ -213,10 +215,14 @@ Response — exactly `protocol_version` and `server_time`
   regardless of configuration, then ±10% jitter is applied. A
   negative or non-integer hint is a protocol violation. Absent
   means the configured `polling.heartbeat_interval_seconds`.
-- `catalogue_version` / `jobs_available` are recorded in the
-  in-memory status and otherwise ignored in this issue (later
-  issues consume them with their own bounds). A lower catalogue
-  hint is never obeyed as a downgrade.
+- `catalogue_version` is consumed by the catalogue sync loop:
+  a hint above the snapshot version triggers a bounded sync
+  attempt (60-second minimum trigger interval; see
+  `catalogue-sync.md`); a hint at or below the local version
+  triggers nothing and is never obeyed as a downgrade.
+  `jobs_available` is recorded in the in-memory status and
+  otherwise ignored until the job issue consumes it with its own
+  bounds.
 
 Status is memory-only: no status file, no inbound endpoint.
 Operators read transitions from stderr (below).
@@ -243,9 +249,11 @@ with `job_id: ""`, `command_id: ""`, `catalogue_version: 0`,
 `parameters_sha256: ""`, measured `duration_ms`, and
 `reason_code` `server_untrusted` (once per refused attempt) or
 `identity_invalid` (once, when the client certificate expires
-mid-run, then exit 3). The audit writer accepts this empty shape
-for exactly those two reason codes; every other rejection keeps
-the v0.1 non-empty rule (see `docs/audit-log.md`). Transport
+mid-run, then exit 3). Catalogue sync refusals use the same empty
+shape for their six codes (see `docs/catalogue-sync.md`). The
+audit writer accepts this empty shape for exactly those eight
+reason codes; every other rejection keeps the v0.1 non-empty
+rule (see `docs/audit-log.md`). Transport
 failures, protocol violations and successful heartbeats write
 **no** entries — asserted by counting audit lines in tests.
 
@@ -259,7 +267,7 @@ certificate material or response bodies.
 
 | Line | Meaning | Operator action |
 |---|---|---|
-| `started (server <host>, heartbeat only)` | Loop entered with an immediate first heartbeat | — |
+| `started (server <host>, heartbeat only)` / `started (server <host>, heartbeat and catalogue sync)` | Loop entered with an immediate first heartbeat (and, when wired, catalogue startup load + immediate first sync) | — |
 | `heartbeat degraded (<kind>)` | First failure of a run (transport / protocol violation / untrusted) | Check reachability, clock, and server identity if untrusted repeats |
 | `server_untrusted (server <host>, <detail>)` | Per refused attempt; detail is a fixed token (`san-mismatch`, `certificate-chain`, `certificate-expired`, …) | The presented chain/name/expiry does not match the pinned bundle — investigate DNS/proxy/server provisioning; do not widen trust |
 | `clock skew beyond 300s (degraded)` | `server_time` skew beyond ±300s (transition only) | Fix the machine clock (`chronyc`/NTP); certificate checks depend on it |

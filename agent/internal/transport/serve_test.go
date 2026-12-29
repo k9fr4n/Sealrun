@@ -3,6 +3,7 @@ package transport
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -662,4 +663,101 @@ func TestServeNilProviderRefused(t *testing.T) {
 	if got := fx.requestCount(); got != 0 {
 		t.Errorf("server requests = %d, want 0", got)
 	}
+}
+
+// fakeCatalogueLoop is the test stand-in for the catalogue sync
+// loop: it records the startup-load/hint/run wiring Serve performs
+// and supplies a fixed provider version.
+type fakeCatalogueLoop struct {
+	mu        sync.Mutex
+	startedAt bool
+	hints     []uint64
+	ran       bool
+	version   uint64
+}
+
+func (f *fakeCatalogueLoop) CatalogueVersion() uint64 { return f.version }
+func (f *fakeCatalogueLoop) JobCounters() (uint64, uint64, uint64) {
+	return 0, 0, 0
+}
+func (f *fakeCatalogueLoop) StartupLoad() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.startedAt = true
+}
+func (f *fakeCatalogueLoop) Run(ctx context.Context) {
+	f.mu.Lock()
+	f.ran = true
+	f.mu.Unlock()
+	<-ctx.Done()
+}
+func (f *fakeCatalogueLoop) OnCatalogueHint(hint uint64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hints = append(f.hints, hint)
+}
+func (f *fakeCatalogueLoop) snapshot() (started bool, hints []uint64, ran bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.startedAt, append([]uint64(nil), f.hints...), f.ran
+}
+
+// TestServeWithCatalogueFactoryRunsSyncLoopAndHints proves the
+// additive wiring: StartupLoad runs before the loops, the factory
+// loop supplies the heartbeat catalogue version, heartbeat hints
+// reach OnCatalogueHint, and clean shutdown waits for both loops.
+func TestServeWithCatalogueFactoryRunsSyncLoopAndHints(t *testing.T) {
+	fx, ca, stateDir, _ := serveSetup(t, time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour))
+	fx.setBody(validHeartbeatResponseWithHint(time.Now(), 7))
+	cfg := testConfig(fx.url(), ca, stateDir)
+	cfg.Polling.HeartbeatIntervalSeconds = 1
+	var stderr bytes.Buffer
+	fake := &fakeCatalogueLoop{version: 9}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan int, 1)
+	go func() {
+		done <- Serve(ctx, ServeOptions{
+			Config:    cfg,
+			ConfigDir: t.TempDir(),
+			CatalogueFactory: func(deps ServeDeps) (CatalogueLoop, error) {
+				if deps.Client == nil || deps.Audit == nil || deps.ConfigDir == "" || deps.StateDir != stateDir {
+					t.Errorf("factory deps = %+v, want assembled client/audit/dirs", deps)
+				}
+				return fake, nil
+			},
+			Stderr: &stderr,
+		})
+	}()
+	waitFor(t, "startup load and first heartbeat", func() bool {
+		started, hints, _ := fake.snapshot()
+		return started && len(hints) >= 1 && fx.requestCount() >= 1
+	})
+	_, hints, _ := fake.snapshot()
+	if hints[0] != 7 {
+		t.Errorf("first hint = %d, want 7 from the heartbeat response", hints[0])
+	}
+	firstBody, _, _ := fx.snapshot()
+	if !strings.Contains(string(firstBody), `"catalogue_version":9`) {
+		t.Errorf("heartbeat body = %s, want provider version 9 from the factory loop", firstBody)
+	}
+	if !strings.Contains(stderr.String(), "heartbeat and catalogue sync") {
+		t.Errorf("stderr = %q, want catalogue sync startup line", stderr.String())
+	}
+	cancel()
+	select {
+	case code := <-done:
+		if code != ExitOK {
+			t.Fatalf("exit = %d, want 0", code)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Serve did not stop after cancellation")
+	}
+	if _, _, ran := fake.snapshot(); !ran {
+		t.Error("catalogue loop Run never ran beside the heartbeat loop")
+	}
+}
+
+func validHeartbeatResponseWithHint(serverTime time.Time, hint uint64) []byte {
+	return []byte(fmt.Sprintf(`{"protocol_version":"1","server_time":%q,"catalogue_version":%d}`,
+		serverTime.UTC().Truncate(time.Second).Format(time.RFC3339), hint))
 }

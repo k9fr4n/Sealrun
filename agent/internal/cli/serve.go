@@ -8,26 +8,22 @@
 // rule belongs to run and its phase-2 siblings, and serve must not
 // pollute stdout either. The process loop itself lives in the
 // transport package (Serve); this file owns flag parsing, config
-// resolution, the production StatusProvider and signal wiring:
+// resolution, the catalogue sync factory and signal wiring:
 // first signal cancels the loop context (the loop's grace bounds
 // in-flight work), a second signal forces exit 1.
 package cli
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
+	"github.com/k9fr4n/sealrun/agent/internal/cataloguesync"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
 )
@@ -54,80 +50,13 @@ func realServeSignals() (<-chan os.Signal, func()) {
 	return ch, func() { signal.Stop(ch) }
 }
 
-// serveStatusProvider is the production heartbeat StatusProvider
-// for this issue: the anti-rollback state's last accepted
-// catalogue version (or 0 when no state has been accepted yet or
-// the state cannot be read — it is a server hint only, never an
-// authorisation input; standalone run keeps its own fail-closed
-// state handling) and zero job counters (no network jobs run in
-// this issue; later issues supply real counters).
-type serveStatusProvider struct {
-	stateDir string
-}
-
-func (p serveStatusProvider) CatalogueVersion() uint64 {
-	version, err := acceptedCatalogueVersion(p.stateDir)
-	if err != nil {
-		return 0
-	}
-	return version
-}
-
-func (p serveStatusProvider) JobCounters() (completed, rejected, failed uint64) {
-	return 0, 0, 0
-}
-
-// acceptedCatalogueVersion strictly reads the last accepted
-// version from <stateDir>/catalogue-state.json (the v0.1
-// anti-rollback state shape). Any defect is an error; the caller
-// reports 0, honestly, as a hint.
-func acceptedCatalogueVersion(stateDir string) (uint64, error) {
-	path := filepath.Join(stateDir, paths.CatalogueStateFileName)
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, (4<<10)+1))
-	if err != nil || len(data) > 4<<10 {
-		return 0, errors.New("catalogue state is invalid")
-	}
-	var state struct {
-		LastAcceptedVersion uint64 `json:"last_accepted_version"`
-		CatalogueSHA256     string `json:"catalogue_sha256"`
-		SignerKeyID         string `json:"signer_key_id"`
-		AcceptedAt          string `json:"accepted_at"`
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&state); err != nil {
-		return 0, errors.New("catalogue state is invalid")
-	}
-	var extra any
-	if err := dec.Decode(&extra); err != io.EOF {
-		return 0, errors.New("catalogue state is invalid")
-	}
-	if state.LastAcceptedVersion == 0 ||
-		!isLowerHex64(state.CatalogueSHA256) || !isLowerHex64(state.SignerKeyID) {
-		return 0, errors.New("catalogue state is invalid")
-	}
-	if _, err := time.Parse(time.RFC3339Nano, state.AcceptedAt); err != nil {
-		return 0, errors.New("catalogue state is invalid")
-	}
-	return state.LastAcceptedVersion, nil
-}
-
-func isLowerHex64(s string) bool {
-	if len(s) != 64 {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
-			return false
-		}
-	}
-	return true
+// catalogueSyncFactory builds the production catalogue sync loop
+// from the serve dependencies transport.Serve assembled (client,
+// audit log, config, resolved directories). The loop's snapshot
+// holder supplies the heartbeat catalogue version, replacing the
+// earlier heartbeat-only provider that re-read the state file.
+func catalogueSyncFactory(deps transport.ServeDeps) (transport.CatalogueLoop, error) {
+	return cataloguesync.New(deps)
 }
 
 func runServe(rest []string, stdout, stderr io.Writer, seams phase2Seams) int {
@@ -152,10 +81,20 @@ func runServe(rest []string, stdout, stderr io.Writer, seams phase2Seams) int {
 		return serveRefusal(stderr, err, rejection.CodeConfigInvalid, "config is invalid")
 	}
 
+	// The catalogue and trust directory live in the OS default
+	// config directory (the v0.1 pinned location); the config file
+	// location itself does not move them.
+	configDir, err := seams.defaultConfigDir()
+	if err != nil || configDir == "" {
+		return serveRefusal(stderr, err, rejection.CodeConfigInvalid,
+			"config is invalid: default config path cannot be determined")
+	}
+
 	opts := transport.ServeOptions{
-		Config:   cfg,
-		Provider: serveStatusProvider{stateDir: cfg.Paths.StateDir},
-		Stderr:   stderr,
+		Config:           cfg,
+		ConfigDir:        configDir,
+		CatalogueFactory: catalogueSyncFactory,
+		Stderr:           stderr,
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,15 +14,45 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
 )
 
+// serveCallLog records stubbed serveRun invocations. runServe
+// invokes serveRun from its own goroutine (the signal select
+// needs it), so every access is mutex-guarded: a plain shared
+// slice raced between that goroutine and the test goroutine
+// (found by the coordinator's external -race proof; production
+// wiring itself passes opts synchronously before the goroutine
+// starts and is race-free).
+type serveCallLog struct {
+	mu    sync.Mutex
+	calls []transport.ServeOptions
+}
+
+func (l *serveCallLog) record(opts transport.ServeOptions) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.calls = append(l.calls, opts)
+}
+
+func (l *serveCallLog) count() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.calls)
+}
+
+func (l *serveCallLog) snapshot() []transport.ServeOptions {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]transport.ServeOptions(nil), l.calls...)
+}
+
 // serveTestSeams builds seams around temp config/state dirs with a
 // stubbed serveRun and an injectable signal channel.
-func serveTestSeams(t *testing.T, configDir, stateDir string) (phase2Seams, *[]transport.ServeOptions) {
+func serveTestSeams(t *testing.T, configDir, stateDir string) (phase2Seams, *serveCallLog) {
 	t.Helper()
-	calls := &[]transport.ServeOptions{}
+	calls := &serveCallLog{}
 	seams := testPhase2Seams(configDir, stateDir)
 	seams.loadConfig = seamLoadConfig(stateDir)
 	seams.serveRun = func(ctx context.Context, opts transport.ServeOptions) int {
-		*calls = append(*calls, opts)
+		calls.record(opts)
 		<-ctx.Done()
 		return 0
 	}
@@ -48,8 +79,8 @@ func TestServeHelpAndUsage(t *testing.T) {
 	if stderr != "" {
 		t.Errorf("--help stderr = %q, want empty", stderr)
 	}
-	if len(*calls) != 0 {
-		t.Errorf("serveRun called %d times on --help, want 0", len(*calls))
+	if n := calls.count(); n != 0 {
+		t.Errorf("serveRun called %d times on --help, want 0", n)
 	}
 
 	// Usage errors: unknown flag, extra positional, missing and
@@ -78,8 +109,8 @@ func TestServeHelpAndUsage(t *testing.T) {
 			}
 		})
 	}
-	if len(*calls) != 0 {
-		t.Errorf("serveRun called on usage errors, want never")
+	if n := calls.count(); n != 0 {
+		t.Errorf("serveRun called on usage errors (%d times), want never", n)
 	}
 }
 
@@ -107,14 +138,14 @@ func TestServeConfigRefusals(t *testing.T) {
 			if !strings.Contains(stderr, tc.code) {
 				t.Errorf("stderr %q lacks reason code %q", stderr, tc.code)
 			}
-			if len(*calls) != 0 {
-				t.Error("serveRun called after config refusal, want never (no network)")
+			if n := calls.count(); n != 0 {
+				t.Errorf("serveRun called after config refusal (%d times), want never (no network)", n)
 			}
 		})
 	}
 }
 
-func TestServeWiringPassesConfigAndProvider(t *testing.T) {
+func TestServeWiringPassesConfigAndCatalogueFactory(t *testing.T) {
 	configDir := t.TempDir()
 	stateDir := t.TempDir()
 	writePhase2Config(t, filepath.Join(configDir, "config.yaml"), phase2ConfigContent(stateDir))
@@ -130,26 +161,26 @@ func TestServeWiringPassesConfigAndProvider(t *testing.T) {
 	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(*calls) >= 1 {
+		if calls.count() >= 1 {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if len(*calls) != 1 {
-		t.Fatalf("serveRun calls = %d, want 1", len(*calls))
+	if n := calls.count(); n != 1 {
+		t.Fatalf("serveRun calls = %d, want 1", n)
 	}
-	opts := (*calls)[0]
+	opts := calls.snapshot()[0]
 	if opts.Config.Server.URL == "" {
 		t.Error("serveRun received a zero config")
 	}
-	if opts.Provider == nil {
-		t.Fatal("serveRun received a nil provider")
+	if opts.ConfigDir != configDir {
+		t.Errorf("serveRun config dir = %q, want the resolved default %q", opts.ConfigDir, configDir)
 	}
-	if opts.Provider.CatalogueVersion() != 0 {
-		t.Errorf("provider catalogue version = %d, want 0 (no accepted state yet)", opts.Provider.CatalogueVersion())
+	if opts.CatalogueFactory == nil {
+		t.Fatal("serveRun received a nil catalogue factory, want the production sync wiring")
 	}
-	if c, r, f := opts.Provider.JobCounters(); c != 0 || r != 0 || f != 0 {
-		t.Errorf("provider counters = %d/%d/%d, want zeroes (no jobs in this issue)", c, r, f)
+	if opts.Provider != nil {
+		t.Errorf("serveRun provider = %T, want nil (the sync holder supplies the version)", opts.Provider)
 	}
 	sigCh <- os.Interrupt
 	select {
@@ -220,39 +251,4 @@ func TestServeSignalGracefulAndSecondSignalForcesExit1(t *testing.T) {
 			t.Fatal("serve did not return after second signal")
 		}
 	})
-}
-
-func TestServeStatusProviderCatalogueVersion(t *testing.T) {
-	stateDir := t.TempDir()
-	provider := serveStatusProvider{stateDir: stateDir}
-	if got := provider.CatalogueVersion(); got != 0 {
-		t.Errorf("no state file: version = %d, want 0", got)
-	}
-	state := `{"last_accepted_version":7,"catalogue_sha256":"` + strings.Repeat("a", 64) +
-		`","signer_key_id":"` + strings.Repeat("b", 64) +
-		`","accepted_at":"2026-12-29T10:00:00Z"}` + "\n"
-	if err := os.WriteFile(filepath.Join(stateDir, "catalogue-state.json"), []byte(state), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := provider.CatalogueVersion(); got != 7 {
-		t.Errorf("valid state: version = %d, want 7", got)
-	}
-	// Corrupt state reports 0 (hint only; standalone run stays
-	// fail-closed on the same file through its own loader).
-	if err := os.WriteFile(filepath.Join(stateDir, "catalogue-state.json"), []byte("garbage"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := provider.CatalogueVersion(); got != 0 {
-		t.Errorf("corrupt state: version = %d, want 0", got)
-	}
-	// Unknown fields are rejected by the strict provider parse.
-	state = `{"last_accepted_version":9,"catalogue_sha256":"` + strings.Repeat("a", 64) +
-		`","signer_key_id":"` + strings.Repeat("b", 64) +
-		`","accepted_at":"2026-12-29T10:00:00Z","extra":1}` + "\n"
-	if err := os.WriteFile(filepath.Join(stateDir, "catalogue-state.json"), []byte(state), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := provider.CatalogueVersion(); got != 0 {
-		t.Errorf("state with unknown field: version = %d, want 0", got)
-	}
 }

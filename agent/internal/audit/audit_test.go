@@ -839,10 +839,10 @@ func TestEnrolmentEventsEnumExtension(t *testing.T) {
 }
 
 // TestTransportRejectionEmptyShape: the phase-2 transport refusals
-// (server_untrusted, identity_invalid) are the only rejection
-// entries allowed the pinned empty job_id/command_id shape. Every
-// other empty-id rejection and every empty-id execution keeps the
-// v0.1 refusal.
+// and catalogue sync refusals are the only rejection entries
+// allowed the pinned empty job_id/command_id shape. Every other
+// empty-id rejection and every empty-id execution keeps the v0.1
+// refusal.
 func TestTransportRejectionEmptyShape(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
@@ -861,14 +861,23 @@ func TestTransportRejectionEmptyShape(t *testing.T) {
 		ev.ExitCode = 3
 		return ev
 	}
-	for _, reason := range []string{"server_untrusted", "identity_invalid"} {
+	allowed := []string{
+		"server_untrusted", "identity_invalid",
+		"catalogue_invalid", "catalogue_signature_invalid",
+		"catalogue_unknown_key", "catalogue_rollback",
+		"catalogue_state_invalid", "trust_store_invalid",
+	}
+	for _, reason := range allowed {
 		if err := log.Write(transportEvent(reason)); err != nil {
-			t.Errorf("transport rejection %q write: %v", reason, err)
+			t.Errorf("empty-shape rejection %q write: %v", reason, err)
 		}
 	}
-	// Any other reason code keeps the non-empty rule.
-	if err := log.Write(transportEvent("catalogue_invalid")); err == nil {
-		t.Error("rejection with empty ids and catalogue_invalid succeeded, want error")
+	// Any other reason code keeps the non-empty rule (including
+	// catalogue_missing, which has no empty-shape sync entry).
+	for _, reason := range []string{"catalogue_missing", "policy_invalid", "job_invalid"} {
+		if err := log.Write(transportEvent(reason)); err == nil {
+			t.Errorf("rejection with empty ids and %q succeeded, want error", reason)
+		}
 	}
 	// Half-empty transport shapes are refused too.
 	half := transportEvent("server_untrusted")
@@ -886,7 +895,7 @@ func TestTransportRejectionEmptyShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines, _ := readLines(t, path)
-	if len(lines) != 2 {
-		t.Fatalf("lines = %d, want exactly the 2 transport entries", len(lines))
+	if len(lines) != len(allowed) {
+		t.Fatalf("lines = %d, want exactly the %d empty-shape entries", len(lines), len(allowed))
 	}
 }

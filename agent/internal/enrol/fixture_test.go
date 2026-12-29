@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"log"
 	"math/big"
 	"net"
 	"net/http"
@@ -206,6 +207,7 @@ func newFixtureWithCerts(t *testing.T, enrolCA testCA, serverCert tls.Certificat
 		expectedToken: testToken,
 	}
 	fx.server = httptest.NewUnstartedServer(http.HandlerFunc(fx.handle))
+	fx.server.Config.ErrorLog = log.New(io.Discard, "", 0)
 	fx.server.TLS = &tls.Config{
 		Certificates: []tls.Certificate{serverCert},
 		MinVersion:   tls.VersionTLS12,

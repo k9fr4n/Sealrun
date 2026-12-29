@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -376,14 +377,19 @@ func stringSecurityDescriptor(sddl string) (*byte, error) {
 		return nil, err
 	}
 	var sdPtr *byte
-	// Revision 1, DACL_SECURITY_INFORMATION (0x4).
+	var retLen uint32
+	// Revision 1, DACL_SECURITY_INFORMATION (0x4). A real
+	// return-length pointer is passed (not nil) and the SDDL
+	// allocation is kept alive across the call.
 	r1, _, lerr := procConvertStringSecurityDescriptorW.Call(
 		uintptr(unsafe.Pointer(sddlPtr)),
 		1,
 		0x4,
 		uintptr(unsafe.Pointer(&sdPtr)),
-		0,
+		uintptr(unsafe.Pointer(&retLen)),
 	)
+	runtime.KeepAlive(sddlPtr)
+	runtime.KeepAlive(sdPtr)
 	if r1 == 0 {
 		return nil, fmt.Errorf("endpoint: cannot convert security descriptor (%v)", lerr)
 	}

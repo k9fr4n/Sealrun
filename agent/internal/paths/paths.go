@@ -26,7 +26,40 @@ const (
 	PolicyFileName         = "policy.yaml"
 	CatalogueStateFileName = "catalogue-state.json"
 	AuditLogFileName       = "audit.log"
+
+	// ConfigFileName is the agent configuration file name inside
+	// the default configuration directory.
+	ConfigFileName = "config.yaml"
+	// IdentityDirName is the machine identity directory name
+	// inside a state directory.
+	IdentityDirName = "identity"
+	// EnrolmentDirName is the enrolment directory name inside a
+	// state directory. The name is pinned now so the enrolment
+	// issue does not invent a variant; creating that directory
+	// is the enrolment issue's job, not this package's.
+	EnrolmentDirName = "enrolment"
 )
+
+// ConfigFile returns the configuration file path inside configDir:
+// <configDir>/config.yaml. It is a pure join: an empty configDir
+// yields the bare file name, so callers must pass a resolved
+// directory (DefaultConfigDir) when they mean the default location.
+func ConfigFile(configDir string) string {
+	return filepath.Join(configDir, ConfigFileName)
+}
+
+// IdentityDir returns the machine identity directory inside
+// stateDir: <stateDir>/identity. It is a pure join.
+func IdentityDir(stateDir string) string {
+	return filepath.Join(stateDir, IdentityDirName)
+}
+
+// EnrolmentDir returns the enrolled-material directory inside
+// stateDir: <stateDir>/enrolment. It is a pure join and creates
+// nothing.
+func EnrolmentDir(stateDir string) string {
+	return filepath.Join(stateDir, EnrolmentDirName)
+}
 
 // DefaultConfigDir returns the default configuration directory for the
 // running operating system. It fails closed (a plain error) on unsupported

@@ -31,6 +31,20 @@ func TestCodes(t *testing.T) {
 		{"execution failed", CodeExecutionFailed, "execution_failed"},
 		{"execution timeout", CodeExecutionTimeout, "execution_timeout"},
 		{"output too large", CodeOutputTooLarge, "output_too_large"},
+		{"config missing", CodeConfigMissing, "config_missing"},
+		{"config invalid", CodeConfigInvalid, "config_invalid"},
+		{"identity missing", CodeIdentityMissing, "identity_missing"},
+		{"identity invalid", CodeIdentityInvalid, "identity_invalid"},
+		{"enrolment rejected", CodeEnrolmentRejected, "enrolment_rejected"},
+		{"server untrusted", CodeServerUntrusted, "server_untrusted"},
+		{"job invalid", CodeJobInvalid, "job_invalid"},
+		{"job signature invalid", CodeJobSignatureInvalid, "job_signature_invalid"},
+		{"job unknown key", CodeJobUnknownKey, "job_unknown_key"},
+		{"job wrong target", CodeJobWrongTarget, "job_wrong_target"},
+		{"job expired", CodeJobExpired, "job_expired"},
+		{"job replay", CodeJobReplay, "job_replay"},
+		{"job state invalid", CodeJobStateInvalid, "job_state_invalid"},
+		{"result queue full", CodeResultQueueFull, "result_queue_full"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

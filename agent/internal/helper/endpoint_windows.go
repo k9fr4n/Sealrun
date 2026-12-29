@@ -291,6 +291,7 @@ func (c *rawPipeConn) Read(b []byte) (int, error) {
 
 func (c *rawPipeConn) Write(b []byte) (int, error) {
 	written := 0
+	var stalledSince time.Time
 	for written < len(b) {
 		if c.closed.Load() {
 			return written, io.EOF
@@ -300,6 +301,7 @@ func (c *rawPipeConn) Write(b []byte) (int, error) {
 			uintptr(len(b)-written), uintptr(unsafe.Pointer(&n)), 0)
 		if n > 0 {
 			written += int(n)
+			stalledSince = time.Time{}
 		}
 		if r1 != 0 {
 			continue
@@ -312,6 +314,20 @@ func (c *rawPipeConn) Write(b []byte) (int, error) {
 			return 0, lerr
 		}
 		if !pipeRetryable(errno) {
+			if written > 0 {
+				return written, nil
+			}
+			return 0, lerr
+		}
+		// Retryable (no buffer space right now). Frames are
+		// at most 16384 bytes against a 32768-byte pipe
+		// buffer, so sustained no-space means the peer is
+		// gone, not slow: bound the stall instead of spinning
+		// until the caller's timeout while holding the one
+		// pipe instance busy.
+		if stalledSince.IsZero() {
+			stalledSince = time.Now()
+		} else if time.Since(stalledSince) > 200*time.Millisecond {
 			if written > 0 {
 				return written, nil
 			}

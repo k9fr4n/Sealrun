@@ -176,6 +176,7 @@ func (c *pipeConn) Read(b []byte) (int, error) {
 
 func (c *pipeConn) Write(b []byte) (int, error) {
 	written := 0
+	var stalledSince time.Time
 	for written < len(b) {
 		if c.closed.Load() {
 			return written, io.EOF
@@ -185,6 +186,7 @@ func (c *pipeConn) Write(b []byte) (int, error) {
 			uintptr(len(b)-written), uintptr(unsafe.Pointer(&n)), 0)
 		if n > 0 {
 			written += int(n)
+			stalledSince = time.Time{}
 		}
 		if r1 != 0 {
 			continue
@@ -197,6 +199,16 @@ func (c *pipeConn) Write(b []byte) (int, error) {
 			return 0, lerr
 		}
 		if !pipeRetryable(errno) {
+			if written > 0 {
+				return written, nil
+			}
+			return 0, lerr
+		}
+		// Frames fit the pipe buffer outright; sustained
+		// no-space means the peer is gone (see helper).
+		if stalledSince.IsZero() {
+			stalledSince = time.Now()
+		} else if time.Since(stalledSince) > 200*time.Millisecond {
 			if written > 0 {
 				return written, nil
 			}

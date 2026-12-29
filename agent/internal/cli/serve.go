@@ -20,6 +20,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -82,13 +83,28 @@ func runServe(rest []string, stdout, stderr io.Writer, seams phase2Seams, regist
 		return serveRefusal(stderr, err, rejection.CodeConfigInvalid, "config is invalid")
 	}
 
-	// The catalogue and trust directory live in the OS default
-	// config directory (the v0.1 pinned location); the config file
-	// location itself does not move them.
-	configDir, err := seams.defaultConfigDir()
-	if err != nil || configDir == "" {
-		return serveRefusal(stderr, err, rejection.CodeConfigInvalid,
-			"config is invalid: default config path cannot be determined")
+	// The catalogue, trust directory and policy live beside the
+	// configuration file. With no explicit --config that is the
+	// OS default config directory (the v0.1 pinned location,
+	// unchanged); an explicitly named --config file (the form
+	// the black-box e2e suite and operators staging a config
+	// directory use) places its sibling files in that file's
+	// directory instead of the host default.
+	var configDir string
+	if explicit {
+		absPath, aerr := filepath.Abs(configPath)
+		if aerr != nil {
+			return serveRefusal(stderr, aerr, rejection.CodeConfigInvalid,
+				"config is invalid: default config path cannot be determined")
+		}
+		configDir = filepath.Dir(absPath)
+	} else {
+		resolved, derr := seams.defaultConfigDir()
+		if derr != nil || resolved == "" {
+			return serveRefusal(stderr, derr, rejection.CodeConfigInvalid,
+				"config is invalid: default config path cannot be determined")
+		}
+		configDir = resolved
 	}
 
 	// Managed-mode preflight (lock, store validation, crash

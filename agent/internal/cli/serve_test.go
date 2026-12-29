@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,15 +14,45 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
 )
 
+// serveCallLog records stubbed serveRun invocations. runServe
+// invokes serveRun from its own goroutine (the signal select
+// needs it), so every access is mutex-guarded: a plain shared
+// slice raced between that goroutine and the test goroutine
+// (found by the coordinator's external -race proof; production
+// wiring itself passes opts synchronously before the goroutine
+// starts and is race-free).
+type serveCallLog struct {
+	mu    sync.Mutex
+	calls []transport.ServeOptions
+}
+
+func (l *serveCallLog) record(opts transport.ServeOptions) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.calls = append(l.calls, opts)
+}
+
+func (l *serveCallLog) count() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.calls)
+}
+
+func (l *serveCallLog) snapshot() []transport.ServeOptions {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]transport.ServeOptions(nil), l.calls...)
+}
+
 // serveTestSeams builds seams around temp config/state dirs with a
 // stubbed serveRun and an injectable signal channel.
-func serveTestSeams(t *testing.T, configDir, stateDir string) (phase2Seams, *[]transport.ServeOptions) {
+func serveTestSeams(t *testing.T, configDir, stateDir string) (phase2Seams, *serveCallLog) {
 	t.Helper()
-	calls := &[]transport.ServeOptions{}
+	calls := &serveCallLog{}
 	seams := testPhase2Seams(configDir, stateDir)
 	seams.loadConfig = seamLoadConfig(stateDir)
 	seams.serveRun = func(ctx context.Context, opts transport.ServeOptions) int {
-		*calls = append(*calls, opts)
+		calls.record(opts)
 		<-ctx.Done()
 		return 0
 	}
@@ -48,8 +79,8 @@ func TestServeHelpAndUsage(t *testing.T) {
 	if stderr != "" {
 		t.Errorf("--help stderr = %q, want empty", stderr)
 	}
-	if len(*calls) != 0 {
-		t.Errorf("serveRun called %d times on --help, want 0", len(*calls))
+	if n := calls.count(); n != 0 {
+		t.Errorf("serveRun called %d times on --help, want 0", n)
 	}
 
 	// Usage errors: unknown flag, extra positional, missing and
@@ -78,8 +109,8 @@ func TestServeHelpAndUsage(t *testing.T) {
 			}
 		})
 	}
-	if len(*calls) != 0 {
-		t.Errorf("serveRun called on usage errors, want never")
+	if n := calls.count(); n != 0 {
+		t.Errorf("serveRun called on usage errors (%d times), want never", n)
 	}
 }
 
@@ -107,8 +138,8 @@ func TestServeConfigRefusals(t *testing.T) {
 			if !strings.Contains(stderr, tc.code) {
 				t.Errorf("stderr %q lacks reason code %q", stderr, tc.code)
 			}
-			if len(*calls) != 0 {
-				t.Error("serveRun called after config refusal, want never (no network)")
+			if n := calls.count(); n != 0 {
+				t.Errorf("serveRun called after config refusal (%d times), want never (no network)", n)
 			}
 		})
 	}
@@ -130,15 +161,15 @@ func TestServeWiringPassesConfigAndCatalogueFactory(t *testing.T) {
 	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(*calls) >= 1 {
+		if calls.count() >= 1 {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if len(*calls) != 1 {
-		t.Fatalf("serveRun calls = %d, want 1", len(*calls))
+	if n := calls.count(); n != 1 {
+		t.Fatalf("serveRun calls = %d, want 1", n)
 	}
-	opts := (*calls)[0]
+	opts := calls.snapshot()[0]
 	if opts.Config.Server.URL == "" {
 		t.Error("serveRun received a zero config")
 	}

@@ -28,6 +28,9 @@ type PeerIdentity struct {
 	UID         uint32 // Linux; unused on Windows
 	SID         string // Windows; unused on Linux
 	PID         uint32
+	// detail, when set, names why peer authentication failed
+	// (stderr diagnostics only; never audited, never sent).
+	detail string
 }
 
 // acceptedConn is one accepted connection plus its peer verdict.

@@ -32,6 +32,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net"
 	"time"
 
@@ -96,9 +97,13 @@ func (s *Server) handle(acc acceptedConn) {
 	// and a closed connection: no response is written to a
 	// peer that has not authenticated as the agent.
 	if !acc.peerOK {
+		if acc.peer.detail != "" {
+			fmt.Fprintf(s.stderr, "sealrun-helper: peer refused (%s): %s\n", acc.peer.detail, acc.peer.Description)
+		}
 		entry := actx.entry(base, EventRefusal, helperipc.StatusRejected, rejection.CodeHelperRejected, started)
 		if err := s.audit.Write(entry); err != nil {
 			s.broken = true
+			fmt.Fprintf(s.stderr, "sealrun-helper: audit unavailable (peer refusal could not be recorded)\n")
 		}
 		return
 	}

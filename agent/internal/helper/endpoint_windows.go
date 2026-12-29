@@ -216,6 +216,7 @@ func (l *windowsListener) authenticate(handle uintptr) (PeerIdentity, bool) {
 		return PeerIdentity{
 			Description: fmt.Sprintf("sid:unknown pid:%d", pid),
 			PID:         pid,
+			detail:      "impersonate failed",
 		}, false
 	}
 	sidStr, sidErr := impersonatedTokenSIDString()
@@ -228,12 +229,15 @@ func (l *windowsListener) authenticate(handle uintptr) (PeerIdentity, bool) {
 		PID:         pid,
 	}
 	if sidErr != nil || !pidKnown {
+		peer.detail = fmt.Sprintf("token SID unavailable (pidKnown=%v err=%v)", pidKnown, sidErr)
 		return peer, false
 	}
 	if !strings.EqualFold(sidStr, l.cfg.AgentSID) {
+		peer.detail = "peer SID mismatch"
 		return peer, false
 	}
 	if !checkProcessImage(pid, l.cfg.ExpectedImageName) {
+		peer.detail = "process image mismatch"
 		return peer, false
 	}
 	return peer, true

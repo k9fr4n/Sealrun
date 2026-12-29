@@ -17,7 +17,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -286,6 +285,12 @@ func baseTestConfig(t *testing.T) (Config, *fakeClock, *fakeController, string) 
 	writeAllowlistFile(t, allowlistPath, defaultAllowlistJSON())
 	clock := newFakeClock()
 	controller := newFakeController()
+	stderrBuf := &lockedBuffer{}
+	t.Cleanup(func() {
+		if out := stderrBuf.String(); out != "" {
+			t.Logf("helper stderr:\n%s", out)
+		}
+	})
 	cfg := Config{
 		AnchorsPath:        anchorsPath,
 		AllowlistPath:      allowlistPath,
@@ -294,7 +299,7 @@ func baseTestConfig(t *testing.T) (Config, *fakeClock, *fakeController, string) 
 		CreateStateMissing: true,
 		Controller:         controller,
 		Now:                clock.Now,
-		Stderr:             io.Discard,
+		Stderr:             stderrBuf,
 	}
 	applyPlatformIdentities(t, &cfg, dir, true)
 	return cfg, clock, controller, dir
@@ -428,4 +433,23 @@ func waitForAuditCount(t *testing.T, path string, n int) []AuditEntry {
 func sha256Hex(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+// lockedBuffer is a goroutine-safe stderr capture for tests.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf = append(b.buf, p...)
+	return len(p), nil
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return string(b.buf)
 }

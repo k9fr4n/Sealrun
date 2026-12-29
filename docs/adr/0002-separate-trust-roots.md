@@ -1,6 +1,6 @@
 # ADR 0002 — Separation of trust roots and signature format
 
-Status: proposed (phase 0)
+Status: accepted (phase 0, merged 2026-12-28; v0.1 completed 2026-12-29)
 
 ## Context
 

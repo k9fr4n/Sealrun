@@ -1,12 +1,12 @@
 # ADR 0005 — Apache-2.0 licence
 
-Status: **proposed, to be confirmed by the maintainer before merge**
+Status: accepted (phase 0, merged 2026-12-28; v0.1 completed 2026-12-29)
 
 ## Context
 
 The plan presents Sealrun as open source and aims for interoperability: a public protocol allowing alternative servers and agents. The repository currently contains no licence file; without a licence, the code is legally "all rights reserved" by default, which contradicts the stated intention and blocks any third-party contribution or reuse.
 
-## Proposed decision
+## Decision
 
 Publish Sealrun under the **Apache-2.0 licence**, with the corresponding `LICENSE` file at the repository root.
 
@@ -19,7 +19,7 @@ Publish Sealrun under the **Apache-2.0 licence**, with the corresponding `LICENS
 ## Consequences
 
 - Third parties may integrate Sealrun, including into proprietary products, without any obligation to give back their modifications.
-- The choice is hardly reversible once third-party contributions are accepted under this licence; it must therefore be explicitly confirmed by the maintainer before merging the pull request that introduces it.
+- The choice is hardly reversible once third-party contributions are accepted under this licence; it was therefore explicitly confirmed by the maintainer before merging the pull request that introduced it.
 
 ## Rejected alternatives
 

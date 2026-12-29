@@ -232,7 +232,9 @@ func (l *Loop) Run(ctx context.Context) int {
 		attemptStart := time.Now()
 		if !l.client.ClientCertificateValidAt(l.opts.nowFn()) {
 			l.logLine("identity_invalid (client certificate expired or not yet valid)")
-			l.writeRejection(rejection.CodeIdentityInvalid, attemptStart)
+			if werr := l.writeRejectionDuration(rejection.CodeIdentityInvalid, time.Since(attemptStart).Milliseconds()); werr != nil {
+				l.logLine("audit_unavailable (rejection could not be audited)")
+			}
 			return ExitRefused
 		}
 
@@ -275,7 +277,7 @@ func (l *Loop) Run(ctx context.Context) int {
 		}
 		switch kind {
 		case KindUntrusted:
-			if werr := l.writeRejectionDuration(rejection.CodeServerUntrusted, attemptStart, durationMs); werr != nil {
+			if werr := l.writeRejectionDuration(rejection.CodeServerUntrusted, durationMs); werr != nil {
 				l.logLine("audit_unavailable (rejection could not be audited)")
 				return ExitRefused
 			}
@@ -339,21 +341,15 @@ func (l *Loop) sleep(ctx context.Context, delay time.Duration) bool {
 	}
 }
 
-// writeRejection writes the pinned empty-shape rejection entry for
-// the given reason code. Duration is measured from start.
-func (l *Loop) writeRejection(code string, start time.Time) {
-	_ = l.writeRejectionDuration(code, start, time.Since(start).Milliseconds())
-}
-
-func (l *Loop) writeRejectionDuration(code string, start time.Time, durationMs int64) error {
+func (l *Loop) writeRejectionDuration(code string, durationMs int64) error {
 	if durationMs < 0 {
 		durationMs = 0
 	}
-	ev := rejectionEvent(code, start, durationMs)
+	ev := rejectionEvent(code, durationMs)
 	return l.audit.Write(ev)
 }
 
-func rejectionEvent(code string, start time.Time, durationMs int64) audit.Event {
+func rejectionEvent(code string, durationMs int64) audit.Event {
 	return audit.Event{
 		SchemaVersion:    1,
 		TS:               time.Now().UTC().Format(time.RFC3339Nano),

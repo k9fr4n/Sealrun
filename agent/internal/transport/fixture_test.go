@@ -724,13 +724,6 @@ func (p *connectProxy) handle(client net.Conn) {
 	<-done
 }
 
-func trimCRLF(s string) string {
-	for len(s) > 0 && (s[len(s)-1] == '\r' || s[len(s)-1] == '\n') {
-		s = s[:len(s)-1]
-	}
-	return s
-}
-
 func (p *connectProxy) snapshot() (int, []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

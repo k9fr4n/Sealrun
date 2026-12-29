@@ -34,12 +34,11 @@ reverse.
 
 In v0.1 this issue delivers the policy as a **library only**
 (load + strict validation + authorisation decision + limit
-computation). There is no CLI change and no execution yet: the
-runner that wires catalogue + policy + commands and actually
-enforces the limits is a later issue (#5), the audit log that records
-rejection reasons is #6, and the end-to-end negative tests are #7.
-Nothing in this document should be read as claiming those later
-proofs.
+computation). The runner that wires catalogue + policy + commands
+and actually enforces the limits is #5; the audit log that records
+rejection reasons (and consumes this file's `audit:` limits) is
+#6; and the end-to-end negative tests are #7. Nothing in this
+document should be read as claiming the #7 proof.
 
 ## Default location, and no environment variables
 
@@ -79,6 +78,9 @@ below; there are no others in v0.1.
 | `limits.default_timeout_seconds` | integer | no | `30` | 1..3600; validated but reserved for future job duration requests (phase 2) — **no effect on execution in v0.1** |
 | `limits.max_timeout_seconds` | integer | no | `300` | 1..3600, and `default ≤ max` after defaults are applied |
 | `limits.max_output_bytes` | integer | no | `1048576` (1 MiB) | 1024..67108864 (1 KiB..64 MiB) |
+| `audit` | mapping | no | both defaults below | only the two fields below (#6) |
+| `audit.max_size_bytes` | integer | no | `10485760` (10 MiB) | 65536..1073741824 (64 KiB..1 GiB) |
+| `audit.max_files` | integer | no | `5` | 1..50 rotated files (`audit.log.1` … `.N`); the active file is extra |
 
 Complete annotated example (this is the shipped example in
 `docs/examples/policy.yaml`, plus the comments merged inline):
@@ -120,9 +122,48 @@ Rules that are part of the schema:
   `policy_invalid`, never silently rewritten to the bound.
 - Unknown fields at any level are invalid, explicitly including the
   roadmap examples `execution`, `trust`, `run_as`, `agent`,
-  `server`, `catalog`, `logging`, and the future `audit` field
-  (#6 adds it deliberately; until then it must not be silently
-  accepted).
+  `server`, `catalog`, `logging`. The `audit` field (#6) is known
+  and defined below; unknown fields *inside* `audit:` are invalid
+  like everywhere else.
+
+### Audit limits: the `audit:` section (#6)
+
+```yaml
+audit:                  # NEW in #6, optional
+  max_size_bytes: 10485760
+  max_files: 5
+```
+
+- `audit` and each of its fields are independently optional;
+  omitted = default (`max_size_bytes` 10485760 / 10 MiB,
+  `max_files` 5). An explicitly present `0`, negative,
+  non-integer, or out-of-bounds value is `policy_invalid` —
+  omitted is distinguished from explicit zero with pointer
+  fields in the raw decode struct. Bounds are inclusive:
+  `max_size_bytes` 65536..1073741824, `max_files` 1..50.
+- `max_files` is the number of **rotated** files kept
+  (`audit.log.1` … `audit.log.N`); the active file is extra.
+  There is no way to disable rotation or keep zero rotated
+  files in v0.1. Retention is by file count only — no age-based
+  retention (the roadmap's 30-day example is not v0.1).
+- Unknown fields inside `audit:` are rejected by strict
+  decoding, like everywhere else; duplicate keys and multiple
+  documents likewise. The policy package validates the bounds
+  at load time and reports `policy_invalid`; it exposes the
+  values as plain fields (`AuditLimits()`), with no `audit`
+  import (the bounds constants exist on both sides,
+  cross-referenced and tested on both sides).
+- Schema version stays `1`. Backward compatibility: a #6 binary
+  accepts a pre-#6 policy (no `audit:`). A pre-#6 binary rejects
+  a policy containing `audit:` as unknown-field — fail-closed,
+  which matters for downgrades: expect a downgrade to refuse
+  everything until the section is removed.
+- Audit configuration lives in the policy file because the
+  policy is the local administrator's veto surface the server
+  cannot modify; the catalogue can never widen, shrink or
+  disable audit bounds. See [`docs/audit-log.md`](audit-log.md)
+  for the rotation algorithm and the disk bound
+  (`max_size_bytes × (max_files + 1) + one entry`).
 
 ### `allowed_commands` entries
 
@@ -237,7 +278,7 @@ In the standalone v0.1 slice there is no daemon startup to fail:
 "causes startup to fail" is interpreted as "`Load` fails, and the #5
 runner must therefore refuse execution (exit 3) without running
 anything". That runner behaviour is proven in #5/#7, not here; the
-logged audit reason is #6.
+audit entry recording the logged reason is #6 (`docs/audit-log.md`).
 
 ## Limits semantics: what is computed vs what is enforced
 
@@ -247,6 +288,7 @@ logged audit reason is #6.
 | `default_timeout_seconds` | validate only (reserved for future job duration requests, phase 2; **no effect in v0.1**) | — |
 | `max_timeout_seconds` | validate, compute `EffectiveTimeout` with the catalogue maximum | context deadline from `EffectiveTimeout`; expiry → `execution_timeout`, exit 1 |
 | `max_output_bytes` | validate, expose via `Limits()` | serialised `data` larger than the cap → `output_too_large`, exit 1, data null |
+| `audit.max_size_bytes`, `audit.max_files` (#6) | validate (65536..1073741824, 1..50; omitted = defaults), expose via `AuditLimits()` | runner applies them with `SetLimits` after policy load; size-based rotation with the pinned disk bound |
 
 `EffectiveTimeout(cmd)` is exactly
 `min(cmd.MaxTimeoutSeconds, limits.MaxTimeoutSeconds)` seconds, for

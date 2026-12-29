@@ -543,7 +543,7 @@ func TestInvalidSchemaValues(t *testing.T) {
 		struct{ name, data string }{"default 400 alone defeats defaulted max", doc("version: 1", "mode: read-only", allowedOK, "limits:\n  default_timeout_seconds: 400\n")},
 	)
 	// Unknown top-level fields, including every roadmap example field.
-	for _, field := range []string{"execution", "trust", "run_as", "audit", "agent", "server", "catalog", "logging"} {
+	for _, field := range []string{"execution", "trust", "run_as", "agent", "server", "catalog", "logging"} {
 		v := canonicalPolicy + field + ": true\n"
 		cases = append(cases, struct{ name, data string }{"unknown top-level field " + field, v})
 	}
@@ -680,5 +680,81 @@ func TestExampleFile(t *testing.T) {
 	}
 	if loaded.Mode() != ModeReadOnly || !reflect.DeepEqual(loaded.AllowedCommands(), []string{"system.info"}) {
 		t.Errorf("Load(example) = mode %q allowed %q", loaded.Mode(), loaded.AllowedCommands())
+	}
+}
+
+// Test 18: audit section defaults, per-field defaults, bounds,
+// explicit-zero distinction, strict unknown-field rejection.
+func TestAuditLimitsSection(t *testing.T) {
+	base := policyYAML("read-only", []string{"system.info"})
+	defaultAudit := AuditLimits{MaxSizeBytes: 10485760, MaxFiles: 5}
+	valid := []struct {
+		name string
+		data string
+		want AuditLimits
+	}{
+		{"absent audit uses defaults", base, defaultAudit},
+		{"empty audit mapping uses defaults", base + "audit: {}\n", defaultAudit},
+		{"both fields explicit", base + "audit:\n  max_size_bytes: 65536\n  max_files: 2\n", AuditLimits{MaxSizeBytes: 65536, MaxFiles: 2}},
+		{"partial size only", base + "audit:\n  max_size_bytes: 131072\n", AuditLimits{MaxSizeBytes: 131072, MaxFiles: 5}},
+		{"partial files only", base + "audit:\n  max_files: 7\n", AuditLimits{MaxSizeBytes: 10485760, MaxFiles: 7}},
+		{"flow style", base + "audit: {max_size_bytes: 65536, max_files: 1}\n", AuditLimits{MaxSizeBytes: 65536, MaxFiles: 1}},
+		{"lower bounds accepted", base + "audit:\n  max_size_bytes: 65536\n  max_files: 1\n", AuditLimits{MaxSizeBytes: 65536, MaxFiles: 1}},
+		{"upper bounds accepted", base + "audit:\n  max_size_bytes: 1073741824\n  max_files: 50\n", AuditLimits{MaxSizeBytes: 1073741824, MaxFiles: 50}},
+	}
+	for _, tc := range valid {
+		t.Run(tc.name, func(t *testing.T) {
+			p := mustParse(t, tc.data)
+			if got := p.AuditLimits(); got != tc.want {
+				t.Errorf("AuditLimits() = %+v, want %+v", got, tc.want)
+			}
+			if p.Mode() != ModeReadOnly {
+				t.Errorf("mode changed by audit section: %q", p.Mode())
+			}
+		})
+	}
+	invalid := []struct {
+		name string
+		data string
+	}{
+		{"explicit zero size", base + "audit:\n  max_size_bytes: 0\n"},
+		{"negative size", base + "audit:\n  max_size_bytes: -1\n"},
+		{"size below bound", base + "audit:\n  max_size_bytes: 65535\n"},
+		{"size above bound", base + "audit:\n  max_size_bytes: 1073741825\n"},
+		{"explicit zero files", base + "audit:\n  max_files: 0\n"},
+		{"negative files", base + "audit:\n  max_files: -1\n"},
+		{"files above bound", base + "audit:\n  max_files: 51\n"},
+		{"quoted size", base + "audit:\n  max_size_bytes: \"65536\"\n"},
+		{"float size", base + "audit:\n  max_size_bytes: 65536.0\n"},
+		{"unit suffix size", base + "audit:\n  max_size_bytes: 10MB\n"},
+		{"boolean files", base + "audit:\n  max_files: true\n"},
+		{"null size", base + "audit:\n  max_size_bytes: null\n"},
+		{"empty size value is null", base + "audit:\n  max_size_bytes:\n"},
+		{"hex size", base + "audit:\n  max_size_bytes: 0x10000\n"},
+		{"audit null", base + "audit: null\n"},
+		{"audit empty value is null", base + "audit:\n"},
+		{"audit is a list", base + "audit: []\n"},
+		{"audit is a scalar", base + "audit: pinned\n"},
+		{"unknown field inside audit", base + "audit:\n  retention_days: 30\n"},
+		{"roadmap style field inside audit", base + "audit:\n  max_size: 10485760\n"},
+		{"duplicate key inside audit", base + "audit:\n  max_files: 2\n  max_files: 3\n"},
+		{"anchor inside audit", base + "audit: &a\n  max_files: 2\n"},
+		{"huge size overflows int64 bounds", base + "audit:\n  max_size_bytes: 99999999999999999999\n"},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Parse([]byte(tc.data))
+			assertPolicyInvalid(t, p, err)
+		})
+	}
+	// Nil policy exposes the zero AuditLimits (like Limits).
+	var nilPolicy *Policy
+	if got := nilPolicy.AuditLimits(); got != (AuditLimits{}) {
+		t.Errorf("nil AuditLimits() = %+v, want zero", got)
+	}
+	// Schema version is still exactly 1 with an audit section.
+	p := mustParse(t, base+"audit:\n  max_files: 3\n")
+	if got := p.AuditLimits(); got.MaxFiles != 3 || got.MaxSizeBytes != 10485760 {
+		t.Errorf("AuditLimits after partial = %+v, want {10485760 3}", got)
 	}
 }

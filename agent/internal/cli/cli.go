@@ -3,7 +3,9 @@
 // Help and version forms read no files, no environment variables and no
 // stdin, and write no files. The run form reads the trust directory, the
 // signed catalogue and the local policy, and writes only the
-// anti-rollback state file (via the runner).
+// anti-rollback state file and the audit log (via the runner). The CLI
+// contains no audit logic: it passes the resolved audit path and its
+// explicitness through to the runner.
 package cli
 
 import (
@@ -23,7 +25,7 @@ import (
 )
 
 const usageText = `Usage: sealrun [--help|--version]
-       sealrun run <command-id> [--catalogue PATH] [--trust-dir PATH] [--policy PATH] [--state-dir PATH] [--params JSON]
+       sealrun run <command-id> [--catalogue PATH] [--trust-dir PATH] [--policy PATH] [--state-dir PATH] [--audit-log PATH] [--params JSON]
 
 Sealrun agent — standalone v0.1 development build
 
@@ -32,9 +34,10 @@ Options:
   --version  Show version information
 
 Run:
-  sealrun run <command-id> [--catalogue PATH] [--trust-dir PATH] [--policy PATH] [--state-dir PATH] [--params JSON]
+  sealrun run <command-id> [--catalogue PATH] [--trust-dir PATH] [--policy PATH] [--state-dir PATH] [--audit-log PATH] [--params JSON]
   Execute one command from the signed catalogue. Execution requires a
   signed catalogue, a trust directory and a local policy (fail-closed).
+  --audit-log defaults to <state-dir>/audit.log.
   system.info is the only command in this build.
 `
 
@@ -44,6 +47,7 @@ var runFlags = map[string]bool{
 	"trust-dir": true,
 	"policy":    true,
 	"state-dir": true,
+	"audit-log": true,
 	"params":    true,
 }
 
@@ -179,11 +183,12 @@ func runCommand(rest []string, stdout, stderr io.Writer, goos string,
 		i++
 	}
 
+	_, auditLogExplicit := values["audit-log"]
 	if err := resolvePaths(values, defaultConfigDir, defaultStateDir); err != nil {
 		r := runner.New(runner.Config{AgentVersion: buildinfo.Version})
 		return printResult(stdout, r.ImmediateFailure())
 	}
-	cataloguePath, trustDir, policyPath, stateDir := resolvedPaths(values)
+	cataloguePath, trustDir, policyPath, stateDir, auditLogPath := resolvedPaths(values)
 
 	reg := commands.NewRegistry()
 	if err := register(reg); err != nil {
@@ -196,21 +201,25 @@ func runCommand(rest []string, stdout, stderr io.Writer, goos string,
 		params = v
 	}
 	cfg := runner.Config{
-		CataloguePath: cataloguePath,
-		TrustDir:      trustDir,
-		PolicyPath:    policyPath,
-		StateDir:      stateDir,
-		Params:        json.RawMessage(params),
-		Registry:      reg,
-		GOOS:          goos,
-		AgentVersion:  buildinfo.Version,
+		CataloguePath:    cataloguePath,
+		TrustDir:         trustDir,
+		PolicyPath:       policyPath,
+		StateDir:         stateDir,
+		AuditLogPath:     auditLogPath,
+		AuditLogExplicit: auditLogExplicit,
+		Params:           json.RawMessage(params),
+		Registry:         reg,
+		GOOS:             goos,
+		AgentVersion:     buildinfo.Version,
 	}
-	res := runner.New(cfg).Run(context.Background(), commandID)
+	r := runner.New(cfg)
+	res := r.Run(context.Background(), commandID)
+	_ = r.Close()
 	return printResult(stdout, res)
 }
 
-func resolvedPaths(values map[string]string) (cataloguePath, trustDir, policyPath, stateDir string) {
-	return values["catalogue"], values["trust-dir"], values["policy"], values["state-dir"]
+func resolvedPaths(values map[string]string) (cataloguePath, trustDir, policyPath, stateDir, auditLogPath string) {
+	return values["catalogue"], values["trust-dir"], values["policy"], values["state-dir"], values["audit-log"]
 }
 
 // resolvePaths fills any absent path flag from the #3 paths defaults. A
@@ -244,6 +253,9 @@ func resolvePaths(values map[string]string,
 			return err
 		}
 		values["state-dir"] = stateDir
+	}
+	if _, hasAudit := values["audit-log"]; !hasAudit {
+		values["audit-log"] = filepath.Join(values["state-dir"], paths.AuditLogFileName)
 	}
 	return nil
 }

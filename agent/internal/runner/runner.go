@@ -5,10 +5,12 @@
 // semaphore. Every rejection short-circuits before execution with a
 // stable reason code in the result envelope.
 //
-// The pipeline as a whole has exactly one write: the anti-rollback
-// state file under the state directory, persisted by the catalogue
-// accept step (plus creating the state directory itself if absent).
-// Commands themselves are read-only.
+// The pipeline writes the anti-rollback state file under the state
+// directory (persisted by the catalogue accept step, plus creating
+// the state directory itself if absent) and appends exactly one
+// audit entry per outcome to the local audit log (opened first,
+// fail-closed; see docs/audit-log.md). Commands themselves are
+// read-only.
 //
 // Semaphore scope note: in standalone CLI use the semaphore never
 // contends (one process, one run); it exists so the policy limit is
@@ -24,18 +26,24 @@ package runner
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/k9fr4n/sealrun/agent/internal/audit"
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
+	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/policy"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 )
@@ -53,6 +61,16 @@ type Config struct {
 	PolicyPath string
 	// StateDir holds the anti-rollback state file.
 	StateDir string
+	// AuditLogPath is the resolved audit log file path. The CLI
+	// resolves it (explicit --audit-log, or <state-dir>/audit.log
+	// via paths.AuditLogFileName). When empty, the runner derives
+	// <StateDir>/audit.log as a default-derived path.
+	AuditLogPath string
+	// AuditLogExplicit reports whether AuditLogPath was given
+	// explicitly. Explicit paths never have their parent created;
+	// default-derived paths create the state directory (0700)
+	// before opening. Ignored when AuditLogPath is empty.
+	AuditLogExplicit bool
 	// Params is the raw parameter object JSON ({} when absent).
 	Params json.RawMessage
 	// Registry holds the command implementations wired into the binary.
@@ -113,15 +131,35 @@ var fixedMessages = map[string]string{
 	rejection.CodeExecutionFailed:              "command execution failed",
 	rejection.CodeExecutionTimeout:             "command execution timed out",
 	rejection.CodeOutputTooLarge:               "command output exceeds the local policy limit",
+	rejection.CodeAuditUnavailable:             "audit log is unavailable",
+}
+
+// auditWriter is the seam between the runner and the audit log.
+// Production code only ever installs a real *audit.Log (lazily, in
+// ensureAuditLog). Tests inside this package may install a failing
+// implementation to exercise the completion-write-failure and
+// pre-execution-check mappings deterministically on every OS; no
+// configuration field exposes this seam.
+type auditWriter interface {
+	Check() error
+	Write(ev audit.Event) error
+	SetLimits(cfg audit.Config) error
+	Close() error
 }
 
 // Runner executes the pipeline. Construct it once per CLI invocation (and
 // reuse it across calls in tests) with New. A Runner is safe for
-// concurrent Run calls.
+// concurrent Run calls. It owns one lazily opened audit Log shared
+// across Run calls; Run never closes it (process exit does, and
+// entries are fsynced per write). Close releases it explicitly for
+// embedders and tests.
 type Runner struct {
 	cfg Config
 	mu  sync.Mutex
 	sem chan struct{}
+
+	auditMu  sync.Mutex
+	auditLog auditWriter
 }
 
 // New constructs a runner from cfg.
@@ -143,12 +181,16 @@ func (r *Runner) agentVersion() string {
 	return buildinfo.Version
 }
 
-func (r *Runner) now() time.Time {
+// rawNow returns the untruncated injected-clock instant. The
+// envelope keeps second precision via normalizeTime; the audit
+// event captures this raw instant for ts (RFC3339Nano) and for
+// duration_ms so both keep sub-second precision.
+func (r *Runner) rawNow() time.Time {
 	nowFn := r.cfg.Now
 	if nowFn == nil {
 		nowFn = time.Now
 	}
-	return normalizeTime(nowFn())
+	return nowFn()
 }
 
 func (r *Runner) genJobID() (string, error) {
@@ -179,11 +221,14 @@ func formatTime(t time.Time) string {
 	return t.Format(time.RFC3339)
 }
 
-// baseResult builds the envelope skeleton at pipeline entry. randFailed
-// reports whether job ID generation failed (zero UUID, execute nothing,
-// touch no state).
-func (r *Runner) baseResult() (Result, time.Time, bool) {
-	started := r.now()
+// baseResult builds the envelope skeleton at pipeline entry. It
+// returns the second-precision started instant for the envelope
+// and the raw started instant for the audit ts/duration.
+// randFailed reports whether job ID generation failed (zero UUID,
+// execute nothing).
+func (r *Runner) baseResult() (Result, time.Time, time.Time, bool) {
+	rawStarted := r.rawNow()
+	started := normalizeTime(rawStarted)
 	jobID, err := r.genJobID()
 	randFailed := err != nil
 	if randFailed {
@@ -197,16 +242,22 @@ func (r *Runner) baseResult() (Result, time.Time, bool) {
 		Data:         nil,
 		AgentVersion: r.agentVersion(),
 	}
-	return res, started, randFailed
+	return res, started, rawStarted, randFailed
 }
 
-// finish stamps finished_at (clamped to started_at when the wall clock
-// steps backwards mid-run) and the status/exit/error fields. An unknown
-// code maps to execution_failed; audit_unavailable is never emitted here.
-func (r *Runner) finish(res Result, started time.Time, status string, exit int, code string) Result {
-	finished := r.now()
+// finishWithRaw stamps finished_at (clamped to started_at when the
+// wall clock steps backwards mid-run) and the status/exit/error
+// fields from the single raw finished instant, and returns that
+// instant clamped to the raw started instant for audit use. An
+// unknown code maps to execution_failed.
+func (r *Runner) finishWithRaw(res Result, started, rawStarted, rawFinished time.Time, status string, exit int, code string) (Result, time.Time) {
+	finished := normalizeTime(rawFinished)
 	if finished.Before(started) {
 		finished = started
+	}
+	clampedRaw := rawFinished
+	if clampedRaw.Before(rawStarted) {
+		clampedRaw = rawStarted
 	}
 	res.FinishedAt = formatTime(finished)
 	res.Status = status
@@ -221,15 +272,99 @@ func (r *Runner) finish(res Result, started time.Time, status string, exit int, 
 		res.Error = &ResultError{Code: code, Message: message}
 		res.Data = nil
 	}
-	return res
+	return res, clampedRaw
 }
 
 // ImmediateFailure returns a failed/execution_failed envelope for a
 // startup wiring failure that prevented the pipeline from running at all
 // (for example a registry registration error in cli). It touches no files.
 func (r *Runner) ImmediateFailure() Result {
-	res, started, _ := r.baseResult()
-	return r.finish(res, started, "failed", 1, rejection.CodeExecutionFailed)
+	res, started, rawStarted, _ := r.baseResult()
+	finished, _ := r.finishWithRaw(res, started, rawStarted, r.rawNow(), "failed", 1, rejection.CodeExecutionFailed)
+	return finished
+}
+
+// Close closes the lazily opened audit log, if any. It is
+// idempotent. Run itself never closes the log; the standalone CLI
+// closes the runner at process end (entries are already fsynced).
+func (r *Runner) Close() error {
+	r.auditMu.Lock()
+	defer r.auditMu.Unlock()
+	if r.auditLog == nil {
+		return nil
+	}
+	err := r.auditLog.Close()
+	r.auditLog = nil
+	return err
+}
+
+// effectiveAuditPath resolves the audit path and explicitness:
+// an explicit configured path wins; otherwise the path is
+// <StateDir>/audit.log (default-derived). An empty result means
+// no usable path (open failure).
+func (r *Runner) effectiveAuditPath() (string, bool) {
+	if r.cfg.AuditLogPath != "" {
+		return r.cfg.AuditLogPath, r.cfg.AuditLogExplicit
+	}
+	if r.cfg.StateDir == "" {
+		return "", false
+	}
+	return filepath.Join(r.cfg.StateDir, paths.AuditLogFileName), false
+}
+
+// ensureAuditLog returns the runner's single shared audit log,
+// opening it lazily on first use with DefaultConfig limits. A
+// failed open is not cached: the next call retries. For a
+// default-derived path it first creates the state directory
+// (0700, MkdirAll; existing permissions unchanged); an explicit
+// path's parent is never created.
+func (r *Runner) ensureAuditLog() (auditWriter, error) {
+	r.auditMu.Lock()
+	defer r.auditMu.Unlock()
+	if r.auditLog != nil {
+		return r.auditLog, nil
+	}
+	path, explicit := r.effectiveAuditPath()
+	if path == "" {
+		return nil, errors.New("audit log path is empty")
+	}
+	if !explicit {
+		stateDir := r.cfg.StateDir
+		if stateDir == "" {
+			stateDir = filepath.Dir(path)
+		}
+		if err := os.MkdirAll(stateDir, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	log, err := audit.Open(path, audit.DefaultConfig())
+	if err != nil {
+		return nil, err
+	}
+	r.auditLog = log
+	return r.auditLog, nil
+}
+
+// effectiveParams normalises empty/whitespace-only params to {}
+// exactly as the pipeline does, and derives the audit parameter
+// facts from those effective bytes: sorted object key names
+// ([] when the bytes are not a JSON object) and the SHA-256 hex
+// of the exact bytes. Parameter values never leave this function.
+func effectiveParams(raw json.RawMessage) (json.RawMessage, []string, string) {
+	params := raw
+	if len(strings.TrimSpace(string(params))) == 0 {
+		params = json.RawMessage(`{}`)
+	}
+	sum := sha256.Sum256(params)
+	names := []string{}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(params, &obj); err == nil && obj != nil {
+		for name := range obj {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+	}
+	return params, names, hex.EncodeToString(sum[:])
 }
 
 func (r *Runner) semaphore(limit int) chan struct{} {
@@ -260,21 +395,90 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	res, started, randFailed := r.baseResult()
+	res, started, rawStarted, randFailed := r.baseResult()
+	params, paramNames, paramsHash := effectiveParams(r.cfg.Params)
+
+	// verified catalogue facts, logged only once cryptographically
+	// verified (rollback exception handled at stage 2).
+	var verifiedVersion uint64
+	var verifiedSigner string
+
+	// Audit step 1 (fail-closed, before the trust store loads):
+	// open the shared log lazily with default limits. Failure
+	// refuses everything with no entry and no execution, taking
+	// precedence over every other rejection.
+	auditLog, auditOpenErr := r.ensureAuditLog()
+	if auditOpenErr != nil {
+		finished, _ := r.finishWithRaw(res, started, rawStarted, r.rawNow(), "rejected", 3, rejection.CodeAuditUnavailable)
+		return finished
+	}
+	// finalize builds the envelope and the audit entry from the
+	// same outcome values, writes the entry, and only then
+	// returns. A write failure (including rotation/fsync)
+	// transforms the outcome to failed/audit_unavailable/exit 1
+	// with any produced data preserved explicitly (finishWithRaw
+	// clears data on non-success).
+	finalize := func(event, status string, exit int, code string, catVersion uint64, signer string, data json.RawMessage) Result {
+		rawFinished := r.rawNow()
+		resCopy := res
+		if data != nil {
+			resCopy.Data = data
+		}
+		finishedRes, clampedRaw := r.finishWithRaw(resCopy, started, rawStarted, rawFinished, status, exit, code)
+		if finishedRes.Error != nil {
+			code = finishedRes.Error.Code // entry mirrors the envelope exactly
+		}
+		durationMs := clampedRaw.Sub(rawStarted).Milliseconds()
+		if durationMs < 0 {
+			durationMs = 0
+		}
+		ev := audit.Event{
+			SchemaVersion:    1,
+			TS:               clampedRaw.UTC().Format(time.RFC3339Nano),
+			JobID:            res.JobID,
+			Event:            event,
+			CommandID:        commandID,
+			CatalogueVersion: catVersion,
+			SignerKeyID:      signer,
+			ParameterNames:   paramNames,
+			ParametersSHA256: paramsHash,
+			Status:           status,
+			ReasonCode:       code,
+			ExitCode:         exit,
+			DurationMs:       durationMs,
+			AgentVersion:     res.AgentVersion,
+		}
+		if err := auditLog.Write(ev); err != nil {
+			transformed, _ := r.finishWithRaw(resCopy, started, rawStarted, clampedRaw, "failed", 1, rejection.CodeAuditUnavailable)
+			transformed.Data = data
+			return transformed
+		}
+		return finishedRes
+	}
 	rejected := func(code string) Result {
-		return r.finish(res, started, "rejected", 3, code)
+		return finalize("rejection", "rejected", 3, code, verifiedVersion, verifiedSigner, nil)
+	}
+	rejectedUnverified := func(code string) Result {
+		return finalize("rejection", "rejected", 3, code, 0, "", nil)
 	}
 	failed := func(code string) Result {
-		return r.finish(res, started, "failed", 1, code)
+		return finalize("execution", "failed", 1, code, verifiedVersion, verifiedSigner, nil)
 	}
 	timedOut := func() Result {
-		return r.finish(res, started, "timeout", 1, rejection.CodeExecutionTimeout)
+		return finalize("execution", "timeout", 1, rejection.CodeExecutionTimeout, verifiedVersion, verifiedSigner, nil)
+	}
+	// auditUnavailablePreExecution is the open-failure envelope
+	// for pre-execution audit failures (SetLimits/Check): no
+	// entry is attempted, exactly like an open failure.
+	auditUnavailablePreExecution := func() Result {
+		finished, _ := r.finishWithRaw(res, started, rawStarted, r.rawNow(), "rejected", 3, rejection.CodeAuditUnavailable)
+		return finished
 	}
 
 	// Stage 0: job ID generated and started_at taken at pipeline entry,
 	// before any catalogue or state mutation.
 	if randFailed {
-		return failed(rejection.CodeExecutionFailed)
+		return finalize("execution", "failed", 1, rejection.CodeExecutionFailed, 0, "", nil)
 	}
 
 	// Stage 1: ensure the state dir exists; load the trust store. Only a
@@ -308,21 +512,32 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 			return rejected(rejection.CodeCatalogueInvalid)
 		}
 	}
-	cat, verifyErr := catalogue.VerifyAndAccept(envelopeBytes, trustStore, r.cfg.StateDir)
+	cat, verifyErr := catalogue.VerifyAndAcceptWithVerified(envelopeBytes, trustStore, r.cfg.StateDir)
 	if verifyErr != nil {
-		switch rejection.CodeOf(verifyErr) {
+		code := rejection.CodeOf(verifyErr)
+		switch code {
 		case rejection.CodeCatalogueMissing,
 			rejection.CodeCatalogueInvalid,
 			rejection.CodeTrustStoreInvalid,
 			rejection.CodeCatalogueStateInvalid,
 			rejection.CodeCatalogueSignatureInvalid,
-			rejection.CodeCatalogueUnknownKey,
-			rejection.CodeCatalogueRollback:
-			return rejected(rejection.CodeOf(verifyErr))
+			rejection.CodeCatalogueUnknownKey:
+			// Unverified claims never enter the log.
+			return rejectedUnverified(code)
+		case rejection.CodeCatalogueRollback:
+			// Signature was verified; log the attempted
+			// version and verified signer (additive
+			// VerifyAndAcceptWithVerified exposure).
+			if cat != nil {
+				return finalize("rejection", "rejected", 3, code, cat.Version, cat.SignerKeyID, nil)
+			}
+			return rejectedUnverified(code)
 		default:
-			return rejected(rejection.CodeCatalogueInvalid)
+			return rejectedUnverified(rejection.CodeCatalogueInvalid)
 		}
 	}
+	verifiedVersion = cat.Version
+	verifiedSigner = cat.SignerKeyID
 
 	// Stage 3: declared in the verified catalogue?
 	catCmd, ok := cat.Lookup(commandID)
@@ -362,6 +577,14 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 			return rejected(rejection.CodePolicyInvalid)
 		}
 	}
+	// Immediately after a successful policy load, apply its
+	// audit limits so the completion entry (and any rotation it
+	// triggers) uses the configured bounds. Pre-policy entries
+	// above were written under the defaults.
+	polAudit := pol.AuditLimits()
+	if err := auditLog.SetLimits(audit.Config{MaxSizeBytes: polAudit.MaxSizeBytes, MaxFiles: polAudit.MaxFiles}); err != nil {
+		return auditUnavailablePreExecution()
+	}
 	decision, authErr := pol.Authorize(catCmd)
 	if authErr != nil {
 		code := rejection.CodeOf(authErr)
@@ -383,11 +606,8 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 
 	// Stage 7: validate parameters against the catalogue schema. Invalid
 	// JSON, non-object JSON and schema mismatches are all the same
-	// uniform parameters_invalid refusal; nothing executes.
-	params := r.cfg.Params
-	if len(strings.TrimSpace(string(params))) == 0 {
-		params = json.RawMessage(`{}`)
-	}
+	// uniform parameters_invalid refusal; nothing executes. params
+	// holds the effective bytes computed at pipeline entry.
 	if err := catalogue.ValidateParameters(catCmd.Parameters, params); err != nil {
 		return rejected(rejection.CodeParametersInvalid)
 	}
@@ -412,6 +632,14 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 			return timedOut()
 		}
 		return failed(rejection.CodeExecutionFailed)
+	}
+
+	// Pre-execution audit check: confirm the log is still open
+	// (Stat only, no probe byte) immediately before executing.
+	// Failure is exactly like an open failure: rejected/
+	// audit_unavailable/exit 3, no execution, no entry.
+	if err := auditLog.Check(); err != nil {
+		return auditUnavailablePreExecution()
 	}
 
 	// Stage 9: execute. Execute runs in a goroutine with a buffered
@@ -477,7 +705,6 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 		if len(serialised) > limits.MaxOutputBytes {
 			return failed(rejection.CodeOutputTooLarge)
 		}
-		res.Data = json.RawMessage(serialised)
-		return r.finish(res, started, "success", 0, "")
+		return finalize("execution", "success", 0, "", verifiedVersion, verifiedSigner, json.RawMessage(serialised))
 	}
 }

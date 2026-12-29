@@ -43,8 +43,9 @@ const (
 // Enrolment (phase 2) adds exactly enrolment_success and
 // enrolment_failure: an enum extension within the agent's own log,
 // so schema_version stays 1 and the 14-field schema is unchanged.
-// Transport refusals (phase 2, mTLS heartbeat) and catalogue sync
-// refusals (phase 2) reuse rejection with the pinned empty
+// Transport refusals (phase 2, mTLS heartbeat), catalogue sync
+// refusals (phase 2) and unauthenticated job refusals (phase 2,
+// job retrieval) reuse rejection with the pinned empty
 // job_id/command_id shape for exactly the reason codes listed in
 // emptyShapeRejectionCodes; see validateEvent. The literals below
 // mirror the rejection package codes of the same names (this
@@ -106,11 +107,15 @@ type Event struct {
 
 // emptyShapeRejectionCodes are the only rejection reason codes
 // allowed the pinned empty job_id/command_id shape: the transport
-// refusals (server_untrusted, identity_invalid) and the catalogue
+// refusals (server_untrusted, identity_invalid), the catalogue
 // sync refusals (the six v0.1 catalogue codes a sync attempt can
 // produce; catalogue_missing is excluded because a missing file at
-// sync startup is not a rejection). Adding a code here is adding
-// an audit-shape decision, never a silent widening.
+// sync startup is not a rejection), and the unauthenticated job
+// refusals (job_invalid for a malformed batch or envelope, plus
+// job_unknown_key and job_signature_invalid before the payload is
+// authenticated — an unauthenticated job_id is attacker-chosen
+// text and is never written as an identifier). Adding a code here
+// is adding an audit-shape decision, never a silent widening.
 var emptyShapeRejectionCodes = map[string]bool{
 	"server_untrusted":            true,
 	"identity_invalid":            true,
@@ -120,6 +125,9 @@ var emptyShapeRejectionCodes = map[string]bool{
 	"catalogue_rollback":          true,
 	"catalogue_state_invalid":     true,
 	"trust_store_invalid":         true,
+	"job_invalid":                 true,
+	"job_unknown_key":             true,
+	"job_signature_invalid":       true,
 }
 
 // validateEvent is the defence-in-depth check pinned for Write.

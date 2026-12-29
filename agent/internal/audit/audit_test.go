@@ -838,11 +838,11 @@ func TestEnrolmentEventsEnumExtension(t *testing.T) {
 	}
 }
 
-// TestTransportRejectionEmptyShape: the phase-2 transport refusals
-// and catalogue sync refusals are the only rejection entries
-// allowed the pinned empty job_id/command_id shape. Every other
-// empty-id rejection and every empty-id execution keeps the v0.1
-// refusal.
+// TestTransportRejectionEmptyShape: the phase-2 transport refusals,
+// catalogue sync refusals and unauthenticated job refusals are
+// the only rejection entries allowed the pinned empty
+// job_id/command_id shape. Every other empty-id rejection and
+// every empty-id execution keeps the v0.1 refusal.
 func TestTransportRejectionEmptyShape(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
@@ -866,6 +866,7 @@ func TestTransportRejectionEmptyShape(t *testing.T) {
 		"catalogue_invalid", "catalogue_signature_invalid",
 		"catalogue_unknown_key", "catalogue_rollback",
 		"catalogue_state_invalid", "trust_store_invalid",
+		"job_invalid", "job_unknown_key", "job_signature_invalid",
 	}
 	for _, reason := range allowed {
 		if err := log.Write(transportEvent(reason)); err != nil {
@@ -873,8 +874,10 @@ func TestTransportRejectionEmptyShape(t *testing.T) {
 		}
 	}
 	// Any other reason code keeps the non-empty rule (including
-	// catalogue_missing, which has no empty-shape sync entry).
-	for _, reason := range []string{"catalogue_missing", "policy_invalid", "job_invalid"} {
+	// catalogue_missing, which has no empty-shape sync entry,
+	// and job_replay, whose entries always carry the
+	// authenticated job_id).
+	for _, reason := range []string{"catalogue_missing", "policy_invalid", "job_replay"} {
 		if err := log.Write(transportEvent(reason)); err == nil {
 			t.Errorf("rejection with empty ids and %q succeeded, want error", reason)
 		}

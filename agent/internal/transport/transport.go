@@ -84,6 +84,15 @@ type Material struct {
 	Certificate tls.Certificate
 	Leaf        *x509.Certificate
 	Bundle      []*x509.Certificate
+	// JobSigningPublicKey and JobSigningKeyID are the job-signing
+	// trust root pinned at enrolment (enrolment.json), re-validated
+	// by LoadMaterial (canonical base64, 32 bytes, keyid is its
+	// SHA-256 fingerprint). Job verification consumes exactly this
+	// pin; it is never accepted from the network, a job envelope,
+	// the catalogue or a heartbeat. Directly constructed test
+	// Material may leave them empty; LoadMaterial always sets them.
+	JobSigningPublicKey ed25519.PublicKey
+	JobSigningKeyID     string
 }
 
 // ClientCertificateValidAt reports whether the client certificate
@@ -198,6 +207,10 @@ func LoadMaterial(stateDir string, cfg config.Config, id identity.Identity, now 
 		return Material{}, identityInvalid("client certificate does not chain to the pinned CA bundle")
 	}
 
+	jobKeyBytes, err := base64.StdEncoding.DecodeString(md.JobSigningPublicKey)
+	if err != nil || len(jobKeyBytes) != ed25519.PublicKeySize {
+		return Material{}, identityInvalid("enrolment.json file is invalid")
+	}
 	return Material{
 		Identity: id,
 		Certificate: tls.Certificate{
@@ -205,8 +218,10 @@ func LoadMaterial(stateDir string, cfg config.Config, id identity.Identity, now 
 			PrivateKey:  id.PrivateKey,
 			Leaf:        cert,
 		},
-		Leaf:   cert,
-		Bundle: bundle,
+		Leaf:                cert,
+		Bundle:              bundle,
+		JobSigningPublicKey: ed25519.PublicKey(jobKeyBytes),
+		JobSigningKeyID:     md.JobSigningKeyID,
 	}, nil
 }
 

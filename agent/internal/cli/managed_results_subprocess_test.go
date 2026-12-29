@@ -180,13 +180,35 @@ func TestManagedResultsHelper(t *testing.T) {
 	}
 
 	if phase == "phase1" {
-		go tx.Run(context.Background())
+		txCtx, txCancel := context.WithCancel(context.Background())
+		txDone := make(chan struct{})
+		go func() { defer close(txDone); tx.Run(txCtx) }()
 		for _, n := range []int{1, 2, 3} {
 			if _, err := adapter.Admit(context.Background(), resultHelperJob(id, n)); err != nil {
 				t.Fatalf("helper phase1: admit %d: %v", n, err)
 			}
 			waitTerminal(n)
 		}
+		// Wait (in-process) until the conflict and the first
+		// retryable attempt are durably processed, then stop the
+		// transmitter before creating job 4 so its
+		// pending-in-record state is stable (the loop's pending
+		// retry would otherwise enqueue it): the crash window
+		// between delivery audit and queue persist, frozen.
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			stateA, _ := readHelperQueueState(filepath.Join(stateDir, results.DirName, managedJobID(1)+".json"))
+			_, attemptsB := readHelperQueueState(filepath.Join(stateDir, results.DirName, managedJobID(2)+".json"))
+			if stateA == "conflict" && attemptsB >= 1 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("helper phase1: conflict/first-attempt not processed (A=%q B attempts=%d)", stateA, attemptsB)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		txCancel()
+		<-txDone
 		// Job 4: terminal record + delivery audit, deliberately
 		// no enqueue — the crash window between audit and queue
 		// persist. Reconciliation must enqueue it after restart.
@@ -238,7 +260,12 @@ func TestManagedResultsHelper(t *testing.T) {
 		if err := store.MarkAuditRecorded(job4.JobID); err != nil {
 			t.Fatalf("helper phase1: flag 4: %v", err)
 		}
-		// Block until the parent kills us mid-schedule.
+		// Signal readiness with a marker file (the parent polls
+		// no state files while this process may still write),
+		// then block until the parent kills us mid-schedule.
+		if err := os.WriteFile(filepath.Join(workDir, "phase1-ready.txt"), []byte("ready\n"), 0o600); err != nil {
+			t.Fatalf("helper phase1: marker: %v", err)
+		}
 		<-time.After(72 * time.Hour)
 		return
 	}
@@ -290,6 +317,23 @@ func TestManagedResultsHelper(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workDir, "evidence.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// readHelperQueueState reads one queue entry's state/attempts
+// from disk (helper-side polling helper).
+func readHelperQueueState(path string) (string, int) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", 0
+	}
+	var rec struct {
+		State    string `json:"state"`
+		Attempts int    `json:"attempts"`
+	}
+	if err := json.Unmarshal(data, &rec); err != nil {
+		return "", 0
+	}
+	return rec.State, rec.Attempts
 }
 
 func startResultHelper(t *testing.T, workDir, phase string) *os.Process {
@@ -448,32 +492,51 @@ func TestManagedResultsSubprocessKillRestart(t *testing.T) {
 	}
 
 	proc := startResultHelper(t, workDir, "phase1")
-	waitForCond(t, "phase1 conflict + first retry attempt", func() bool {
-		if len(postsFor(1, managedJobID(1))) == 0 || len(postsFor(1, managedJobID(2))) == 0 {
-			return false
+	// Wait on in-memory server observations plus the helper's
+	// marker file only — no state-file polling while the child
+	// may still write (Windows rename/interference safety, and
+	// hosts where fsync-heavy pipelines are slow). The marker is
+	// written after job 4's record is terminal+audited with the
+	// transmitter stopped, so the pending-in-record state is
+	// frozen; on-disk assertions happen after the kill.
+	{
+		deadline := time.Now().Add(60 * time.Second)
+		for {
+			_, markerErr := os.Stat(filepath.Join(workDir, "phase1-ready.txt"))
+			if markerErr == nil &&
+				len(postsFor(1, managedJobID(1))) >= 1 &&
+				len(postsFor(1, managedJobID(2))) >= 1 {
+				break
+			}
+			if time.Now().After(deadline) {
+				stderrTail := ""
+				if data, err := os.ReadFile(filepath.Join(workDir, "helper-phase1.stderr.log")); err == nil {
+					text := string(data)
+					if len(text) > 4000 {
+						text = text[len(text)-4000:]
+					}
+					stderrTail = text
+				}
+				t.Fatalf("phase1 child did not reach ready state within 60s (posts: A=%d B=%d C=%d); helper stderr tail:\n%s",
+					len(postsFor(1, managedJobID(1))), len(postsFor(1, managedJobID(2))),
+					len(postsFor(1, managedJobID(3))), stderrTail)
+			}
+			time.Sleep(5 * time.Millisecond)
 		}
-		stateA, _ := readQueueState(1)
-		_, attemptsB := readQueueState(2)
-		return stateA == "conflict" && attemptsB >= 1
-	})
-	// Job 4's record is terminal+audited on disk; nothing may be
-	// queued for it in phase 1.
-	waitForCond(t, "job4 pending in record", func() bool {
-		data, err := os.ReadFile(filepath.Join(stateDir, jobstate.JobsDirName, managedJobID(4)+".json"))
-		if err != nil {
-			return false
-		}
-		var rec struct {
-			State         string `json:"state"`
-			AuditRecorded bool   `json:"audit_recorded"`
-		}
-		if err := json.Unmarshal(data, &rec); err != nil {
-			return false
-		}
-		return rec.State == "completed" && rec.AuditRecorded
-	})
-	if _, err := os.Stat(queuePath(4)); !os.IsNotExist(err) {
-		t.Fatalf("job4 entry exists in phase1 (err=%v), want pending-in-record only", err)
+	}
+	if err := proc.Kill(); err != nil {
+		t.Fatalf("kill phase1 child: %v", err)
+	}
+	_, _ = proc.Wait()
+	// Phase-1 durable state, read after the kill (no concurrent
+	// writer): conflict retained, retry head with a persisted
+	// attempt, job3 queued behind it untouched, job4 terminal
+	// and audited but pending in its record with no entry.
+	if stateA, _ := readQueueState(1); stateA != "conflict" {
+		t.Fatalf("job1 entry phase1 = %q, want conflict", stateA)
+	}
+	if _, attemptsB := readQueueState(2); attemptsB < 1 {
+		t.Fatalf("job2 attempts phase1 = %d, want >=1", attemptsB)
 	}
 	if stateC, attemptsC := readQueueState(3); stateC != "queued" || attemptsC != 0 {
 		t.Fatalf("job3 entry phase1 = (%q,%d), want queued/0 behind retry head", stateC, attemptsC)
@@ -481,10 +544,26 @@ func TestManagedResultsSubprocessKillRestart(t *testing.T) {
 	if n := len(postsFor(1, managedJobID(3))); n != 0 {
 		t.Fatalf("job3 POSTs in phase1 = %d, want 0 (head-of-line)", n)
 	}
-	if err := proc.Kill(); err != nil {
-		t.Fatalf("kill phase1 child: %v", err)
+	{
+		data, err := os.ReadFile(filepath.Join(stateDir, jobstate.JobsDirName, managedJobID(4)+".json"))
+		if err != nil {
+			t.Fatalf("job4 record phase1: %v", err)
+		}
+		var rec struct {
+			State         string  `json:"state"`
+			AuditRecorded bool    `json:"audit_recorded"`
+			ResultAckedAt *string `json:"result_acked_at"`
+		}
+		if err := json.Unmarshal(data, &rec); err != nil {
+			t.Fatal(err)
+		}
+		if rec.State != "completed" || !rec.AuditRecorded || rec.ResultAckedAt != nil {
+			t.Fatalf("job4 record phase1 = %+v, want completed+audited+unacked", rec)
+		}
 	}
-	_, _ = proc.Wait()
+	if _, err := os.Stat(queuePath(4)); !os.IsNotExist(err) {
+		t.Fatalf("job4 entry exists in phase1 (err=%v), want pending-in-record only", err)
+	}
 	phase1B := postsFor(1, managedJobID(2))
 	if len(phase1B) == 0 {
 		t.Fatal("no phase1 body recorded for job2")

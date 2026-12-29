@@ -341,18 +341,40 @@ func TestMalformedAckTableAcknowledgesNothing(t *testing.T) {
 			jobID := fixtureJobID(1)
 			env.makeTerminal(t, jobID, fixtureBase,
 				successResult(jobID, fixtureBase.Add(-2*time.Second), fixtureBase, `{"os":"linux"}`))
+			// The retry (second call) is gated so the persisted
+			// first-attempt state is stable to observe on any
+			// host speed: while the gate holds, the entry must
+			// show exactly one retryable attempt, the record
+			// unacknowledged, and no transmission audit.
+			enteredRetry := make(chan struct{})
+			releaseRetry := make(chan struct{})
+			var retryOnce sync.Once
 			poster := &scriptedPoster{handler: func(id string, b []byte, n int) (Response, error) {
-				if n == 1 {
+				switch n {
+				case 1:
 					return Response{StatusCode: tc.status, Body: tc.body(id, b)}, nil
+				case 2:
+					retryOnce.Do(func() { close(enteredRetry) })
+					<-releaseRetry
+					return storedAckResponse(id, b), nil
+				default:
+					return storedAckResponse(id, b), nil
 				}
-				return storedAckResponse(id, b), nil
 			}}
 			cancel, done := env.runTransmitter(poster)
 			defer func() { cancel(); <-done }()
-			// First attempt: malformed ack acknowledges nothing.
-			waitForResultsCond(t, "first attempt persisted", func() bool {
-				return env.entryAttempts(jobID) >= 1
-			})
+			<-enteredRetry
+			state, outcome, attempts, ok := queueEntryState(t, env.queueDir, jobID)
+			if !ok || state != QueueQueued || outcome != OutcomeRetryableFailure || attempts != 1 {
+				t.Fatalf("after malformed ack entry = (%q,%q,%d,%v), want queued/retryable_failure/1", state, outcome, attempts, ok)
+			}
+			if env.acked(jobID) {
+				t.Fatalf("malformed ack acknowledged the result")
+			}
+			if entries := transmissionEntries(readAuditEntries(t, env.auditPath), jobID); len(entries) != 0 {
+				t.Fatalf("malformed ack produced audits %+v, want none", entries)
+			}
+			close(releaseRetry)
 			// The loop may already have retried with the valid
 			// ack; assert the retry path (identical bytes) and
 			// exactly one success audit at the end.

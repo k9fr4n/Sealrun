@@ -1,6 +1,6 @@
 # ADR 0003 — Privilege model: non-privileged agent and minimal helper
 
-Status: proposed (phase 0)
+Status: accepted (phase 0, merged 2026-12-28; v0.1 completed 2026-12-29)
 
 ## Context
 

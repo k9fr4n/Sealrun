@@ -1,6 +1,6 @@
 # ADR 0001 — The signed catalogue is an authorisation manifest
 
-Status: proposed (phase 0)
+Status: accepted (phase 0, merged 2026-12-28; v0.1 completed 2026-12-29)
 
 ## Context
 

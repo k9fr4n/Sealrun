@@ -226,6 +226,14 @@ func (fx *enrolFixture) setStatus(status int, location string) {
 	fx.statusLocation = location
 }
 
+func (fx *enrolFixture) setJobKey(pub []byte) {
+	fx.mu.Lock()
+	defer fx.mu.Unlock()
+	fx.jobPub = append([]byte(nil), pub...)
+	sum := sha256.Sum256(pub)
+	fx.jobKeyID = hex.EncodeToString(sum[:])
+}
+
 func (fx *enrolFixture) setMutate(fn func(map[string]any)) {
 	fx.mu.Lock()
 	defer fx.mu.Unlock()
@@ -291,6 +299,8 @@ func (fx *enrolFixture) handle(w http.ResponseWriter, r *http.Request) {
 	mutate := fx.mutateResponse
 	certOverride := fx.clientCertOverride
 	bundleOverride := fx.bundleOverride
+	jobPub := append([]byte(nil), fx.jobPub...)
+	jobKeyID := fx.jobKeyID
 	fx.mu.Unlock()
 
 	writeError := func(status int, code string) {
@@ -388,8 +398,8 @@ func (fx *enrolFixture) handle(w http.ResponseWriter, r *http.Request) {
 		"machine_id":             machineID,
 		"client_certificate_pem": clientCertPEM,
 		"ca_bundle_pem":          bundle,
-		"job_signing_public_key": base64.StdEncoding.EncodeToString(fx.jobPub),
-		"job_signing_key_id":     fx.jobKeyID,
+		"job_signing_public_key": base64.StdEncoding.EncodeToString(jobPub),
+		"job_signing_key_id":     jobKeyID,
 		"server_time":            testNow.UTC().Format(time.RFC3339),
 		"certificate_not_after":  certNotAfterText,
 	}

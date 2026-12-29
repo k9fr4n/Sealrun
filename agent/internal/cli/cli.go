@@ -80,18 +80,21 @@ Enrolment (foreground, one attempt; the token is single-use):
   After enrolment the process exits (renewal is re-enrolment);
   heartbeating is the serve form below.
 
-Serve (foreground; heartbeat only in this build):
+Serve (foreground; heartbeat and catalogue sync in this build):
   sealrun serve [--config PATH]
-  Run in the foreground and heartbeat over mTLS. --config is the
-  only flag and defaults to the OS default configuration file.
-  Startup is fail-closed (config, identity/enrolment, audit log)
-  with exit 3 and no network activity on refusal. The first
-  heartbeat is sent immediately. There is no catalogue sync, job
-  polling or result transmission yet, no inbound listener of any
-  kind, and nothing is installed: a service manager (or an
-  operator terminal) runs the process. SIGINT/SIGTERM shut it down
-  cleanly (exit 0). Stdout stays empty; lifecycle lines go to
-  stderr.
+  Run in the foreground, heartbeat over mTLS and keep the signed
+  catalogue current by synchronising GET /v1/catalogue.
+  --config is the only flag and defaults to the OS default
+  configuration file. Startup is fail-closed (config,
+  identity/enrolment, audit log) with exit 3 and no network
+  activity on refusal. A usable local catalogue is loaded first;
+  the first heartbeat and the first catalogue sync run
+  immediately. There is no job polling, execution or result
+  transmission yet: serve executes nothing from the network, has
+  no inbound listener of any kind, and nothing is installed: a
+  service manager (or an operator terminal) runs the process.
+  SIGINT/SIGTERM shut it down cleanly (exit 0). Stdout stays
+  empty; lifecycle lines go to stderr.
 `
 
 // RunFlagNames are the only flags accepted by the run grammar.

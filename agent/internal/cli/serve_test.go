@@ -114,7 +114,7 @@ func TestServeConfigRefusals(t *testing.T) {
 	}
 }
 
-func TestServeWiringPassesConfigAndProvider(t *testing.T) {
+func TestServeWiringPassesConfigAndCatalogueFactory(t *testing.T) {
 	configDir := t.TempDir()
 	stateDir := t.TempDir()
 	writePhase2Config(t, filepath.Join(configDir, "config.yaml"), phase2ConfigContent(stateDir))
@@ -142,14 +142,14 @@ func TestServeWiringPassesConfigAndProvider(t *testing.T) {
 	if opts.Config.Server.URL == "" {
 		t.Error("serveRun received a zero config")
 	}
-	if opts.Provider == nil {
-		t.Fatal("serveRun received a nil provider")
+	if opts.ConfigDir != configDir {
+		t.Errorf("serveRun config dir = %q, want the resolved default %q", opts.ConfigDir, configDir)
 	}
-	if opts.Provider.CatalogueVersion() != 0 {
-		t.Errorf("provider catalogue version = %d, want 0 (no accepted state yet)", opts.Provider.CatalogueVersion())
+	if opts.CatalogueFactory == nil {
+		t.Fatal("serveRun received a nil catalogue factory, want the production sync wiring")
 	}
-	if c, r, f := opts.Provider.JobCounters(); c != 0 || r != 0 || f != 0 {
-		t.Errorf("provider counters = %d/%d/%d, want zeroes (no jobs in this issue)", c, r, f)
+	if opts.Provider != nil {
+		t.Errorf("serveRun provider = %T, want nil (the sync holder supplies the version)", opts.Provider)
 	}
 	sigCh <- os.Interrupt
 	select {
@@ -220,39 +220,4 @@ func TestServeSignalGracefulAndSecondSignalForcesExit1(t *testing.T) {
 			t.Fatal("serve did not return after second signal")
 		}
 	})
-}
-
-func TestServeStatusProviderCatalogueVersion(t *testing.T) {
-	stateDir := t.TempDir()
-	provider := serveStatusProvider{stateDir: stateDir}
-	if got := provider.CatalogueVersion(); got != 0 {
-		t.Errorf("no state file: version = %d, want 0", got)
-	}
-	state := `{"last_accepted_version":7,"catalogue_sha256":"` + strings.Repeat("a", 64) +
-		`","signer_key_id":"` + strings.Repeat("b", 64) +
-		`","accepted_at":"2026-12-29T10:00:00Z"}` + "\n"
-	if err := os.WriteFile(filepath.Join(stateDir, "catalogue-state.json"), []byte(state), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := provider.CatalogueVersion(); got != 7 {
-		t.Errorf("valid state: version = %d, want 7", got)
-	}
-	// Corrupt state reports 0 (hint only; standalone run stays
-	// fail-closed on the same file through its own loader).
-	if err := os.WriteFile(filepath.Join(stateDir, "catalogue-state.json"), []byte("garbage"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := provider.CatalogueVersion(); got != 0 {
-		t.Errorf("corrupt state: version = %d, want 0", got)
-	}
-	// Unknown fields are rejected by the strict provider parse.
-	state = `{"last_accepted_version":9,"catalogue_sha256":"` + strings.Repeat("a", 64) +
-		`","signer_key_id":"` + strings.Repeat("b", 64) +
-		`","accepted_at":"2026-12-29T10:00:00Z","extra":1}` + "\n"
-	if err := os.WriteFile(filepath.Join(stateDir, "catalogue-state.json"), []byte(state), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := provider.CatalogueVersion(); got != 0 {
-		t.Errorf("state with unknown field: version = %d, want 0", got)
-	}
 }

@@ -135,6 +135,12 @@ type LoopOptions struct {
 	BackoffRand       io.Reader
 	JitterRand        io.Reader
 	GracePeriod       time.Duration
+	// OnCatalogueHint, when set, is called with each successful
+	// heartbeat response's catalogue_version hint (when present).
+	// Serve wiring connects it to the catalogue sync loop, which
+	// applies its own clamping; the heartbeat loop itself never
+	// acts on the hint beyond reporting it.
+	OnCatalogueHint func(hint uint64)
 
 	nowFn func() time.Time
 }
@@ -252,6 +258,9 @@ func (l *Loop) Run(ctx context.Context) int {
 			failures = 0
 			delay := JitterTenPercent(result.EffectiveDelay, l.opts.JitterRand)
 			l.status.recordSuccess(l.opts.nowFn(), result, delay)
+			if l.opts.OnCatalogueHint != nil && result.Response.CatalogueVersion != nil {
+				l.opts.OnCatalogueHint(*result.Response.CatalogueVersion)
+			}
 			if result.SkewDegraded && !skewDegraded {
 				l.logLine("clock skew beyond 300s (degraded)")
 			}
@@ -390,16 +399,63 @@ func detailOr(v, fallback string) string {
 	return v
 }
 
+// CatalogueLoop is the catalogue synchronisation loop Serve runs
+// beside the heartbeat loop under the same shutdown context when a
+// CatalogueFactory is supplied. It is defined here so the transport
+// package never imports the catalogue sync package (import-cycle
+// free): production wiring passes a factory that builds the real
+// loop from ServeDeps. The loop also supplies the heartbeat
+// catalogue version (StatusProvider) and receives heartbeat hints.
+type CatalogueLoop interface {
+	StatusProvider
+	// StartupLoad publishes any usable local catalogue before the
+	// first heartbeat can report a version.
+	StartupLoad()
+	// Run executes the sync loop until ctx is cancelled.
+	Run(ctx context.Context)
+	// OnCatalogueHint receives each heartbeat catalogue_version
+	// hint; the loop applies its own trigger bounds.
+	OnCatalogueHint(hint uint64)
+}
+
+// ServeDeps carries everything a catalogue sync loop needs, all of
+// it assembled by Serve only after the audit log is open and the
+// transport client is built. Now, BackoffRand, JitterRand and
+// GracePeriod are nil/zero in production wiring (crypto/rand and
+// the pinned 5-second grace apply); tests inject them.
+type ServeDeps struct {
+	Client      *Client
+	Audit       AuditWriter
+	Config      config.Config
+	StateDir    string
+	ConfigDir   string
+	Stderr      io.Writer
+	Now         func() time.Time
+	BackoffRand io.Reader
+	JitterRand  io.Reader
+	GracePeriod time.Duration
+}
+
+// CatalogueLoopFactory builds the catalogue sync loop. A nil
+// factory keeps the heartbeat-only behaviour (used by transport
+// tests); production wiring always supplies one.
+type CatalogueLoopFactory func(deps ServeDeps) (CatalogueLoop, error)
+
 // ServeOptions carries the already-loaded configuration into the
 // fail-closed startup sequence: identity/enrolment load, audit
 // open, client build, then the loop. StateDir empty resolves to
-// Config.Paths.StateDir.
+// Config.Paths.StateDir. When CatalogueFactory is set, ConfigDir
+// empty resolves to the OS default config directory and the
+// factory's loop supplies the heartbeat StatusProvider (Provider
+// may then be nil); otherwise Provider is required as before.
 type ServeOptions struct {
-	Config   config.Config
-	StateDir string
-	Identity *identity.Identity // nil loads under StateDir
-	Provider StatusProvider
-	Stderr   io.Writer
+	Config           config.Config
+	StateDir         string
+	ConfigDir        string
+	Identity         *identity.Identity // nil loads under StateDir
+	Provider         StatusProvider
+	CatalogueFactory CatalogueLoopFactory
+	Stderr           io.Writer
 
 	nowFn       func() time.Time
 	backoffRand io.Reader
@@ -426,7 +482,8 @@ func serveRefusalLine(w io.Writer, code, message string) {
 }
 
 // Serve runs the pinned startup sequence and then the heartbeat
-// loop, returning the process exit code. It writes nothing to
+// loop (with the catalogue sync loop beside it when a factory is
+// wired), returning the process exit code. It writes nothing to
 // stdout (it has no stdout parameter); lifecycle and refusal lines
 // go to opts.Stderr. Refusals before the audit log is open are
 // reported on stderr with their reason code and exit 3 — the sole
@@ -492,9 +549,44 @@ func Serve(ctx context.Context, opts ServeOptions) int {
 	}
 	client.nowFn = opts.now
 
-	// A nil provider is a programming error refused here, after
-	// the audit log is open: no network has happened yet.
-	if opts.Provider == nil {
+	// Catalogue sync (when wired): build the loop now that the
+	// audit log and client exist. Its holder supplies the
+	// heartbeat catalogue version, so Provider may be nil only
+	// when a factory is present. A nil provider with no factory is
+	// a programming error refused here, after the audit log is
+	// open: no network has happened yet.
+	provider := opts.Provider
+	var catalogueLoop CatalogueLoop
+	if opts.CatalogueFactory != nil {
+		configDir := opts.ConfigDir
+		if configDir == "" {
+			resolved, rerr := paths.DefaultConfigDir()
+			if rerr != nil || resolved == "" {
+				serveRefusalLine(stderr, rejection.CodeConfigInvalid, "config is invalid: default config directory cannot be determined")
+				return ExitRefused
+			}
+			configDir = resolved
+		}
+		deps := ServeDeps{
+			Client:      client,
+			Audit:       auditLog,
+			Config:      opts.Config,
+			StateDir:    stateDir,
+			ConfigDir:   configDir,
+			Stderr:      stderr,
+			Now:         opts.now,
+			BackoffRand: opts.backoffRand,
+			JitterRand:  opts.jitterRand,
+			GracePeriod: opts.gracePeriod,
+		}
+		built, ferr := opts.CatalogueFactory(deps)
+		if ferr != nil || built == nil {
+			serveRefusalLine(stderr, rejection.CodeIdentityInvalid, "internal error: catalogue sync cannot be built")
+			return ExitInternal
+		}
+		catalogueLoop = built
+		provider = built
+	} else if provider == nil {
 		serveRefusalLine(stderr, rejection.CodeIdentityInvalid, "internal error: status provider is nil")
 		return ExitInternal
 	}
@@ -508,13 +600,53 @@ func Serve(ctx context.Context, opts ServeOptions) int {
 		GracePeriod:       opts.gracePeriod,
 		nowFn:             opts.now,
 	}
-	loop, err := NewLoop(client, opts.Provider, auditLog, stderr, loopOpts)
+	if catalogueLoop != nil {
+		loopOpts.OnCatalogueHint = catalogueLoop.OnCatalogueHint
+	}
+	loop, err := NewLoop(client, provider, auditLog, stderr, loopOpts)
 	if err != nil {
 		serveRefusalLine(stderr, rejection.CodeIdentityInvalid, "internal error: heartbeat loop cannot be built")
 		return ExitInternal
 	}
 
-	// Step 5: enter the loop (first heartbeat immediately).
+	// Step 5: the catalogue startup load (when wired) publishes
+	// any usable local catalogue before the first heartbeat can
+	// report a version and before the first sync attempt.
+	if catalogueLoop != nil {
+		catalogueLoop.StartupLoad()
+	}
+
+	// Step 6: enter the loops (first heartbeat and first catalogue
+	// sync immediately). The heartbeat loop owns the exit code;
+	// the sync loop runs beside it under the same shutdown
+	// context and exits only on cancellation.
+	if catalogueLoop != nil {
+		fmt.Fprintf(stderr, "sealrun serve: started (server %s, heartbeat and catalogue sync)\n", client.ServerName())
+		runCtx, cancelRun := context.WithCancel(ctx)
+		defer cancelRun()
+		hbDone := make(chan int, 1)
+		go func() { hbDone <- loop.Run(runCtx) }()
+		syncDone := make(chan struct{})
+		go func() {
+			catalogueLoop.Run(runCtx)
+			close(syncDone)
+		}()
+		var code int
+		syncEnded := false
+		select {
+		case code = <-hbDone:
+		case <-syncDone:
+			syncEnded = true
+		}
+		cancelRun()
+		if !syncEnded {
+			<-syncDone
+		} else {
+			code = <-hbDone
+		}
+		client.CloseIdleConnections()
+		return code
+	}
 	fmt.Fprintf(stderr, "sealrun serve: started (server %s, heartbeat only)\n", client.ServerName())
 	code := loop.Run(ctx)
 	client.CloseIdleConnections()

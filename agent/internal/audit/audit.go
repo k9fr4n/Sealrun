@@ -43,6 +43,12 @@ const (
 // Enrolment (phase 2) adds exactly enrolment_success and
 // enrolment_failure: an enum extension within the agent's own log,
 // so schema_version stays 1 and the 14-field schema is unchanged.
+// Transport refusals (phase 2, mTLS heartbeat) reuse rejection
+// with the pinned empty job_id/command_id shape for exactly the
+// server_untrusted and identity_invalid reason codes; see
+// validateEvent. The literals below mirror the rejection package
+// codes of the same names (this package imports only the standard
+// library; the cross-reference is maintained by tests).
 const (
 	EventExecution        = "execution"
 	EventRejection        = "rejection"
@@ -103,7 +109,24 @@ func validateEvent(ev Event) error {
 		return errors.New("audit: schema_version must be 1")
 	}
 	switch ev.Event {
-	case EventExecution, EventRejection:
+	case EventExecution:
+		if ev.JobID == "" {
+			return errors.New("audit: job_id must not be empty")
+		}
+		if ev.CommandID == "" {
+			return errors.New("audit: command_id must not be empty")
+		}
+	case EventRejection:
+		// Transport refusals carry the pinned empty
+		// job_id/command_id shape, but only for the two phase-2
+		// transport reason codes and only as a rejected entry.
+		// Every other rejection keeps the v0.1 non-empty rule.
+		transportShape := ev.JobID == "" && ev.CommandID == "" &&
+			ev.Status == "rejected" &&
+			(ev.ReasonCode == "server_untrusted" || ev.ReasonCode == "identity_invalid")
+		if transportShape {
+			break
+		}
 		if ev.JobID == "" {
 			return errors.New("audit: job_id must not be empty")
 		}

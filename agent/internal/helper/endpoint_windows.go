@@ -55,6 +55,8 @@ var (
 	procImpersonateNamedPipeClient       = advapi32.NewProc("ImpersonateNamedPipeClient")
 	procOpenThreadToken                  = advapi32.NewProc("OpenThreadToken")
 	procConvertStringSecurityDescriptorW = advapi32.NewProc("ConvertStringSecurityDescriptorToSecurityDescriptorW")
+	procReadFile                         = kernel32.NewProc("ReadFile")
+	procWriteFile                        = kernel32.NewProc("WriteFile")
 )
 
 type securityAttributes struct {
@@ -191,9 +193,69 @@ func (l *windowsListener) Accept() (acceptedConn, error) {
 		return acceptedConn{}, fmt.Errorf("endpoint: connect failed (%v)", cerr)
 	}
 	peer, ok := l.authenticate(handle)
-	file := os.NewFile(handle, l.name)
-	return acceptedConn{conn: &pipeConn{file: file, name: l.name}, peer: peer, peerOK: ok, acceptedAt: l.nowFn()}, nil
+	return acceptedConn{conn: &rawPipeConn{handle: handle, name: l.name}, peer: peer, peerOK: ok, acceptedAt: l.nowFn()}, nil
 }
+
+// rawPipeConn is a net.Conn over a synchronously-created raw
+// pipe handle using ReadFile/WriteFile directly. It deliberately
+// avoids os.NewFile: the Go runtime poller would issue
+// overlapped IO on a handle opened without
+// FILE_FLAG_OVERLAPPED, which corrupts blocking byte-mode pipe
+// reads. Deadlines are enforced by the pipeline's
+// goroutine-plus-close timeouts, so SetDeadline returns
+// os.ErrNoDeadline.
+type rawPipeConn struct {
+	handle uintptr
+	name   string
+}
+
+func (c *rawPipeConn) Read(b []byte) (int, error) {
+	if len(b) == 0 {
+		return 0, nil
+	}
+	var n uint32
+	r1, _, lerr := procReadFile.Call(c.handle, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)),
+		uintptr(unsafe.Pointer(&n)), 0)
+	if r1 == 0 {
+		if n > 0 {
+			return int(n), nil
+		}
+		return 0, lerr
+	}
+	return int(n), nil
+}
+
+func (c *rawPipeConn) Write(b []byte) (int, error) {
+	written := 0
+	for written < len(b) {
+		var n uint32
+		r1, _, lerr := procWriteFile.Call(c.handle, uintptr(unsafe.Pointer(&b[written])),
+			uintptr(len(b)-written), uintptr(unsafe.Pointer(&n)), 0)
+		if n > 0 {
+			written += int(n)
+		}
+		if r1 == 0 {
+			if written > 0 {
+				return written, nil
+			}
+			return 0, lerr
+		}
+		if n == 0 {
+			return written, fmt.Errorf("endpoint: WriteFile made no progress")
+		}
+	}
+	return written, nil
+}
+
+func (c *rawPipeConn) Close() error {
+	return syscall.CloseHandle(syscall.Handle(c.handle))
+}
+
+func (c *rawPipeConn) LocalAddr() net.Addr                { return &pipeAddr{name: c.name} }
+func (c *rawPipeConn) RemoteAddr() net.Addr               { return &pipeAddr{name: c.name} }
+func (c *rawPipeConn) SetDeadline(_ time.Time) error      { return os.ErrNoDeadline }
+func (c *rawPipeConn) SetReadDeadline(_ time.Time) error  { return os.ErrNoDeadline }
+func (c *rawPipeConn) SetWriteDeadline(_ time.Time) error { return os.ErrNoDeadline }
 
 // authenticate impersonates the pipe client only long enough
 // to read its token SID, checks the client PID image, and
@@ -249,9 +311,22 @@ func (l *windowsListener) Close() error {
 		// Wake a ConnectNamedPipe blocked in Accept with a
 		// dummy client connection; Accept notices the closed
 		// flag, closes the instance and returns closed
-		// without authenticating or auditing the dummy.
-		if client, err := os.OpenFile(l.name, os.O_RDWR, 0); err == nil {
-			_ = client.Close()
+		// without authenticating or auditing the dummy. The
+		// dial retries briefly: a single attempt races the
+		// moment between a handled connection and the next
+		// instance creation, when no instance exists yet and
+		// CreateFile fails instantly, which would otherwise
+		// leave ConnectNamedPipe blocked forever.
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			if client, err := os.OpenFile(l.name, os.O_RDWR, 0); err == nil {
+				_ = client.Close()
+				break
+			}
+			if time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
 		l.mu.Lock()
 		pending := l.pending

@@ -53,7 +53,7 @@ var (
 	procRevertToSelf                     = kernel32.NewProc("RevertToSelf")
 	procImpersonateNamedPipeClient       = advapi32.NewProc("ImpersonateNamedPipeClient")
 	procOpenThreadToken                  = advapi32.NewProc("OpenThreadToken")
-	procConvertStringSecurityDescriptorW = advapi32.NewProc("ConvertStringSecurityDescriptorToSDW")
+	procConvertStringSecurityDescriptorW = advapi32.NewProc("ConvertStringSecurityDescriptorToSecurityDescriptorW")
 )
 
 type securityAttributes struct {

@@ -4,8 +4,11 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/k9fr4n/sealrun/agent/internal/audit"
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
@@ -179,19 +183,29 @@ func (f *fixture) config(reg *commands.Registry, params string) Config {
 		params = `{}`
 	}
 	return Config{
-		CataloguePath: f.cataloguePath,
-		TrustDir:      f.trustDir,
-		PolicyPath:    f.policyPath,
-		StateDir:      f.stateDir,
-		Params:        json.RawMessage(params),
-		Registry:      reg,
-		GOOS:          runtime.GOOS,
+		CataloguePath:    f.cataloguePath,
+		TrustDir:         f.trustDir,
+		PolicyPath:       f.policyPath,
+		StateDir:         f.stateDir,
+		AuditLogPath:     filepath.Join(f.stateDir, "audit.log"),
+		AuditLogExplicit: false,
+		Params:           json.RawMessage(params),
+		Registry:         reg,
+		GOOS:             runtime.GOOS,
 	}
 }
 
 func (f *fixture) run(t *testing.T, reg *commands.Registry, commandID, params string) Result {
 	t.Helper()
-	return New(f.config(reg, params)).Run(context.Background(), commandID)
+	r := New(f.config(reg, params))
+	res := r.Run(context.Background(), commandID)
+	_ = r.Close()
+	return res
+}
+
+// auditPath is the default-derived audit file for this fixture.
+func (f *fixture) auditPath() string {
+	return filepath.Join(f.stateDir, "audit.log")
 }
 
 // --- fake commands ---
@@ -277,6 +291,105 @@ func assertNotExecuted(t *testing.T, fake *fakeCommand) {
 	}
 }
 
+// readAuditEntries parses every line of the audit file at path.
+func readAuditEntries(t *testing.T, path string) []audit.Event {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read audit log %s: %v", path, err)
+	}
+	return parseAuditBytes(t, raw)
+}
+
+func parseAuditBytes(t *testing.T, raw []byte) []audit.Event {
+	t.Helper()
+	if len(raw) == 0 {
+		return nil
+	}
+	if raw[len(raw)-1] != '\n' {
+		t.Fatalf("audit content not LF-terminated: %q", raw)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	entries := make([]audit.Event, 0, len(lines))
+	for _, line := range lines {
+		var ev audit.Event
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			t.Fatalf("audit line does not parse: %v (%q)", err, line)
+		}
+		entries = append(entries, ev)
+	}
+	return entries
+}
+
+// readAllAuditBytes concatenates the raw bytes of the active
+// audit file and every rotated sibling in dir.
+func readAllAuditBytes(t *testing.T, dir string) []byte {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("ReadDir %s: %v", dir, err)
+	}
+	var out []byte
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasPrefix(entry.Name(), "audit.log") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			t.Fatalf("read %s: %v", entry.Name(), err)
+		}
+		out = append(out, raw...)
+	}
+	return out
+}
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+// assertEntry checks one audit entry against the envelope and the
+// pinned outcome values.
+func assertEntry(t *testing.T, ev audit.Event, res Result, wantEvent, wantStatus, wantCode string, wantExit int, wantVersion uint64, wantSigner string) {
+	t.Helper()
+	if ev.SchemaVersion != 1 {
+		t.Errorf("schema_version = %d, want 1", ev.SchemaVersion)
+	}
+	if ev.JobID != res.JobID {
+		t.Errorf("job_id = %q, want envelope %q", ev.JobID, res.JobID)
+	}
+	if ev.Event != wantEvent {
+		t.Errorf("event = %q, want %q", ev.Event, wantEvent)
+	}
+	if ev.Status != wantStatus {
+		t.Errorf("status = %q, want %q", ev.Status, wantStatus)
+	}
+	if ev.ReasonCode != wantCode {
+		t.Errorf("reason_code = %q, want %q", ev.ReasonCode, wantCode)
+	}
+	if ev.ExitCode != wantExit {
+		t.Errorf("exit_code = %d, want %d", ev.ExitCode, wantExit)
+	}
+	if ev.CatalogueVersion != wantVersion {
+		t.Errorf("catalogue_version = %d, want %d", ev.CatalogueVersion, wantVersion)
+	}
+	if ev.SignerKeyID != wantSigner {
+		t.Errorf("signer_key_id = %q, want %q", ev.SignerKeyID, wantSigner)
+	}
+	if ev.ParameterNames == nil {
+		t.Error("parameter_names is nil, want []-able non-nil")
+	}
+	if _, err := time.Parse(time.RFC3339Nano, ev.TS); err != nil {
+		t.Errorf("ts %q does not parse as RFC3339: %v", ev.TS, err)
+	}
+	if ev.DurationMs < 0 {
+		t.Errorf("duration_ms = %d, want >= 0", ev.DurationMs)
+	}
+	if ev.AgentVersion != res.AgentVersion {
+		t.Errorf("agent_version = %q, want envelope %q", ev.AgentVersion, res.AgentVersion)
+	}
+}
+
 // --- envelope ---
 
 func TestEnvelopeShapeAndOrder(t *testing.T) {
@@ -288,7 +401,9 @@ func TestEnvelopeShapeAndOrder(t *testing.T) {
 	fixed := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
 	cfg.Now = func() time.Time { return fixed }
 	cfg.NewJobID = func() (string, error) { return "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b", nil }
-	res := New(cfg).Run(context.Background(), "system.info")
+	r1 := New(cfg)
+	defer func() { _ = r1.Close() }()
+	res := r1.Run(context.Background(), "system.info")
 	assertEnvelope(t, res, "success", 0, "")
 	raw := marshalResult(t, res)
 	wantKeys := []string{`"job_id"`, `"status"`, `"exit_code"`, `"started_at"`, `"finished_at"`, `"stdout"`, `"stderr"`, `"data"`, `"agent_version"`}
@@ -315,7 +430,9 @@ func TestEnvelopeShapeAndOrder(t *testing.T) {
 	}
 
 	// Rejection shape: error present with pinned code/message, data null.
-	res2 := New(f.config(reg, `{"x":1}`)).Run(context.Background(), "system.info")
+	r2 := New(f.config(reg, `{"x":1}`))
+	defer func() { _ = r2.Close() }()
+	res2 := r2.Run(context.Background(), "system.info")
 	assertEnvelope(t, res2, "rejected", 3, rejection.CodeParametersInvalid)
 	raw2 := marshalResult(t, res2)
 	if !strings.Contains(raw2, `"error":{"code":"parameters_invalid","message":"parameters do not match the declared schema"}`) {
@@ -336,7 +453,9 @@ func TestEnvelopeBackwardsClockClamped(t *testing.T) {
 		}
 		return start.Add(-2 * time.Hour)
 	}
-	res := New(cfg).Run(context.Background(), "system.info")
+	r := New(cfg)
+	defer func() { _ = r.Close() }()
+	res := r.Run(context.Background(), "system.info")
 	assertEnvelope(t, res, "success", 0, "")
 	if res.FinishedAt != res.StartedAt {
 		t.Errorf("finished_at %q != started_at %q after backwards step", res.FinishedAt, res.StartedAt)
@@ -373,15 +492,27 @@ func TestRandFailureZeroUUIDStateUntouched(t *testing.T) {
 	fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
 	cfg := f.config(registryWith(t, fake), `{}`)
 	cfg.StateDir = stateDir
+	cfg.AuditLogPath = filepath.Join(stateDir, "audit.log")
+	cfg.AuditLogExplicit = false
 	cfg.NewJobID = func() (string, error) { return "", fmt.Errorf("rand unavailable") }
-	res := New(cfg).Run(context.Background(), "system.info")
+	r := New(cfg)
+	defer func() { _ = r.Close() }()
+	res := r.Run(context.Background(), "system.info")
 	assertEnvelope(t, res, "failed", 1, rejection.CodeExecutionFailed)
 	if res.JobID != zeroUUID {
 		t.Errorf("job_id = %q, want zero UUID", res.JobID)
 	}
-	if _, err := os.Stat(stateDir); !os.IsNotExist(err) {
-		t.Errorf("state dir exists after rand failure (err %v)", err)
+	// #6 pinned behaviour: the audit log opens first (creating
+	// the default-derived state dir) and the zero-UUID outcome
+	// is logged; the anti-rollback state file stays untouched.
+	if _, err := os.Stat(filepath.Join(stateDir, "catalogue-state.json")); !os.IsNotExist(err) {
+		t.Errorf("anti-rollback state exists after rand failure (err %v)", err)
 	}
+	entries := readAuditEntries(t, filepath.Join(stateDir, "audit.log"))
+	if len(entries) != 1 {
+		t.Fatalf("audit entries = %d, want exactly 1", len(entries))
+	}
+	assertEntry(t, entries[0], res, "execution", "failed", rejection.CodeExecutionFailed, 1, 0, "")
 	assertNotExecuted(t, fake)
 }
 
@@ -630,6 +761,26 @@ func TestPipelineShortCircuits(t *testing.T) {
 			res := f.run(t, registryWith(t, fake), tc.runID, tc.params)
 			assertEnvelope(t, res, "rejected", 3, tc.code)
 			assertNotExecuted(t, fake)
+			// Test 12: exactly one rejection entry per outcome,
+			// catalogue fields verified-only (rollback excepted).
+			entries := readAuditEntries(t, f.auditPath())
+			if len(entries) != 1 {
+				t.Fatalf("audit entries = %d, want exactly 1", len(entries))
+			}
+			wantVersion := uint64(1)
+			wantSigner := catalogue.KeyID(pubOf(f.priv))
+			switch tc.code {
+			case rejection.CodeCatalogueMissing, rejection.CodeCatalogueInvalid,
+				rejection.CodeTrustStoreInvalid, rejection.CodeCatalogueStateInvalid,
+				rejection.CodeCatalogueSignatureInvalid, rejection.CodeCatalogueUnknownKey:
+				wantVersion, wantSigner = 0, ""
+			case rejection.CodeCatalogueRollback:
+				wantVersion = 1 // attempted version; signer stays verified
+			}
+			assertEntry(t, entries[0], res, "rejection", "rejected", tc.code, 3, wantVersion, wantSigner)
+			if entries[0].CommandID != tc.runID {
+				t.Errorf("command_id = %q, want requested %q", entries[0].CommandID, tc.runID)
+			}
 		})
 	}
 }
@@ -884,6 +1035,7 @@ func TestSemaphorePeak(t *testing.T) {
 
 	bounded := &boundedFake{id: "system.info", blockFor: 500 * time.Millisecond}
 	r := New(f.config(registryWith(t, bounded), `{}`))
+	defer func() { _ = r.Close() }()
 
 	const runs = 5
 	start := make(chan struct{})
@@ -947,6 +1099,7 @@ func TestSemaphoreQueuedTimeout(t *testing.T) {
 
 	rf := &releaseFake{id: "system.info", entered: make(chan struct{}, 1), release: make(chan struct{})}
 	r := New(f.config(registryWith(t, rf), `{}`))
+	defer func() { _ = r.Close() }()
 
 	first := make(chan Result, 1)
 	go func() { first <- r.Run(context.Background(), "system.info") }()
@@ -1014,6 +1167,7 @@ func TestReadOnlySnapshotOnlyStateFileWritten(t *testing.T) {
 	after := snapshotTree(t, f.dir)
 
 	stateRel := filepath.Join("state", "catalogue-state.json")
+	auditRel := filepath.Join("state", "audit.log")
 	for rel, content := range before {
 		afterContent, ok := after[rel]
 		if !ok {
@@ -1025,8 +1179,8 @@ func TestReadOnlySnapshotOnlyStateFileWritten(t *testing.T) {
 		}
 	}
 	for rel := range after {
-		if _, ok := before[rel]; !ok && rel != stateRel {
-			t.Errorf("unexpected new file from run: %s (only %s may appear)", rel, stateRel)
+		if _, ok := before[rel]; !ok && rel != stateRel && rel != auditRel {
+			t.Errorf("unexpected new file from run: %s (only %s and %s may appear)", rel, stateRel, auditRel)
 		}
 	}
 	if _, ok := after[stateRel]; !ok {
@@ -1053,4 +1207,472 @@ func TestEffectiveTimeoutFromPolicyAPI(t *testing.T) {
 	if got := pol.EffectiveTimeout(cmd); got != 30*time.Second {
 		t.Errorf("EffectiveTimeout = %v, want 30s", got)
 	}
+}
+
+// --- audit log (#6) ---
+
+// Test 11: success produces exactly one execution entry matching
+// the envelope, with verified catalogue facts and the {} hash.
+func TestAuditSuccessEntry(t *testing.T) {
+	f := newFixture(t)
+	f.setupValid(t)
+	fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+	res := f.run(t, registryWith(t, fake), "system.info", `{}`)
+	assertEnvelope(t, res, "success", 0, "")
+	entries := readAuditEntries(t, f.auditPath())
+	if len(entries) != 1 {
+		t.Fatalf("entries = %d, want exactly 1", len(entries))
+	}
+	assertEntry(t, entries[0], res, "execution", "success", "", 0, 1, catalogue.KeyID(pubOf(f.priv)))
+	if entries[0].CommandID != "system.info" {
+		t.Errorf("command_id = %q, want system.info", entries[0].CommandID)
+	}
+	if len(entries[0].ParameterNames) != 0 {
+		t.Errorf("parameter_names = %v, want []", entries[0].ParameterNames)
+	}
+	if want := sha256Hex(`{}`); entries[0].ParametersSHA256 != want {
+		t.Errorf("parameters_sha256 = %q, want hash of {} %q", entries[0].ParametersSHA256, want)
+	}
+}
+
+// Test 13: execution-stage outcomes map to pinned entries.
+func TestAuditExecutionOutcomes(t *testing.T) {
+	t.Run("execution failed", func(t *testing.T) {
+		f := newFixture(t)
+		f.setupValid(t)
+		fake := &fakeCommand{id: "system.info", err: errors.New("boom")}
+		res := f.run(t, registryWith(t, fake), "system.info", `{}`)
+		assertEnvelope(t, res, "failed", 1, rejection.CodeExecutionFailed)
+		entries := readAuditEntries(t, f.auditPath())
+		if len(entries) != 1 {
+			t.Fatalf("entries = %d, want 1", len(entries))
+		}
+		assertEntry(t, entries[0], res, "execution", "failed", rejection.CodeExecutionFailed, 1, 1, catalogue.KeyID(pubOf(f.priv)))
+	})
+	t.Run("execution timeout", func(t *testing.T) {
+		f := timeoutFixture(t)
+		fake := &fakeCommand{id: "system.info", onExecute: func(ctx context.Context) (any, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}}
+		res := f.run(t, registryWith(t, fake), "system.info", `{}`)
+		assertEnvelope(t, res, "timeout", 1, rejection.CodeExecutionTimeout)
+		entries := readAuditEntries(t, f.auditPath())
+		if len(entries) != 1 {
+			t.Fatalf("entries = %d, want 1", len(entries))
+		}
+		assertEntry(t, entries[0], res, "execution", "timeout", rejection.CodeExecutionTimeout, 1, 1, catalogue.KeyID(pubOf(f.priv)))
+	})
+	t.Run("output too large", func(t *testing.T) {
+		f := newFixture(t)
+		f.writeTrustValid(t)
+		f.writeCatalogue(t, 1, "["+systemInfoRaw(`["linux","windows"]`, "read-only", 30)+"]", f.priv)
+		f.writePolicy(t, policyYAML([]string{"system.info"}, 1, 30, 300, 1024))
+		fake := &fakeCommand{id: "system.info", data: map[string]string{"pad": strings.Repeat("x", 2000)}}
+		res := f.run(t, registryWith(t, fake), "system.info", `{}`)
+		assertEnvelope(t, res, "failed", 1, rejection.CodeOutputTooLarge)
+		entries := readAuditEntries(t, f.auditPath())
+		if len(entries) != 1 {
+			t.Fatalf("entries = %d, want 1", len(entries))
+		}
+		assertEntry(t, entries[0], res, "execution", "failed", rejection.CodeOutputTooLarge, 1, 1, catalogue.KeyID(pubOf(f.priv)))
+	})
+	t.Run("command parameters_invalid at execution stage", func(t *testing.T) {
+		f := newFixture(t)
+		f.setupValid(t)
+		fake := &fakeCommand{id: "system.info", err: rejection.New(rejection.CodeParametersInvalid, "bad params")}
+		res := f.run(t, registryWith(t, fake), "system.info", `{}`)
+		assertEnvelope(t, res, "rejected", 3, rejection.CodeParametersInvalid)
+		entries := readAuditEntries(t, f.auditPath())
+		if len(entries) != 1 {
+			t.Fatalf("entries = %d, want 1", len(entries))
+		}
+		assertEntry(t, entries[0], res, "rejection", "rejected", rejection.CodeParametersInvalid, 3, 1, catalogue.KeyID(pubOf(f.priv)))
+	})
+}
+
+const tokenCountSchemaRaw = `{"type":"object","properties":{"token":{"type":"string"},"count":{"type":"integer"}},"required":[],"additional_properties":false}`
+
+// Test 14: parameter values/secrets never reach any audit file
+// (raw bytes, base64 and hex forms), on success and rejection,
+// nor the envelope. Names are sorted; hash covers exact bytes.
+func TestAuditSecretCanaryAbsent(t *testing.T) {
+	canary := "FAKE-SECRET-CANARY-7d3a9e1b-unique"
+	f := newFixture(t)
+	f.writeTrustValid(t)
+	f.writeCatalogue(t, 1, "["+commandRaw("system.info", `["linux","windows"]`, "read-only", 30, tokenCountSchemaRaw)+"]", f.priv)
+	f.writeDefaultPolicy(t)
+	fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+	reg := registryWith(t, fake)
+	assertAbsent := func(label string, res Result) {
+		t.Helper()
+		all := readAllAuditBytes(t, f.stateDir)
+		if len(all) == 0 {
+			t.Fatalf("%s: no audit bytes found", label)
+		}
+		for name, needle := range map[string]string{
+			"raw canary":    canary,
+			"base64 canary": base64.StdEncoding.EncodeToString([]byte(canary)),
+			"hex canary":    hex.EncodeToString([]byte(canary)),
+		} {
+			if strings.Contains(string(all), needle) {
+				t.Errorf("%s: audit bytes contain %s %q", label, name, needle)
+			}
+		}
+		if strings.Contains(marshalResult(t, res), canary) {
+			t.Errorf("%s: envelope contains canary", label)
+		}
+	}
+	rawParams := `{"token":"` + canary + `","count":1}`
+	res := f.run(t, reg, "system.info", rawParams)
+	assertEnvelope(t, res, "success", 0, "")
+	assertAbsent("success", res)
+	entries := readAuditEntries(t, f.auditPath())
+	if len(entries) != 1 {
+		t.Fatalf("entries = %d, want 1", len(entries))
+	}
+	if got := entries[0].ParameterNames; len(got) != 2 || got[0] != "count" || got[1] != "token" {
+		t.Errorf("parameter_names = %v, want [count token]", got)
+	}
+	if want := sha256Hex(rawParams); entries[0].ParametersSHA256 != want {
+		t.Errorf("parameters_sha256 = %q, want %q (exact raw bytes)", entries[0].ParametersSHA256, want)
+	}
+	// Rejection carrying the canary (invalid extra parameter).
+	rawBad := `{"token":"` + canary + `","count":1,"unexpected":true}`
+	res2 := f.run(t, reg, "system.info", rawBad)
+	assertEnvelope(t, res2, "rejected", 3, rejection.CodeParametersInvalid)
+	assertAbsent("rejection", res2)
+	entries2 := readAuditEntries(t, f.auditPath())
+	if len(entries2) != 2 {
+		t.Fatalf("entries after rejection = %d, want 2", len(entries2))
+	}
+	last := entries2[1]
+	if last.ReasonCode != rejection.CodeParametersInvalid {
+		t.Errorf("rejection reason_code = %q, want parameters_invalid", last.ReasonCode)
+	}
+	if want := sha256Hex(rawBad); last.ParametersSHA256 != want {
+		t.Errorf("rejection parameters_sha256 = %q, want %q", last.ParametersSHA256, want)
+	}
+}
+
+// Test 15: audit-open failure refuses execution, takes precedence,
+// and an explicit parent is never created.
+func TestAuditUnavailableRefusal(t *testing.T) {
+	t.Run("explicit parent missing refuses without execution", func(t *testing.T) {
+		f := newFixture(t)
+		f.setupValid(t)
+		fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+		cfg := f.config(registryWith(t, fake), `{}`)
+		parent := filepath.Join(f.dir, "missing-parent")
+		cfg.AuditLogPath = filepath.Join(parent, "audit.log")
+		cfg.AuditLogExplicit = true
+		r := New(cfg)
+		res := r.Run(context.Background(), "system.info")
+		_ = r.Close()
+		assertEnvelope(t, res, "rejected", 3, rejection.CodeAuditUnavailable)
+		assertNotExecuted(t, fake)
+		if _, err := os.Stat(parent); !os.IsNotExist(err) {
+			t.Errorf("explicit parent was created (stat err %v)", err)
+		}
+		if _, err := os.Stat(f.auditPath()); !os.IsNotExist(err) {
+			t.Errorf("default-derived audit file created despite explicit path (err %v)", err)
+		}
+	})
+	t.Run("bad catalogue and bad audit path yields audit_unavailable", func(t *testing.T) {
+		f := newFixture(t)
+		f.setupValid(t)
+		if err := os.Remove(f.cataloguePath); err != nil {
+			t.Fatal(err)
+		}
+		fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+		cfg := f.config(registryWith(t, fake), `{}`)
+		cfg.AuditLogPath = filepath.Join(f.dir, "missing-parent", "audit.log")
+		cfg.AuditLogExplicit = true
+		r := New(cfg)
+		res := r.Run(context.Background(), "system.info")
+		_ = r.Close()
+		assertEnvelope(t, res, "rejected", 3, rejection.CodeAuditUnavailable)
+		assertNotExecuted(t, fake)
+	})
+	t.Run("directory where the audit file should be", func(t *testing.T) {
+		f := newFixture(t)
+		f.setupValid(t)
+		fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+		cfg := f.config(registryWith(t, fake), `{}`)
+		cfg.AuditLogPath = f.dir
+		cfg.AuditLogExplicit = true
+		r := New(cfg)
+		res := r.Run(context.Background(), "system.info")
+		_ = r.Close()
+		assertEnvelope(t, res, "rejected", 3, rejection.CodeAuditUnavailable)
+		assertNotExecuted(t, fake)
+	})
+}
+
+// failingAuditWriter is the tests-only failing seam installed
+// directly on the runner (same package). Production code never
+// installs it; there is no config path to it. See PR disclosure.
+type failingAuditWriter struct {
+	checkErr error
+	writeErr error
+}
+
+func (w *failingAuditWriter) Check() error                 { return w.checkErr }
+func (w *failingAuditWriter) Write(audit.Event) error      { return w.writeErr }
+func (w *failingAuditWriter) SetLimits(audit.Config) error { return nil }
+func (w *failingAuditWriter) Close() error                 { return nil }
+
+// Test 16: completion-write failure -> failed/audit_unavailable/
+// exit 1 with data preserved (success) and uniformly on rejection.
+func TestAuditCompletionWriteFailure(t *testing.T) {
+	t.Run("successful execution data preserved", func(t *testing.T) {
+		f := newFixture(t)
+		f.setupValid(t)
+		fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+		r := New(f.config(registryWith(t, fake), `{}`))
+		r.auditLog = &failingAuditWriter{writeErr: errors.New("simulated write failure")}
+		res := r.Run(context.Background(), "system.info")
+		_ = r.Close()
+		if fake.calls.Load() != 1 {
+			t.Errorf("calls = %d, want 1 (execution happened, write failed)", fake.calls.Load())
+		}
+		if res.Status != "failed" || res.ExitCode != 1 || res.Error == nil || res.Error.Code != rejection.CodeAuditUnavailable {
+			t.Fatalf("envelope = %+v, want failed/audit_unavailable/1", res)
+		}
+		if res.Error.Message != fixedMessages[rejection.CodeAuditUnavailable] {
+			t.Errorf("message = %q, want fixed audit message", res.Error.Message)
+		}
+		if string(res.Data) != `{"k":"v"}` {
+			t.Errorf("data = %s, want preserved {\"k\":\"v\"}", res.Data)
+		}
+	})
+	t.Run("rejection entry write failure transforms uniformly", func(t *testing.T) {
+		f := newFixture(t)
+		f.setupValid(t)
+		fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+		r := New(f.config(registryWith(t, fake), `{"x":1}`))
+		r.auditLog = &failingAuditWriter{writeErr: errors.New("simulated write failure")}
+		res := r.Run(context.Background(), "system.info")
+		_ = r.Close()
+		assertNotExecuted(t, fake)
+		if res.Status != "failed" || res.ExitCode != 1 || res.Error == nil || res.Error.Code != rejection.CodeAuditUnavailable {
+			t.Fatalf("envelope = %+v, want failed/audit_unavailable/1 (never audited rejection)", res)
+		}
+		if res.Data != nil {
+			t.Errorf("data = %s, want null on rejection write failure", res.Data)
+		}
+	})
+}
+
+// Pre-execution Check failure: rejected/audit_unavailable/exit 3,
+// no execution (exactly like an open failure).
+func TestAuditCheckFailurePreExecution(t *testing.T) {
+	f := newFixture(t)
+	f.setupValid(t)
+	fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+	r := New(f.config(registryWith(t, fake), `{}`))
+	r.auditLog = &failingAuditWriter{checkErr: errors.New("simulated check failure")}
+	res := r.Run(context.Background(), "system.info")
+	_ = r.Close()
+	assertEnvelope(t, res, "rejected", 3, rejection.CodeAuditUnavailable)
+	assertNotExecuted(t, fake)
+}
+
+// Test 17: deterministic clock gives exact ts/duration; backwards
+// clock clamps duration to 0.
+func TestAuditDeterministicClock(t *testing.T) {
+	t.Run("exact ts and duration", func(t *testing.T) {
+		f := newFixture(t)
+		f.setupValid(t)
+		fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+		startRaw := time.Date(2026, 12, 28, 10, 0, 0, 123456789, time.UTC)
+		finishRaw := startRaw.Add(250 * time.Millisecond)
+		var calls atomic.Int32
+		cfg := f.config(registryWith(t, fake), `{}`)
+		cfg.Now = func() time.Time {
+			if calls.Add(1) == 1 {
+				return startRaw
+			}
+			return finishRaw
+		}
+		r := New(cfg)
+		defer func() { _ = r.Close() }()
+		res := r.Run(context.Background(), "system.info")
+		assertEnvelope(t, res, "success", 0, "")
+		if res.StartedAt != "2026-12-28T10:00:00Z" || res.FinishedAt != "2026-12-28T10:00:00Z" {
+			t.Errorf("envelope times = %q/%q, want second precision", res.StartedAt, res.FinishedAt)
+		}
+		entries := readAuditEntries(t, f.auditPath())
+		if len(entries) != 1 {
+			t.Fatalf("entries = %d, want 1", len(entries))
+		}
+		if want := finishRaw.Format(time.RFC3339Nano); entries[0].TS != want {
+			t.Errorf("ts = %q, want exact raw finished %q", entries[0].TS, want)
+		}
+		if entries[0].DurationMs != 250 {
+			t.Errorf("duration_ms = %d, want exactly 250", entries[0].DurationMs)
+		}
+	})
+	t.Run("backwards clock clamps duration to zero", func(t *testing.T) {
+		f := newFixture(t)
+		f.setupValid(t)
+		fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+		startRaw := time.Date(2026, 12, 28, 10, 0, 0, 123456789, time.UTC)
+		var calls atomic.Int32
+		cfg := f.config(registryWith(t, fake), `{}`)
+		cfg.Now = func() time.Time {
+			if calls.Add(1) == 1 {
+				return startRaw
+			}
+			return startRaw.Add(-2 * time.Hour)
+		}
+		r := New(cfg)
+		defer func() { _ = r.Close() }()
+		res := r.Run(context.Background(), "system.info")
+		assertEnvelope(t, res, "success", 0, "")
+		entries := readAuditEntries(t, f.auditPath())
+		if len(entries) != 1 {
+			t.Fatalf("entries = %d, want 1", len(entries))
+		}
+		if entries[0].DurationMs != 0 {
+			t.Errorf("duration_ms = %d, want clamped 0", entries[0].DurationMs)
+		}
+		if want := startRaw.Format(time.RFC3339Nano); entries[0].TS != want {
+			t.Errorf("ts = %q, want clamped-to-start %q", entries[0].TS, want)
+		}
+	})
+}
+
+// One shared Log across Run calls; a failed open is not cached.
+func TestAuditSharedLogAndFailedOpenNotCached(t *testing.T) {
+	f := newFixture(t)
+	f.setupValid(t)
+	fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+	cfg := f.config(registryWith(t, fake), `{}`)
+	parent := filepath.Join(f.dir, "late")
+	auditPath := filepath.Join(parent, "audit.log")
+	cfg.AuditLogPath = auditPath
+	cfg.AuditLogExplicit = true
+	r := New(cfg)
+	defer func() { _ = r.Close() }()
+	res1 := r.Run(context.Background(), "system.info")
+	assertEnvelope(t, res1, "rejected", 3, rejection.CodeAuditUnavailable)
+	assertNotExecuted(t, fake)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res2 := r.Run(context.Background(), "system.info")
+	assertEnvelope(t, res2, "success", 0, "")
+	res3 := r.Run(context.Background(), "system.info")
+	assertEnvelope(t, res3, "success", 0, "")
+	if fake.calls.Load() != 2 {
+		t.Errorf("calls = %d, want 2", fake.calls.Load())
+	}
+	entries := readAuditEntries(t, auditPath)
+	if len(entries) != 2 {
+		t.Fatalf("entries = %d, want 2 on the shared log", len(entries))
+	}
+	if entries[0].JobID != res2.JobID || entries[1].JobID != res3.JobID {
+		t.Errorf("entry job_ids = %q/%q, want %q/%q", entries[0].JobID, entries[1].JobID, res2.JobID, res3.JobID)
+	}
+}
+
+// SetLimits from policy governs the completion entry's rotation;
+// pre-policy rejections are written under the defaults.
+func TestAuditSetLimitsFromPolicy(t *testing.T) {
+	prefill := strings.Repeat("x\n", 32700) // 65400 bytes; one entry overflows 65536
+	t.Run("policy limits trigger rotation on completion entry", func(t *testing.T) {
+		f := newFixture(t)
+		f.writeTrustValid(t)
+		f.writeCatalogue(t, 1, "["+systemInfoRaw(`["linux","windows"]`, "read-only", 30)+"]", f.priv)
+		f.writePolicy(t, policyYAML([]string{"system.info"}, 1, 30, 300, 1048576)+"audit:\n  max_size_bytes: 65536\n  max_files: 5\n")
+		if err := os.WriteFile(f.auditPath(), []byte(prefill), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+		res := f.run(t, registryWith(t, fake), "system.info", `{}`)
+		assertEnvelope(t, res, "success", 0, "")
+		if _, err := os.Stat(f.auditPath() + ".1"); err != nil {
+			t.Fatalf("expected rotation under policy limits: %v", err)
+		}
+		entries := readAuditEntries(t, f.auditPath())
+		if len(entries) != 1 || entries[0].Status != "success" {
+			t.Errorf("active entries after rotation = %+v, want one success", entries)
+		}
+	})
+	t.Run("pre-policy rejection stays under default limits", func(t *testing.T) {
+		f := newFixture(t)
+		f.setupValid(t)
+		if err := os.Remove(f.policyPath); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f.auditPath(), []byte(prefill), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+		res := f.run(t, registryWith(t, fake), "system.info", `{}`)
+		assertEnvelope(t, res, "rejected", 3, rejection.CodePolicyMissing)
+		if _, err := os.Stat(f.auditPath() + ".1"); !os.IsNotExist(err) {
+			t.Errorf("rotation happened under default limits (err %v)", err)
+		}
+		raw, err := os.ReadFile(f.auditPath())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(string(raw), prefill) {
+			t.Fatal("prefilled bytes not preserved under default limits")
+		}
+		var last audit.Event
+		lastLine := strings.TrimSuffix(string(raw), "\n")
+		lastLine = lastLine[strings.LastIndex(lastLine, "\n")+1:]
+		if err := json.Unmarshal([]byte(lastLine), &last); err != nil {
+			t.Fatalf("last audit line does not parse: %v", err)
+		}
+		if last.ReasonCode != rejection.CodePolicyMissing {
+			t.Errorf("last reason_code = %q, want policy_missing", last.ReasonCode)
+		}
+	})
+}
+
+// Test 8 (runner part): default-derived audit creation makes the
+// missing state dir 0700 on Linux; existing dirs keep permissions.
+func TestAuditStateDirCreationPermissions(t *testing.T) {
+	t.Run("created state dir is 0700 on Linux", func(t *testing.T) {
+		f := newFixture(t)
+		f.setupValid(t)
+		if err := os.RemoveAll(f.stateDir); err != nil {
+			t.Fatal(err)
+		}
+		fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+		res := f.run(t, registryWith(t, fake), "system.info", `{}`)
+		assertEnvelope(t, res, "success", 0, "")
+		if _, err := os.Stat(f.auditPath()); err != nil {
+			t.Fatalf("audit file missing: %v", err)
+		}
+		if runtime.GOOS == "linux" {
+			info, err := os.Stat(f.stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if perm := info.Mode().Perm(); perm != 0o700 {
+				t.Errorf("created state dir perm = %o, want 700", perm)
+			}
+		}
+	})
+	t.Run("existing state dir permissions unchanged", func(t *testing.T) {
+		f := newFixture(t)
+		f.setupValid(t)
+		fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+		res := f.run(t, registryWith(t, fake), "system.info", `{}`)
+		assertEnvelope(t, res, "success", 0, "")
+		if runtime.GOOS == "linux" {
+			info, err := os.Stat(f.stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if perm := info.Mode().Perm(); perm != 0o755 {
+				t.Errorf("existing state dir perm = %o, want 755 unchanged (fixture)", perm)
+			}
+		}
+	})
 }

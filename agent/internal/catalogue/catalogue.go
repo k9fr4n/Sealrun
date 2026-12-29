@@ -58,15 +58,42 @@ func Verify(envelopeBytes []byte, trust *TrustStore) (*Catalogue, error) {
 // be persisted, the catalogue is not accepted. On any error the returned
 // catalogue is nil.
 func VerifyAndAccept(envelopeBytes []byte, trust *TrustStore, stateDir string) (*Catalogue, error) {
-	return verifyAndAccept(envelopeBytes, trust, stateDir, func() time.Time { return time.Now().UTC() })
+	cat, err := VerifyAndAcceptWithVerified(envelopeBytes, trust, stateDir)
+	if err != nil {
+		return nil, err
+	}
+	return cat, nil
+}
+
+// VerifyAndAcceptWithVerified is VerifyAndAccept with one additive
+// exposure for the audit log: when the only failure is
+// catalogue_rollback, the signature was verified and only the
+// version was refused, so it returns the verified catalogue
+// (attempted version and verified signer) alongside the rollback
+// error. On every other error the returned catalogue is nil,
+// exactly as in VerifyAndAccept. No format or behaviour changes:
+// VerifyAndAccept discards the catalogue on any error as before.
+func VerifyAndAcceptWithVerified(envelopeBytes []byte, trust *TrustStore, stateDir string) (*Catalogue, error) {
+	return verifyAndAcceptWithVerified(envelopeBytes, trust, stateDir, func() time.Time { return time.Now().UTC() })
 }
 
 func verifyAndAccept(envelopeBytes []byte, trust *TrustStore, stateDir string, now func() time.Time) (*Catalogue, error) {
+	cat, err := verifyAndAcceptWithVerified(envelopeBytes, trust, stateDir, now)
+	if err != nil {
+		return nil, err
+	}
+	return cat, nil
+}
+
+func verifyAndAcceptWithVerified(envelopeBytes []byte, trust *TrustStore, stateDir string, now func() time.Time) (*Catalogue, error) {
 	cat, err := Verify(envelopeBytes, trust)
 	if err != nil {
 		return nil, err
 	}
 	if err := applyState(cat, stateDir, now); err != nil {
+		if rejection.CodeOf(err) == rejection.CodeCatalogueRollback {
+			return cat, err
+		}
 		return nil, err
 	}
 	return cat, nil

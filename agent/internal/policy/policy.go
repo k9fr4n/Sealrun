@@ -48,6 +48,21 @@ const (
 	ModeOperate  Mode = "operate"
 )
 
+// AuditLimits holds the validated local audit-log rotation limits
+// from the optional audit: section, after defaults have been
+// applied to omitted fields. The bounds constants are duplicated
+// in the audit package (which this package must not import); keep
+// the two sides in sync and test both.
+type AuditLimits struct {
+	// MaxSizeBytes is the rotation threshold in bytes
+	// (65536..1073741824, default 10485760).
+	MaxSizeBytes int64
+	// MaxFiles is the number of rotated files kept
+	// (audit.log.1 .. .N), 1..50, default 5. The active file
+	// is extra.
+	MaxFiles int
+}
+
 // Limits holds the validated policy limits, after defaults have been
 // applied to omitted optional fields.
 type Limits struct {
@@ -71,6 +86,7 @@ type Policy struct {
 	allowedCommands []string
 	allowedSet      map[string]struct{}
 	limits          Limits
+	auditLimits     AuditLimits
 }
 
 // Decision is the outcome of Authorize. ReasonCode is empty if and
@@ -99,6 +115,15 @@ const (
 	maxTimeoutSeconds  = 3600
 	minMaxOutputBytes  = 1024
 	maxMaxOutputBytes  = 67108864
+
+	// Audit bounds/defaults. Duplicated in the audit package
+	// (audit.Config.Validate); keep in sync.
+	defaultAuditMaxSizeBytes = 10485760 // 10 MiB
+	defaultAuditMaxFiles     = 5
+	minAuditMaxSizeBytes     = 65536
+	maxAuditMaxSizeBytes     = 1073741824 // 1 GiB
+	minAuditMaxFiles         = 1
+	maxAuditMaxFiles         = 50
 )
 
 // Load reads, strictly validates and returns the policy at path. It
@@ -200,6 +225,16 @@ func (p *Policy) Limits() Limits {
 		return Limits{}
 	}
 	return p.limits
+}
+
+// AuditLimits returns a value copy of the validated audit rotation
+// limits (with defaults applied to omitted audit fields), or the
+// zero AuditLimits for a nil policy.
+func (p *Policy) AuditLimits() AuditLimits {
+	if p == nil {
+		return AuditLimits{}
+	}
+	return p.auditLimits
 }
 
 // Authorize decides whether cmd may run under this policy, checking
@@ -324,11 +359,17 @@ type rawLimits struct {
 	MaxOutputBytes        *int `yaml:"max_output_bytes"`
 }
 
+type rawAudit struct {
+	MaxSizeBytes *int64 `yaml:"max_size_bytes"`
+	MaxFiles     *int   `yaml:"max_files"`
+}
+
 type rawPolicy struct {
 	Version         *int       `yaml:"version"`
 	Mode            *string    `yaml:"mode"`
 	AllowedCommands *[]string  `yaml:"allowed_commands"`
 	Limits          *rawLimits `yaml:"limits"`
+	Audit           *rawAudit  `yaml:"audit"`
 }
 
 // structuralPass decodes the bytes into a YAML node tree and rejects
@@ -383,6 +424,10 @@ func structuralPass(data []byte) error {
 			}
 		case "limits":
 			if err := checkLimits(value); err != nil {
+				return err
+			}
+		case "audit":
+			if err := checkAudit(value); err != nil {
 				return err
 			}
 		default:
@@ -481,6 +526,25 @@ func checkLimits(node *yaml.Node) error {
 		switch key {
 		case "max_parallel_jobs", "default_timeout_seconds",
 			"max_timeout_seconds", "max_output_bytes":
+			if err := checkDecimalInt(value, key+" must be a decimal integer"); err != nil {
+				return err
+			}
+		default:
+			return policyInvalid("unknown field")
+		}
+	}
+	return nil
+}
+
+func checkAudit(node *yaml.Node) error {
+	if node.Kind != yaml.MappingNode || node.Tag != "!!map" {
+		return policyInvalid("audit must be a mapping")
+	}
+	for i := 0; i < len(node.Content); i += 2 {
+		key := node.Content[i].Value
+		value := node.Content[i+1]
+		switch key {
+		case "max_size_bytes", "max_files":
 			if err := checkDecimalInt(value, key+" must be a decimal integer"); err != nil {
 				return err
 			}
@@ -614,6 +678,26 @@ func validate(raw *rawPolicy) (*Policy, error) {
 	if limits.DefaultTimeoutSeconds > limits.MaxTimeoutSeconds {
 		return nil, policyInvalid("default_timeout_seconds must not exceed max_timeout_seconds")
 	}
+	auditLimits := AuditLimits{
+		MaxSizeBytes: defaultAuditMaxSizeBytes,
+		MaxFiles:     defaultAuditMaxFiles,
+	}
+	if raw.Audit != nil {
+		if raw.Audit.MaxSizeBytes != nil {
+			v := *raw.Audit.MaxSizeBytes
+			if v < minAuditMaxSizeBytes || v > maxAuditMaxSizeBytes {
+				return nil, policyInvalid("max_size_bytes is outside 65536..1073741824")
+			}
+			auditLimits.MaxSizeBytes = v
+		}
+		if raw.Audit.MaxFiles != nil {
+			v := *raw.Audit.MaxFiles
+			if v < minAuditMaxFiles || v > maxAuditMaxFiles {
+				return nil, policyInvalid("max_files is outside 1..50")
+			}
+			auditLimits.MaxFiles = v
+		}
+	}
 	copied := make([]string, len(allowed))
 	copy(copied, allowed)
 	return &Policy{
@@ -621,5 +705,6 @@ func validate(raw *rawPolicy) (*Policy, error) {
 		allowedCommands: copied,
 		allowedSet:      allowedSet,
 		limits:          limits,
+		auditLimits:     auditLimits,
 	}, nil
 }

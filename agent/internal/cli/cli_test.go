@@ -25,11 +25,12 @@ func TestUsageTextContainsRequiredElements(t *testing.T) {
 		"Sealrun agent — standalone v0.1 development build",
 		"--help",
 		"--version",
-		"sealrun run <command-id> [--catalogue PATH] [--trust-dir PATH] [--policy PATH] [--state-dir PATH] [--params JSON]",
+		"sealrun run <command-id> [--catalogue PATH] [--trust-dir PATH] [--policy PATH] [--state-dir PATH] [--audit-log PATH] [--params JSON]",
 		"--catalogue",
 		"--trust-dir",
 		"--policy",
 		"--state-dir",
+		"--audit-log",
 		"--params",
 		"signed catalogue, a trust directory and a local policy (fail-closed)",
 		"system.info is the only command in this build",
@@ -91,7 +92,9 @@ func TestRun(t *testing.T) {
 		{name: "flag before ID", args: []string{"run", "--catalogue", "x", "system.info"}, wantExit: 2, wantStderr: problem(`flag before command ID "--catalogue"`)},
 		{name: "extra positional", args: []string{"run", "system.info", "extra"}, wantExit: 2, wantStderr: problem(`extra positional argument "extra"`)},
 		{name: "unknown flag after ID", args: []string{"run", "system.info", "--bogus", "x"}, wantExit: 2, wantStderr: problem(`unknown flag "--bogus"`)},
-		{name: "audit-log is unknown in this issue", args: []string{"run", "system.info", "--audit-log", "x"}, wantExit: 2, wantStderr: problem(`unknown flag "--audit-log"`)},
+		{name: "duplicated audit-log flag", args: []string{"run", "system.info", "--audit-log", "a", "--audit-log", "b"}, wantExit: 2, wantStderr: problem(`duplicated flag "--audit-log"`)},
+		{name: "audit-log missing final value", args: []string{"run", "system.info", "--audit-log"}, wantExit: 2, wantStderr: problem(`flag "--audit-log" requires a non-empty value`)},
+		{name: "audit-log empty equals value", args: []string{"run", "system.info", "--audit-log="}, wantExit: 2, wantStderr: problem(`flag "--audit-log" requires a non-empty value`)},
 		{name: "single dash flag after ID", args: []string{"run", "system.info", "-h"}, wantExit: 2, wantStderr: problem(`unknown flag "-h"`)},
 		{name: "double dash alone is unknown", args: []string{"run", "system.info", "--"}, wantExit: 2, wantStderr: problem(`unknown flag "--"`)},
 		{name: "duplicated flag", args: []string{"run", "system.info", "--policy", "a", "--policy", "b"}, wantExit: 2, wantStderr: problem(`duplicated flag "--policy"`)},
@@ -462,3 +465,166 @@ func pathsUnusedConfig() (string, error) { return tUnusedDir(), nil }
 func pathsUnusedState() (string, error)  { return tUnusedDir(), nil }
 
 func tUnusedDir() string { return os.TempDir() }
+
+// --- audit log flag (#6, test 19) ---
+
+type auditLine struct {
+	JobID      string `json:"job_id"`
+	Event      string `json:"event"`
+	Status     string `json:"status"`
+	ReasonCode string `json:"reason_code"`
+	ExitCode   int    `json:"exit_code"`
+	CommandID  string `json:"command_id"`
+}
+
+func readAuditLines(t *testing.T, path string) []auditLine {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read audit log %s: %v", path, err)
+	}
+	if len(raw) == 0 || raw[len(raw)-1] != '\n' {
+		t.Fatalf("audit log not LF-terminated: %q", raw)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	out := make([]auditLine, 0, len(lines))
+	for _, line := range lines {
+		var entry auditLine
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatalf("audit line does not parse: %v (%q)", err, line)
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+func envelopeJobID(t *testing.T, stdout string) string {
+	t.Helper()
+	var env struct {
+		JobID string `json:"job_id"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(stdout)), &env); err != nil {
+		t.Fatalf("envelope does not parse: %v", err)
+	}
+	return env.JobID
+}
+
+func TestAuditLogFlag(t *testing.T) {
+	baseArgs := func(f *cliFixture) []string {
+		return []string{"run", "system.info",
+			"--catalogue", f.cataloguePath, "--trust-dir", f.trustDir,
+			"--policy", f.policyPath, "--state-dir", f.stateDir}
+	}
+	t.Run("explicit audit-log honoured", func(t *testing.T) {
+		f := newCLIFixture(t)
+		auditPath := filepath.Join(f.dir, "custom-audit.log")
+		var stdout, stderr bytes.Buffer
+		args := append(baseArgs(f), "--audit-log", auditPath)
+		if got := Run(args, &stdout, &stderr); got != 0 {
+			t.Fatalf("exit = %d, want 0 (stdout %q stderr %q)", got, stdout.String(), stderr.String())
+		}
+		entries := readAuditLines(t, auditPath)
+		if len(entries) != 1 || entries[0].Status != "success" || entries[0].Event != "execution" {
+			t.Fatalf("entries = %+v, want one success execution", entries)
+		}
+		if entries[0].JobID != envelopeJobID(t, stdout.String()) {
+			t.Errorf("audit job_id %q != envelope job_id", entries[0].JobID)
+		}
+	})
+	t.Run("default is state-dir audit.log", func(t *testing.T) {
+		f := newCLIFixture(t)
+		var stdout, stderr bytes.Buffer
+		if got := Run(baseArgs(f), &stdout, &stderr); got != 0 {
+			t.Fatalf("exit = %d, want 0 (stdout %q)", got, stdout.String())
+		}
+		entries := readAuditLines(t, filepath.Join(f.stateDir, "audit.log"))
+		if len(entries) != 1 || entries[0].Status != "success" {
+			t.Fatalf("entries = %+v, want one success at default path", entries)
+		}
+	})
+	t.Run("explicit beats state-dir for log location", func(t *testing.T) {
+		f := newCLIFixture(t)
+		auditPath := filepath.Join(f.dir, "elsewhere.log")
+		var stdout, stderr bytes.Buffer
+		args := append(baseArgs(f), "--audit-log="+auditPath)
+		if got := Run(args, &stdout, &stderr); got != 0 {
+			t.Fatalf("exit = %d, want 0 (stdout %q)", got, stdout.String())
+		}
+		if _, err := os.Stat(auditPath); err != nil {
+			t.Fatalf("explicit audit file missing: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(f.stateDir, "audit.log")); !os.IsNotExist(err) {
+			t.Errorf("state-dir audit.log created despite explicit flag (err %v)", err)
+		}
+		// Anti-rollback state still lives in the state dir.
+		if _, err := os.Stat(filepath.Join(f.stateDir, "catalogue-state.json")); err != nil {
+			t.Errorf("state file missing: %v", err)
+		}
+	})
+	t.Run("default derivation via default state dir seam", func(t *testing.T) {
+		configDir := t.TempDir()
+		stateDir := t.TempDir()
+		var stdout, stderr bytes.Buffer
+		got := runFull([]string{"run", "system.info"}, &stdout, &stderr, runtime.GOOS, runtime.GOARCH,
+			func() (string, error) { return configDir, nil },
+			func() (string, error) { return stateDir, nil },
+			registerCommands)
+		if got != 3 {
+			t.Fatalf("exit = %d, want 3", got)
+		}
+		entries := readAuditLines(t, filepath.Join(stateDir, "audit.log"))
+		if len(entries) != 1 || entries[0].ReasonCode != "catalogue_missing" || entries[0].Event != "rejection" {
+			t.Fatalf("entries = %+v, want one catalogue_missing rejection", entries)
+		}
+		if entries[0].JobID != envelopeJobID(t, stdout.String()) {
+			t.Errorf("audit job_id != envelope job_id")
+		}
+	})
+	t.Run("usage errors create no audit file", func(t *testing.T) {
+		f := newCLIFixture(t)
+		auditPath := filepath.Join(f.dir, "never.log")
+		cases := [][]string{
+			{"run", "system.info", "--audit-log", auditPath, "--audit-log", auditPath},
+			{"run", "system.info", "--audit-log="},
+			{"run", "system.info", "--audit-log"},
+			{"run", "system.info", "--bogus", "x", "--audit-log", auditPath},
+			{"run", "system.info", "extra", "--audit-log", auditPath},
+		}
+		for _, args := range cases {
+			var stdout, stderr bytes.Buffer
+			if got := Run(args, &stdout, &stderr); got != 2 {
+				t.Errorf("Run(%v) = %d, want 2", args, got)
+			}
+			if stdout.Len() != 0 {
+				t.Errorf("Run(%v) wrote stdout %q on usage error", args, stdout.String())
+			}
+		}
+		if _, err := os.Stat(auditPath); !os.IsNotExist(err) {
+			t.Errorf("usage error created audit file (stat err %v)", err)
+		}
+	})
+	t.Run("help and version create no audit file", func(t *testing.T) {
+		configDir := t.TempDir()
+		stateDir := t.TempDir()
+		for _, args := range [][]string{
+			{"--help"}, {"--version"}, {"help"}, {"version"}, {"run", "--help"},
+		} {
+			var stdout, stderr bytes.Buffer
+			got := runFull(args, &stdout, &stderr, runtime.GOOS, runtime.GOARCH,
+				func() (string, error) { return configDir, nil },
+				func() (string, error) { return stateDir, nil },
+				registerCommands)
+			if got != 0 {
+				t.Errorf("Run(%v) = %d, want 0", args, got)
+			}
+			if args[0] == "--help" || args[0] == "help" || (len(args) > 1 && args[1] == "--help") {
+				if !strings.Contains(stdout.String(), "--audit-log") {
+					t.Errorf("help for %v does not mention --audit-log", args)
+				}
+			}
+		}
+		if _, err := os.Stat(filepath.Join(stateDir, "audit.log")); !os.IsNotExist(err) {
+			t.Errorf("help/version created an audit file (stat err %v)", err)
+		}
+	})
+}

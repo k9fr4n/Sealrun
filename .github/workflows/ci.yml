@@ -153,6 +153,36 @@ jobs:
             cat "$smoke_tmp/run.out"
             exit 1
           fi
+          # Audit smoke (#6): exactly one rejection entry at the
+          # default-derived path, correlated by job_id.
+          audit_file="$smoke_tmp/state/audit.log"
+          if [ ! -f "$audit_file" ]; then
+            echo "audit log was not created at $audit_file"
+            exit 1
+          fi
+          audit_lines="$(grep -c '' "$audit_file" || true)"
+          if [ "$audit_lines" != "1" ]; then
+            echo "audit log has $audit_lines lines, want exactly 1:"
+            cat "$audit_file"
+            exit 1
+          fi
+          cat "$audit_file"
+          if ! grep -q '"event":"rejection"' "$audit_file"; then
+            echo "audit entry is not a rejection:"
+            cat "$audit_file"
+            exit 1
+          fi
+          if ! grep -q '"reason_code":"catalogue_missing"' "$audit_file"; then
+            echo "audit reason_code does not match the smoke outcome:"
+            cat "$audit_file"
+            exit 1
+          fi
+          run_job_id="$(grep -o '"job_id":"[^"]*"' "$smoke_tmp/run.out" | head -n 1)"
+          audit_job_id="$(grep -o '"job_id":"[^"]*"' "$audit_file" | head -n 1)"
+          if [ -z "$run_job_id" ] || [ "$run_job_id" != "$audit_job_id" ]; then
+            echo "audit job_id $audit_job_id does not match envelope $run_job_id"
+            exit 1
+          fi
           if [ "$run_help_exit" -ne 0 ]; then
             echo "run --help exited $run_help_exit, want 0"
             exit 1

@@ -316,3 +316,41 @@ func TestVerifyAndAcceptExportedUsesRealClock(t *testing.T) {
 		t.Errorf("accepted_at %q does not parse: %v", state.AcceptedAt, err)
 	}
 }
+
+// TestVerifyAndAcceptWithVerifiedRollbackMetadata covers the
+// additive #6 exposure: on catalogue_rollback the verified
+// catalogue (attempted version + verified signer) is returned
+// alongside the error, while VerifyAndAccept still returns nil
+// and every other error returns nil from both.
+func TestVerifyAndAcceptWithVerifiedRollbackMetadata(t *testing.T) {
+	trust := defaultTrust(t)
+	stateDir := t.TempDir()
+	acceptAt(t, signedEnvelope(payloadV(2, "2026-01-01T00:00:00Z")), trust, stateDir)
+	wantSigner := KeyID(publicKey(catalogueTestKey()))
+
+	cat, err := VerifyAndAcceptWithVerified(signedEnvelope(payloadV(1, "2026-01-01T00:00:00Z")), trust, stateDir)
+	if got := rejection.CodeOf(err); got != rejection.CodeCatalogueRollback {
+		t.Fatalf("code = %q, want catalogue_rollback (err %v)", got, err)
+	}
+	if cat == nil {
+		t.Fatal("rollback returned nil catalogue, want verified metadata")
+	}
+	if cat.Version != 1 {
+		t.Errorf("attempted version = %d, want 1", cat.Version)
+	}
+	if cat.SignerKeyID != wantSigner {
+		t.Errorf("signer = %q, want verified signer %q", cat.SignerKeyID, wantSigner)
+	}
+	// The pre-existing API is unchanged: nil catalogue on error.
+	cat2, err2 := VerifyAndAccept(signedEnvelope(payloadV(1, "2026-01-01T00:00:00Z")), trust, stateDir)
+	assertRejected(t, cat2, err2, rejection.CodeCatalogueRollback)
+	// Equal-version-different-hash is also a rollback with metadata.
+	cat3, err3 := VerifyAndAcceptWithVerified(signedEnvelope(payloadV(2, "2026-03-01T00:00:00Z")), trust, stateDir)
+	if rejection.CodeOf(err3) != rejection.CodeCatalogueRollback || cat3 == nil || cat3.Version != 2 || cat3.SignerKeyID != wantSigner {
+		t.Errorf("equal-version rollback = %+v, %v; want verified v2 metadata", cat3, err3)
+	}
+	// A non-rollback verification failure exposes nothing.
+	envUnknown := signEnvelopeBytes(unknownTestKey(), PayloadType, []byte(pinnedPayloadV2))
+	cat4, err4 := VerifyAndAcceptWithVerified(envUnknown, trust, stateDir)
+	assertRejected(t, cat4, err4, rejection.CodeCatalogueUnknownKey)
+}

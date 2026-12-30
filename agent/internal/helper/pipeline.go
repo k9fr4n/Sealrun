@@ -120,6 +120,13 @@ func (s *Server) handle(acc acceptedConn) {
 		s.refuse(conn, base, actx, started, rejection.CodeHelperRejected, helperipc.NilUUIDv4, acceptAt)
 		return
 	}
+	// Signed-update branch (amendment C): the decoder
+	// discriminates on operation; apply_update has its own
+	// shape and pipeline with no operator envelope.
+	if op, perr := helperipc.PeekOperation(frame); perr == nil && op == helperipc.OperationApplyUpdate {
+		s.handleApplyUpdate(conn, acc, frame, base, started, acceptAt)
+		return
+	}
 	req, err := helperipc.DecodeRequest(frame)
 	if err != nil {
 		fmt.Fprintf(s.stderr, "sealrun-helper: request decode failed: %v\n", err)

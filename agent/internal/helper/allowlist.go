@@ -30,14 +30,28 @@ type Allowlist struct {
 	Operations       map[string]bool
 	Services         map[string]bool
 	CatalogueVersion *uint64 // nil = unpinned
+	// Signed-update policy mirror (amendment C): the helper
+	// enforces these independently of the agent configuration.
+	// Absent fields default to manual mode, no pin, and the
+	// pinned default health window.
+	UpdateMode                string
+	UpdatePinnedBuild         uint64
+	UpdateHealthWindowSeconds int
 }
 
+// DefaultUpdateHealthWindowSeconds is the helper-side health
+// window used when the allowlist carries no explicit value.
+const DefaultUpdateHealthWindowSeconds = 600
+
 var allowlistFields = map[string]bool{
-	"version":            true,
-	"machine_id":         true,
-	"allowed_operations": true,
-	"allowed_services":   true,
-	"catalogue_version":  true,
+	"version":                      true,
+	"machine_id":                   true,
+	"allowed_operations":           true,
+	"allowed_services":             true,
+	"catalogue_version":            true,
+	"update_mode":                  true,
+	"update_pinned_build":          true,
+	"update_health_window_seconds": true,
 }
 
 // LoadAllowlist strictly loads and validates the allowlist at
@@ -102,7 +116,7 @@ func LoadAllowlist(path string) (*Allowlist, error) {
 	operations := map[string]bool{}
 	for _, raw := range rawOps {
 		op, ok := strictStringField(raw)
-		if !ok || op != helperipc.OperationRestartService {
+		if !ok || (op != helperipc.OperationRestartService && op != helperipc.OperationApplyUpdate) {
 			return nil, fail("allowed_operations contains a non-enum value")
 		}
 		if operations[op] {
@@ -125,13 +139,37 @@ func LoadAllowlist(path string) (*Allowlist, error) {
 		}
 		services[name] = true
 	}
-	allow := &Allowlist{MachineID: machineID, Operations: operations, Services: services}
+	allow := &Allowlist{
+		MachineID: machineID, Operations: operations, Services: services,
+		UpdateMode: "manual", UpdateHealthWindowSeconds: DefaultUpdateHealthWindowSeconds,
+	}
 	if raw, present := fields["catalogue_version"]; present {
 		v, ok := strictUint64Field(raw)
 		if !ok || v < 1 {
 			return nil, fail("catalogue_version is not an integer at least 1")
 		}
 		allow.CatalogueVersion = &v
+	}
+	if raw, present := fields["update_mode"]; present {
+		v, ok := strictStringField(raw)
+		if !ok || (v != "manual" && v != "auto") {
+			return nil, fail("update_mode is not manual or auto")
+		}
+		allow.UpdateMode = v
+	}
+	if raw, present := fields["update_pinned_build"]; present {
+		v, ok := strictUint64Field(raw)
+		if !ok || v > 999999999 {
+			return nil, fail("update_pinned_build is outside 0..999999999")
+		}
+		allow.UpdatePinnedBuild = v
+	}
+	if raw, present := fields["update_health_window_seconds"]; present {
+		v, ok := strictUint64Field(raw)
+		if !ok || v < 180 || v > 3600 {
+			return nil, fail("update_health_window_seconds is outside 180..3600")
+		}
+		allow.UpdateHealthWindowSeconds = int(v)
 	}
 	return allow, nil
 }

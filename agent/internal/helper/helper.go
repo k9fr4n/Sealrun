@@ -59,6 +59,30 @@ type Config struct {
 	// RevocationEmergencyPath is the helper's own emergency
 	// revocation file, re-read at every invocation.
 	RevocationEmergencyPath string
+	// Signed-update material (amendment C). Empty disables
+	// apply_update (refused) without affecting restart_service:
+	// UpdateTrustPath is the helper's own administrator-
+	// provisioned update-anchor copy, UpdateMirrorPath its
+	// mirrored update revocation list, UpdateStatePath its
+	// authoritative update state, UpdateStatusPath the
+	// agent-readable status mirror it writes under the
+	// helper-public directory.
+	UpdateTrustPath  string
+	UpdateMirrorPath string
+	UpdateStatePath  string
+	UpdateStatusPath string
+	// HandoffDir is the shared agent→helper handoff directory
+	// (production: paths.HandoffDir). InstallDir is the
+	// helper-owned install tree root (production:
+	// paths.InstallDir); the helper derives every install path
+	// from it, never from the caller.
+	HandoffDir string
+	InstallDir string
+	// ApprovalPath is the administrator-owned manual approval
+	// file the helper verifies in manual mode (production:
+	// paths.UpdateApprovalPath of the agent configuration
+	// directory).
+	ApprovalPath string
 	// AllowlistPath is the helper allowlist file.
 	AllowlistPath string
 	// StatePath is the combined replay/idempotency state file.
@@ -148,6 +172,17 @@ type Server struct {
 	// mirrorSet is the verified mirrored operator revoked
 	// set (issue #45 amendment D), loaded once at startup.
 	mirrorSet verify.EntrySet
+
+	// Signed-update state (amendment C): authoritative store,
+	// the helper's own update anchors, and the install seam.
+	// Nil store means apply_update is not provisioned.
+	updateStore   *updateStateStore
+	updateAnchors *operatorauth.AnchorStore
+	install       installOps
+	// updateOwnBuild is this helper binary's validated build
+	// (0 when dev/invalid).
+	updateOwnBuild uint64
+	updateOwnValid bool
 
 	broken     bool // audit/state failure: stop accepting
 	brokenErr  error
@@ -280,6 +315,24 @@ func NewServer(cfg Config) (*Server, error) {
 			s.mirrorSet = set
 		}
 	}
+	// Signed-update material (amendment C): loaded without
+	// failing startup when absent — apply_update refuses until
+	// provisioned, restart_service is unaffected.
+	s.updateOwnBuild, s.updateOwnValid = buildinfo.BuildNumberValue()
+	if cfg.UpdateStatePath != "" {
+		ustore, uerr := loadUpdateState(cfg.UpdateStatePath, s.updateOwnBuild, s.updateOwnValid, s.nowFn)
+		if uerr == nil {
+			s.updateStore = ustore
+		}
+	}
+	if cfg.UpdateTrustPath != "" {
+		if uanchors, uerr := operatorauth.LoadAnchorsForRole(cfg.UpdateTrustPath, operatorauth.RoleUpdate); uerr == nil && uanchors != nil && !uanchors.Invalid() {
+			s.updateAnchors = uanchors
+		}
+	}
+	if cfg.InstallDir != "" {
+		s.install = newInstallOps(cfg)
+	}
 	// Phase-3 helper audit signing key: load or generate it
 	// in helper state and publish the public key at the
 	// agent-readable location (mismatch fails closed below).
@@ -298,6 +351,14 @@ func NewServer(cfg Config) (*Server, error) {
 	}
 	s.audit = audit
 	s.auditKeyFP = fp
+	// Signed-update startup reconciliation (amendments C/D/J):
+	// commit a completed helper-health transition, enforce
+	// the under-high-water refusal, and resume any health
+	// watch. A refusal here exits 3 before the endpoint binds.
+	if err := s.reconcileUpdateAtStartup(); err != nil {
+		_ = audit.Close()
+		return nil, err
+	}
 	listener, err := s.listenEndpoint()
 	if err != nil {
 		_ = audit.Close()
@@ -355,6 +416,13 @@ func (s *Server) backlog() int {
 func (s *Server) Serve(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	// Signed-update health watchdog (amendment D): resumes
+	// any in-flight health-phase watch left by a previous
+	// process; installs accepted via apply_update drive their
+	// own progress goroutine.
+	if s.updateStore != nil {
+		go s.updateWatchdog(ctx)
 	}
 	stopWatch := make(chan struct{})
 	defer close(stopWatch)
@@ -421,8 +489,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		stderr = io.Discard
 	}
 	if len(args) == 1 && (args[0] == "version" || args[0] == "--version" || args[0] == "-version") {
-		fmt.Fprintf(stdout, "sealrun-helper version %s (commit %s, %s/%s)\n",
-			buildinfo.Version, buildinfo.Commit, runtime.GOOS, runtime.GOARCH)
+		fmt.Fprintf(stdout, "sealrun-helper version %s (build %s, commit %s, %s/%s)\n",
+			buildinfo.Version, buildinfo.BuildNumber, buildinfo.Commit, runtime.GOOS, runtime.GOARCH)
 		return 0
 	}
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
@@ -431,6 +499,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			"There are no configuration flags: paths and identities are the\n"+
 			"pinned platform locations. See docs/privileged-helper.md.\n")
 		return 0
+	}
+	if len(args) == 1 && args[0] == "update-rollback" {
+		return runUpdateRollbackMode(stdout, stderr)
 	}
 	if len(args) != 0 {
 		fmt.Fprintf(stderr, "sealrun-helper: usage error: expected no arguments or \"version\" (see sealrun-helper --help)\n")

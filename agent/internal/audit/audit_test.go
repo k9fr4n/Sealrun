@@ -125,21 +125,6 @@ func sizedEvent(t *testing.T, targetLen int) Event {
 	return padToStoredLen(t, baseEvent(), targetLen, 2)
 }
 
-func genesisLen(t *testing.T) int {
-	t.Helper()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "audit.log")
-	log := openLog(t, path, DefaultConfig())
-	if err := log.Write(baseEvent()); err != nil {
-		t.Fatal(err)
-	}
-	if err := log.Close(); err != nil {
-		t.Fatal(err)
-	}
-	lines, _ := readLines(t, path)
-	return len(lines[0]) + 1
-}
-
 var wantKeys18 = []string{
 	`"schema_version"`, `"ts"`, `"job_id"`, `"event"`, `"command_id"`,
 	`"catalogue_version"`, `"signer_key_id"`, `"parameter_names"`,
@@ -515,16 +500,24 @@ func TestRotationBoundaryExactAndOversize(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "audit.log")
 		log := openLog(t, path, Config{MaxSizeBytes: maxSize, MaxFiles: 2})
-		// First outcome fills the file (genesis + outcome)
-		// to exactly maxSize: no rotation on write.
-		first := sizedEvent(t, maxSize-genesisLen(t))
-		if err := log.Write(first); err != nil {
+		// Fill from the actual file size (the genesis line
+		// length varies with its timestamp): after the first
+		// entry, size the second to land exactly at max.
+		if err := log.Write(sizedEvent(t, 1024)); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second := padToStoredLen(t, baseEvent(), maxSize-int(info.Size()), 3)
+		if err := log.Write(second); err != nil {
 			t.Fatal(err)
 		}
 		if err := log.Close(); err != nil {
 			t.Fatal(err)
 		}
-		info, err := os.Stat(path)
+		info, err = os.Stat(path)
 		if err != nil || info.Size() != maxSize {
 			t.Errorf("size = %v (err %v), want exactly %d", info.Size(), err, maxSize)
 		}
@@ -536,8 +529,15 @@ func TestRotationBoundaryExactAndOversize(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "audit.log")
 		log := openLog(t, path, Config{MaxSizeBytes: maxSize, MaxFiles: 2})
-		first := sizedEvent(t, maxSize-genesisLen(t))
-		if err := log.Write(first); err != nil {
+		if err := log.Write(sizedEvent(t, 1024)); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second := padToStoredLen(t, baseEvent(), maxSize-int(info.Size()), 3)
+		if err := log.Write(second); err != nil {
 			t.Fatal(err)
 		}
 		// File is exactly full; the next entry rotates and
@@ -554,10 +554,8 @@ func TestRotationBoundaryExactAndOversize(t *testing.T) {
 		}
 		lines, _ := readLines(t, path)
 		if len(lines) != 2 {
-			t.Fatalf("active lines after rotation = %d, want 2 (rotation checkpoint + outcome)", len(lines))
-		}
-		head := parseLine(t, lines[0])
-		if head.Event != EventAuditCheckpoint || head.CommandID != auditchain.CheckpointRotation {
+			t.Errorf("active lines after rotation = %d, want 2 (rotation checkpoint + outcome)", len(lines))
+		} else if head := parseLine(t, lines[0]); head.Event != EventAuditCheckpoint || head.CommandID != auditchain.CheckpointRotation {
 			t.Errorf("active first entry = %s/%s, want rotation checkpoint", head.Event, head.CommandID)
 		}
 	})

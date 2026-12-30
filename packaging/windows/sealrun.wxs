@@ -56,6 +56,7 @@
       <ComponentRef Id="CmpAclProgramDataState" />
       <ComponentRef Id="CmpAclProgramDataHelper" />
       <ComponentRef Id="CmpAclProgramDataHelperState" />
+      <ComponentRef Id="CmpAclProgramDataHelperPublic" />
       <ComponentRef Id="CmpSealrunExe" />
       <ComponentRef Id="CmpSealrunHelperExe" />
       <ComponentRef Id="CmpConfigExample" />

@@ -110,7 +110,7 @@ for line in \
     'PrivateNetwork=true' \
     'IPAddressDeny=any' \
     'RestrictAddressFamilies=AF_UNIX' \
-    'ReadWritePaths=/var/lib/sealrun-helper /run/sealrun-helper' \
+    'ReadWritePaths=/var/lib/sealrun-helper /var/lib/sealrun-helper-public /run/sealrun-helper' \
     'ReadOnlyPaths=/etc/sealrun-helper'
 do
     assert_line "$HELPER" "$line"
@@ -191,6 +191,7 @@ for line in \
     'd /etc/sealrun-helper 0750 root sealrun-helper -' \
     'd /var/lib/sealrun 0700 sealrun sealrun -' \
     'd /var/lib/sealrun-helper 0700 sealrun-helper sealrun-helper -' \
+    'd /var/lib/sealrun-helper-public 0750 sealrun-helper sealrun -' \
     'd /run/sealrun-helper 0710 sealrun-helper sealrun -'
 do
     assert_line "$PKG/tmpfiles.d/sealrun.conf" "$line"
@@ -258,9 +259,9 @@ for f in "$PKG/deb/preinst" "$PKG/deb/postinst" "$PKG/deb/prerm" \
         fail "rm outside deb purge found in: $f"
     fi
 done
-[ "$(grep -c 'rm -rf' "$PKG/deb/postrm")" = "4" ] ||
-    fail "deb postrm must contain exactly the four pinned purge deletions"
-for p in /etc/sealrun /etc/sealrun-helper /var/lib/sealrun /var/lib/sealrun-helper; do
+[ "$(grep -c 'rm -rf' "$PKG/deb/postrm")" = "5" ] ||
+    fail "deb postrm must contain exactly the five pinned purge deletions"
+for p in /etc/sealrun /etc/sealrun-helper /var/lib/sealrun /var/lib/sealrun-helper /var/lib/sealrun-helper-public; do
     if ! grep -qxF "        rm -rf $p" "$PKG/deb/postrm"; then
         fail "deb postrm purge line missing: rm -rf $p"
     fi

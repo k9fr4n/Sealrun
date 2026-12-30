@@ -318,7 +318,7 @@ func TestEmptyFileAndMissingAnchor(t *testing.T) {
 	if err := os.Remove(anchor); err != nil {
 		t.Fatal(err)
 	}
-	res, cerr = verifyPath(t, path, keys)
+	_, cerr = verifyPath(t, path, keys)
 	if cerr != nil {
 		t.Fatalf("verify with missing anchor: %v", cerr)
 	}
@@ -472,9 +472,6 @@ func TestTamperRewriteSuffixDetectedAtCheckpoint(t *testing.T) {
 			vals["duration_ms"] = int64(99)
 		}
 		vals["prev_hash"] = parseStored(t, lines[i-1]).Str("entry_hash")
-		if i == 2 {
-			// prev for i==2 is genesis hash: recompute from lines[1] above (already set)
-		}
 		vals["entry_hash"] = EntryHashHex(vals["prev_hash"].(string), CanonicalBytes(sch, vals, true))
 		lines[i] = StoredLine(sch, vals)
 	}

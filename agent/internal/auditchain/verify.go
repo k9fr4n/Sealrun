@@ -253,10 +253,6 @@ func (v *verifier) processFile(f File, rc io.Reader) (*Error, error) {
 			}
 			buf = buf[:0]
 			overCap = false
-		} else if atEOF && !hasLF && len(chunk) > 0 {
-			// Unreachable with the accumulation above, kept
-			// for clarity: a final partial chunk flushes
-			// through the len(buf)>0 path.
 		}
 		if atEOF {
 			break

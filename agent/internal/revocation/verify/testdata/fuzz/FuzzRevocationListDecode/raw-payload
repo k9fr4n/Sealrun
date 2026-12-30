@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"format_version\":1,\"root_role\":\"operator\",\"signer_key_id\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"list_version\":1,\"issued_at\":\"2026-01-01T00:00:00Z\",\"next_update\":\"2026-01-02T00:00:00Z\",\"entries\":[]}")

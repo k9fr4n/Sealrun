@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"schema_version\":2,\"ts\":\"2026-01-01T00:00:00Z\",\"job_id\":\"\",\"event\":\"audit_checkpoint\",\"command_id\":\"audit.checkpoint.genesis\",\"catalogue_version\":0,\"signer_key_id\":\"\",\"parameter_names\":[],\"parameters_sha256\":\"\",\"status\":\"success\",\"reason_code\":\"\",\"exit_code\":0,\"duration_ms\":0,\"agent_version\":\"0.1.0\",\"seq\":1,\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"checkpoint_signature\":\"\",\"entry_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\"}")

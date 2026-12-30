@@ -33,6 +33,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
 	"github.com/k9fr4n/sealrun/agent/internal/trustanchor"
 	"github.com/k9fr4n/sealrun/agent/internal/trustsync"
+	"github.com/k9fr4n/sealrun/agent/internal/update"
 )
 
 // Active rotation loops for the running serve, reached by
@@ -49,6 +50,12 @@ var (
 	// (phase 3) stops admission and maps the serve exit to
 	// 3 in the CLI finish path, like revocationTerminal.
 	auditChainTerminal atomic.Bool
+	// Signed-update coordinator published by the managed
+	// factory; cleared around every serve run like the others.
+	activeUpdateCoord atomic.Pointer[update.Coordinator]
+	// updateWatchdogTerminal: the helper-health watchdog
+	// deadline (amendment D) maps the serve exit to 1.
+	updateWatchdogTerminal atomic.Bool
 )
 
 // revocationRevokedFn is the shared role+key revocation
@@ -101,8 +108,22 @@ func clearRotationHooks() {
 	activeTrust.Store(nil)
 	activeRevStore.Store(nil)
 	activeRevLoop.Store(nil)
+	activeUpdateCoord.Store(nil)
 	revocationTerminal.Store(false)
 	auditChainTerminal.Store(false)
+	updateWatchdogTerminal.Store(false)
+}
+
+func rotationUpdateHint(hint transport.UpdateHint) {
+	if c := activeUpdateCoord.Load(); c != nil {
+		(*c).OnHint(hint)
+	}
+}
+
+func rotationHeartbeatSuccess() {
+	if c := activeUpdateCoord.Load(); c != nil {
+		(*c).OnHeartbeatSuccess()
+	}
 }
 
 // rotationWiring bundles the per-role bootstrap and

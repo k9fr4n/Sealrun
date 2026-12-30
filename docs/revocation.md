@@ -185,6 +185,17 @@ the revoked set, never freshness: a compromised agent could dispatch
 against a stale mirror, but still needs a valid authorisation from a
 helper-trusted key inside the allowlist with anti-replay.
 
+The helper likewise holds a **mirrored update list**
+(`<helper-config>/revocations-update.json`, produced by
+`sealrun update export-revocation-mirror` and installed by
+the administrator ceremony in [`docs/update.md`](update.md)).
+Unlike the operator mirror it is verified at apply time
+against the helper's own update anchors, with the same
+no-grace freshness rule as the agent's `CheckUpdateKey`:
+absent, stale, forged or rolled-back mirrors refuse the
+update (never `service.restart`), and the helper's own
+emergency file update-role entries apply union-style.
+
 ## Own certificate revoked
 
 Judged on the active certificate of `current.json` (canonical serial +

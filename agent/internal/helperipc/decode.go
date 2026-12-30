@@ -80,6 +80,8 @@ var emittableReasonCodes = map[string]bool{
 	rejection.CodeHelperRejected:                  true,
 	rejection.CodeExecutionFailed:                 true,
 	rejection.CodeExecutionTimeout:                true,
+	rejection.CodeUpdateInvalid:                   true,
+	rejection.CodeAuditChainInvalid:               true,
 }
 
 // EmittableReasonCode reports whether code is a reason code a

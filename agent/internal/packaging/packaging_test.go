@@ -11,6 +11,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/helper"
 	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
 	"github.com/k9fr4n/sealrun/agent/internal/policy"
+	"github.com/k9fr4n/sealrun/agent/internal/updateverify"
 )
 
 func repoRoot(t *testing.T) string {
@@ -102,6 +103,36 @@ func TestPackagingExamplesValidate(t *testing.T) {
 	if updateAnchors.Invalid() || updateAnchors.NonRevokedCount() < 1 {
 		t.Fatal("update-trust example must load with a non-revoked anchor")
 	}
+	// Amendment B/D: the helper carries its own update anchor
+	// copy, loaded through the same role "update" record.
+	helperUpdateAnchors, err := operatorauth.LoadAnchorsForRole(pkgPath(t, "examples", "helper", "update-trust.json.example"), operatorauth.RoleUpdate)
+	if err != nil {
+		t.Fatalf("helper update-trust example does not load: %v", err)
+	}
+	if helperUpdateAnchors.Invalid() || helperUpdateAnchors.NonRevokedCount() < 1 {
+		t.Fatal("helper update-trust example must load with a non-revoked anchor")
+	}
+	helperUpdateBytes, err := os.ReadFile(pkgPath(t, "examples", "helper", "update-trust.json.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentUpdateBytes, err := os.ReadFile(pkgPath(t, "examples", "update-trust.json.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(agentUpdateBytes) != string(helperUpdateBytes) {
+		t.Fatal("the two update-trust examples must be byte-identical copies")
+	}
+	// The helper update revocation mirror example must parse
+	// as the mirror shape (envelope content is a placeholder
+	// and is not verified here).
+	mirrorBytes, err := os.ReadFile(pkgPath(t, "examples", "helper", "revocations-update.json.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := updateverify.ParseMirror(mirrorBytes); err != nil {
+		t.Fatalf("helper revocations-update example does not parse as a mirror: %v", err)
+	}
 }
 
 func TestPolkitRuleExact(t *testing.T) {
@@ -125,6 +156,7 @@ func TestPolkitRuleExact(t *testing.T) {
 func TestUnitsPinned(t *testing.T) {
 	agent := readLines(t, pkgPath(t, "systemd", "sealrun.service"))
 	helperUnit := readLines(t, pkgPath(t, "systemd", "sealrun-helper.service"))
+	rollbackUnit := readLines(t, pkgPath(t, "systemd", "sealrun-update-rollback.service"))
 
 	common := []string{
 		"NoNewPrivileges=true",
@@ -161,19 +193,26 @@ func TestUnitsPinned(t *testing.T) {
 		if !helperUnit[line] {
 			t.Errorf("helper unit missing hardening line: %s", line)
 		}
+		// The rollback unit copies the helper hardening block.
+		if !rollbackUnit[line] {
+			t.Errorf("rollback unit missing hardening line: %s", line)
+		}
 	}
 
 	agentWant := []string{
-		"ExecStart=/usr/bin/sealrun serve --config /etc/sealrun/config.yaml",
+		"ExecStart=/usr/lib/sealrun/current/sealrun serve --config /etc/sealrun/config.yaml",
 		"User=sealrun",
 		"Group=sealrun",
 		"RestartPreventExitStatus=3",
 		"RestartSec=10s",
 		"Requires=sealrun-helper.service",
 		"After=network-online.target sealrun-helper.service",
+		"StartLimitIntervalSec=300",
+		"StartLimitBurst=3",
+		"OnFailure=sealrun-update-rollback.service",
 		"PrivateUsers=true",
 		"RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK",
-		"ReadWritePaths=/var/lib/sealrun",
+		"ReadWritePaths=/var/lib/sealrun /var/lib/sealrun-update",
 		"ReadOnlyPaths=/etc/sealrun",
 		"StateDirectoryMode=0700",
 	}
@@ -184,25 +223,71 @@ func TestUnitsPinned(t *testing.T) {
 	}
 
 	helperWant := []string{
-		// Bare binary, no arguments (amendment C).
-		"ExecStart=/usr/bin/sealrun-helper",
+		// Bare binary, no arguments (amendment C), through
+		// the current build symlink (amendment B).
+		"ExecStart=/usr/lib/sealrun/current/sealrun-helper",
 		"User=sealrun-helper",
 		"Group=sealrun-helper",
 		"SupplementaryGroups=sealrun",
 		"RestartSec=5s",
+		"StartLimitIntervalSec=300",
+		"StartLimitBurst=3",
+		"OnFailure=sealrun-update-rollback.service",
 		"RuntimeDirectory=sealrun-helper",
 		"RuntimeDirectoryMode=0710",
 		"StateDirectoryMode=0700",
 		"PrivateNetwork=true",
 		"IPAddressDeny=any",
 		"RestrictAddressFamilies=AF_UNIX",
-		"ReadWritePaths=/var/lib/sealrun-helper /var/lib/sealrun-helper-public /run/sealrun-helper",
+		"ReadWritePaths=/var/lib/sealrun-helper /var/lib/sealrun-helper-public /run/sealrun-helper /usr/lib/sealrun /var/lib/sealrun-update",
 		"ReadOnlyPaths=/etc/sealrun-helper",
 	}
 	for _, line := range helperWant {
 		if !helperUnit[line] {
 			t.Errorf("helper unit missing pinned line: %s", line)
 		}
+	}
+
+	// The rollback unit (amendments B/D): a oneshot running
+	// the prev helper binary's update-rollback subcommand,
+	// gated on the prev helper existing, hardened like the
+	// helper unit.
+	rollbackWant := []string{
+		"Type=oneshot",
+		"User=sealrun-helper",
+		"Group=sealrun-helper",
+		"SupplementaryGroups=sealrun",
+		"ConditionPathExists=/usr/lib/sealrun/prev/sealrun-helper",
+		"ExecStart=/usr/lib/sealrun/prev/sealrun-helper update-rollback",
+		"TimeoutStartSec=3900",
+		"PrivateNetwork=true",
+		"IPAddressDeny=any",
+		"RestrictAddressFamilies=AF_UNIX",
+		"ReadWritePaths=/var/lib/sealrun-helper /var/lib/sealrun-helper-public /run/sealrun-helper /usr/lib/sealrun /var/lib/sealrun-update",
+		"ReadOnlyPaths=/etc/sealrun-helper",
+	}
+	for _, line := range rollbackWant {
+		if !rollbackUnit[line] {
+			t.Errorf("rollback unit missing pinned line: %s", line)
+		}
+	}
+	for line := range rollbackUnit {
+		if strings.HasPrefix(line, "PrivateUsers=") {
+			t.Errorf("rollback unit must not set PrivateUsers (found %q)", line)
+		}
+		if strings.HasPrefix(line, "RestartPreventExitStatus=") {
+			t.Errorf("rollback unit must not set RestartPreventExitStatus (found %q)", line)
+		}
+		if strings.Contains(line, "/var/log/sealrun") {
+			t.Errorf("rollback unit references a /var/log layout: %q", line)
+		}
+	}
+	// The pre-amendment /usr/bin ExecStart paths are gone.
+	if agent["ExecStart=/usr/bin/sealrun serve --config /etc/sealrun/config.yaml"] {
+		t.Error("agent unit still uses the pre-amendment /usr/bin ExecStart path")
+	}
+	if helperUnit["ExecStart=/usr/bin/sealrun-helper"] {
+		t.Error("helper unit still uses the pre-amendment /usr/bin ExecStart path")
 	}
 	for line := range helperUnit {
 		if strings.HasPrefix(line, "PrivateUsers=") {
@@ -250,6 +335,8 @@ func TestSysusersAndTmpfilesPinned(t *testing.T) {
 		"d /var/lib/sealrun 0700 sealrun sealrun -",
 		"d /var/lib/sealrun-helper 0700 sealrun-helper sealrun-helper -",
 		"d /run/sealrun-helper 0710 sealrun-helper sealrun -",
+		"d /usr/lib/sealrun 0750 sealrun-helper sealrun -",
+		"d /var/lib/sealrun-update 0770 sealrun sealrun-helper -",
 	} {
 		if !tmp[line] {
 			t.Errorf("tmpfiles fragment missing pinned line: %s", line)

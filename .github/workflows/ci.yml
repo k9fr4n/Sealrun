@@ -66,9 +66,9 @@ jobs:
           CGO_ENABLED: "0"
         run: go test ./... -count=1
 
-      - name: Race tests (rotation and audit packages, issues #44/#46)
+      - name: Race tests (rotation, audit and signed-update packages)
         if: runner.os == 'Linux'
-        run: go test -race -count=1 ./agent/internal/renewal/ ./agent/internal/trustsync/ ./agent/internal/trustanchor/ ./agent/internal/transport/ ./agent/internal/cli/ ./agent/internal/revocation/... ./agent/internal/audit/ ./agent/internal/auditchain/ ./agent/internal/helper/...
+        run: go test -race -count=1 ./agent/internal/renewal/ ./agent/internal/trustsync/ ./agent/internal/trustanchor/ ./agent/internal/transport/ ./agent/internal/cli/ ./agent/internal/revocation/... ./agent/internal/audit/ ./agent/internal/auditchain/ ./agent/internal/helper/... ./agent/internal/update/ ./agent/internal/updateverify/
 
       - name: Smoke test binary
         shell: bash
@@ -108,7 +108,7 @@ jobs:
             cat smoke-version.err
             exit 1
           fi
-          if ! printf '%s\n' "$version_out" | grep -Eq '^sealrun version [^ ]+ \(commit [0-9a-f]+, (linux|windows)/amd64\)$'; then
+          if ! printf '%s\n' "$version_out" | grep -Eq '^sealrun version [^ ]+ \(build [0-9]+, commit [0-9a-f]+, (linux|windows)/amd64\)$'; then
             echo "unexpected version line: $version_out"
             exit 1
           fi
@@ -402,16 +402,39 @@ jobs:
           PRIMARY_VERSION: ${{ steps.versions.outputs.primary }}
           OLD_VERSION: ${{ steps.versions.outputs.old }}
         run: |
+          version_build() {
+            # Amendment A: build = MAJOR*1000000 + MINOR*1000 + PATCH,
+            # each component 0..999 with no leading zero unless zero.
+            v="$1"
+            major="${v%%.*}"; rest="${v#*.}"; minor="${rest%%.*}"; patch="${rest##*.}"
+            case "$v" in
+              *.*.*) ;;
+              *) echo "version outside MAJOR.MINOR.PATCH grammar: $v" >&2; exit 1 ;;
+            esac
+            for part in "$major" "$minor" "$patch"; do
+              case "$part" in
+                ''|*[!0-9]*|0?*)
+                  if [ "$part" != "0" ]; then
+                    echo "version component outside grammar: $v" >&2; exit 1
+                  fi ;;
+              esac
+              if [ "${#part}" -gt 3 ]; then
+                echo "version component too large: $v" >&2; exit 1
+              fi
+            done
+            echo $((major * 1000000 + minor * 1000 + patch))
+          }
           build_one() {
             version="$1"
             arch="$2"
             dest="$3"
             mkdir -p "$dest"
+            build="$(version_build "$version")"
             CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
-              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
+              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.BuildNumber=$build -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
               -o "$dest/sealrun" ./agent/cmd/sealrun
             CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
-              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
+              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.BuildNumber=$build -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
               -o "$dest/sealrun-helper" ./agent/cmd/sealrun-helper
           }
           build_one "$PRIMARY_VERSION" amd64 "dist-bin/$PRIMARY_VERSION/amd64"
@@ -558,16 +581,39 @@ jobs:
           PRIMARY_VERSION: ${{ steps.versions.outputs.primary }}
           OLD_VERSION: ${{ steps.versions.outputs.old }}
         run: |
+          version_build() {
+            # Amendment A: build = MAJOR*1000000 + MINOR*1000 + PATCH,
+            # each component 0..999 with no leading zero unless zero.
+            v="$1"
+            major="${v%%.*}"; rest="${v#*.}"; minor="${rest%%.*}"; patch="${rest##*.}"
+            case "$v" in
+              *.*.*) ;;
+              *) echo "version outside MAJOR.MINOR.PATCH grammar: $v" >&2; exit 1 ;;
+            esac
+            for part in "$major" "$minor" "$patch"; do
+              case "$part" in
+                ''|*[!0-9]*|0?*)
+                  if [ "$part" != "0" ]; then
+                    echo "version component outside grammar: $v" >&2; exit 1
+                  fi ;;
+              esac
+              if [ "${#part}" -gt 3 ]; then
+                echo "version component too large: $v" >&2; exit 1
+              fi
+            done
+            echo $((major * 1000000 + minor * 1000 + patch))
+          }
           build_one() {
             version="$1"
             arch="$2"
             dest="$3"
             mkdir -p "$dest"
+            build="$(version_build "$version")"
             CGO_ENABLED=0 GOOS=windows GOARCH="$arch" go build -trimpath \
-              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
+              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.BuildNumber=$build -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
               -o "$dest/sealrun.exe" ./agent/cmd/sealrun
             CGO_ENABLED=0 GOOS=windows GOARCH="$arch" go build -trimpath \
-              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
+              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.BuildNumber=$build -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
               -o "$dest/sealrun-helper.exe" ./agent/cmd/sealrun-helper
           }
           build_one "$PRIMARY_VERSION" amd64 "dist-bin/$PRIMARY_VERSION/amd64"

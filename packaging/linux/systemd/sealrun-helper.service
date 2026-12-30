@@ -2,13 +2,16 @@
 Description=Sealrun privileged helper
 Documentation=https://github.com/k9fr4n/Sealrun/blob/main/docs/linux-packaging.md
 Before=sealrun.service
+StartLimitIntervalSec=300
+StartLimitBurst=3
+OnFailure=sealrun-update-rollback.service
 
 [Service]
 Type=simple
 User=sealrun-helper
 Group=sealrun-helper
 SupplementaryGroups=sealrun
-ExecStart=/usr/bin/sealrun-helper
+ExecStart=/usr/lib/sealrun/current/sealrun-helper
 Restart=on-failure
 RestartSec=5s
 UMask=0077
@@ -58,7 +61,7 @@ SystemCallErrorNumber=EPERM
 PrivateNetwork=true
 IPAddressDeny=any
 RestrictAddressFamilies=AF_UNIX
-ReadWritePaths=/var/lib/sealrun-helper /var/lib/sealrun-helper-public /run/sealrun-helper
+ReadWritePaths=/var/lib/sealrun-helper /var/lib/sealrun-helper-public /run/sealrun-helper /usr/lib/sealrun /var/lib/sealrun-update
 ReadOnlyPaths=/etc/sealrun-helper
 
 [Install]

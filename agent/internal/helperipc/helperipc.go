@@ -13,11 +13,14 @@
 //   - JSON is strict: valid UTF-8, no duplicate keys, no unknown
 //     fields, no null required fields, no trailing bytes, and
 //     plain integer syntax for integer fields.
-//   - The operation enum has exactly one value,
-//     restart_service, bound to command service.restart. Any
-//     other operation — including a future apply_update — is
-//     refused by the helper as helper_rejected; it does not
-//     exist in this protocol version.
+//   - The operation enum has exactly two values:
+//     restart_service, bound to command service.restart with
+//     its eleven-field request shape unchanged, and
+//     apply_update (signed update, amendment C) with its own
+//     eight-field request shape and no operator envelope. The
+//     decoder discriminates on operation and rejects any field
+//     set that is not exactly one of the two pinned shapes.
+//     Any other operation is refused as helper_rejected.
 //
 // This package contains no listener, no dialer, no network
 // client, no shell and no os/exec. The helper server and the

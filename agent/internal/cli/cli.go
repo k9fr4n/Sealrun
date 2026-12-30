@@ -43,6 +43,9 @@ const usageText = `Usage: sealrun [--help|--version]
        sealrun serve [--config PATH]
        sealrun audit verify [--audit-log PATH] [--state-dir PATH] [--bundle PATH] [--expect-head SEQ:HASH] [--public-key PATH]... [--json]
        sealrun audit export --output PATH [--audit-log PATH] [--state-dir PATH]
+       sealrun update check [--config PATH]
+       sealrun update status [--config PATH]
+       sealrun update export-revocation-mirror --output PATH [--config PATH]
 
 Sealrun agent — standalone v0.1 development build
 
@@ -103,6 +106,18 @@ Serve (foreground; heartbeat, catalogue sync and job execution):
   operator terminal) runs the process. SIGINT/SIGTERM shut it
   down cleanly (exit 0). Stdout stays empty; lifecycle lines go
   to stderr.
+
+Signed update (local administrator actions only; never server-triggered):
+  sealrun update check [--config PATH]
+  One foreground check: fetch and verify the signed update manifest,
+  stage it, and install only under local policy (manual approval file
+  or auto mode). JSON outcome on stdout; exit 0 committed/held/staged/
+  no-update, 3 rejection, 1 transport failure, 2 usage.
+  sealrun update status [--config PATH]
+  Print the local update state (builds, phase, last outcome). Read-only.
+  sealrun update export-revocation-mirror --output PATH [--config PATH]
+  Write the helper update-revocation mirror file for the administrator
+  ceremony; refuses to overwrite an existing output.
 
 Audit log verification and export (local only, read-only verify):
   sealrun audit verify [--audit-log PATH] [--state-dir PATH] [--bundle PATH] [--expect-head SEQ:HASH] [--public-key PATH]... [--json]

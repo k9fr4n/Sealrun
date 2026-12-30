@@ -4,12 +4,15 @@ Documentation=https://github.com/k9fr4n/Sealrun/blob/main/docs/linux-packaging.m
 After=network-online.target sealrun-helper.service
 Wants=network-online.target
 Requires=sealrun-helper.service
+StartLimitIntervalSec=300
+StartLimitBurst=3
+OnFailure=sealrun-update-rollback.service
 
 [Service]
 Type=simple
 User=sealrun
 Group=sealrun
-ExecStart=/usr/bin/sealrun serve --config /etc/sealrun/config.yaml
+ExecStart=/usr/lib/sealrun/current/sealrun serve --config /etc/sealrun/config.yaml
 Restart=on-failure
 RestartSec=10s
 RestartPreventExitStatus=3
@@ -19,7 +22,9 @@ StateDirectoryMode=0700
 
 # Enumerated hardening set (see docs/linux-packaging.md). The
 # agent is outbound-only: no listener, no service-control
-# right, no writable path outside its state directory.
+# right, and no writable path outside its state directory
+# and the signed-update handoff directory it shares with the
+# helper.
 NoNewPrivileges=true
 CapabilityBoundingSet=
 AmbientCapabilities=
@@ -47,7 +52,7 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
-ReadWritePaths=/var/lib/sealrun
+ReadWritePaths=/var/lib/sealrun /var/lib/sealrun-update
 ReadOnlyPaths=/etc/sealrun
 
 [Install]

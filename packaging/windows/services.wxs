@@ -8,11 +8,25 @@
   arguments (amendment C'). Service-object DACL: SYSTEM and
   Administrators full, Users query-only (0x0002008D).
 
-  Failure actions (restart after 5s, then 15s, then 60s;
+  Failure actions (amendment D, signed update): restart
+  after 5s, restart after 15s, then RUN COMMAND (type 3,
+  delay ignored) running the retained previous helper
+  binary (quoted "%ProgramFiles%\Sealrun\sealrun-helper.prev.exe"
+  update-rollback), so a repeatedly crashing updated
+  service rolls back instead of restart-looping forever;
   reset after 86400s; flag off so a clean SERVICE_STOPPED
-  report is never restart-looped), delayed auto-start,
-  and the required-privilege lists use the native
-  registry-value encoding under each service key: the
+  report never triggers the actions (a deliberate
+  fail-closed stop never rolls back). The FailureActions
+  binary is: reset period (86400), reboot-message field
+  0, command field 1 (sentinel: the command string lives
+  in the separate FailureCommand REG_SZ value, exactly as
+  SCM-written blobs encode it), action count 3, actions
+  offset 20, then (type,delay) pairs (1,5000), (1,15000),
+  (3,0). Until a signed update has created the .prev pair
+  the command path simply does not exist yet and there is
+  nothing to roll back to. Delayed auto-start, and the
+  required-privilege lists use the native registry-value
+  encoding under each service key: the
   MsiServiceConfig/MsiServiceConfigFailureActions tables
   were tried first and proved broken at install time
   (Error 1939, invalid-argument required privileges;
@@ -59,7 +73,8 @@
           <RegistryValue Name="DelayedAutostart" Type="integer" Value="1" />
           <RegistryValue Name="FailureActionsOnNonCrashFailures" Type="integer" Value="0" />
           <RegistryValue Name="RequiredPrivileges" Type="binary" Value="530065004300680061006E00670065004E006F007400690066007900500072006900760069006C0065006700650000000000" />
-          <RegistryValue Name="FailureActions" Type="binary" Value="8051010000000000000000000300000014000000010000008813000001000000983A00000100000060EA0000" />
+          <RegistryValue Name="FailureActions" Type="binary" Value="8051010000000000010000000300000014000000010000008813000001000000983A00000300000000000000" />
+          <RegistryValue Name="FailureCommand" Type="string" Value="&quot;[ProgramFiles64Folder]Sealrun\sealrun-helper.prev.exe&quot; update-rollback" />
         </RegistryKey>
         <!-- Stop on install and on removal, remove on
              uninstall, never start: fresh installs and
@@ -99,7 +114,8 @@
           <RegistryValue Name="DelayedAutostart" Type="integer" Value="1" />
           <RegistryValue Name="FailureActionsOnNonCrashFailures" Type="integer" Value="0" />
           <RegistryValue Name="RequiredPrivileges" Type="binary" Value="530065004300680061006E00670065004E006F007400690066007900500072006900760069006C0065006700650000005300650049006D0070006500720073006F006E00610074006500500072006900760069006C0065006700650000000000" />
-          <RegistryValue Name="FailureActions" Type="binary" Value="8051010000000000000000000300000014000000010000008813000001000000983A00000100000060EA0000" />
+          <RegistryValue Name="FailureActions" Type="binary" Value="8051010000000000010000000300000014000000010000008813000001000000983A00000300000000000000" />
+          <RegistryValue Name="FailureCommand" Type="string" Value="&quot;[ProgramFiles64Folder]Sealrun\sealrun-helper.prev.exe&quot; update-rollback" />
         </RegistryKey>
         <ServiceControl
             Id="SvcSealrunHelperControl"

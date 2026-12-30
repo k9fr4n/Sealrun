@@ -49,7 +49,7 @@ func TestUsageTextContainsRequiredElements(t *testing.T) {
 }
 
 func TestRun(t *testing.T) {
-	versionLine := fmt.Sprintf("sealrun version %s (commit %s, linux/amd64)\n", buildinfo.Version, buildinfo.Commit)
+	versionLine := fmt.Sprintf("sealrun version %s (build %s, commit %s, linux/amd64)\n", buildinfo.Version, buildinfo.BuildNumber, buildinfo.Commit)
 	unknown := func(arg string) string {
 		return fmt.Sprintf("sealrun: unknown argument %q\n%s", arg, usageText)
 	}

@@ -102,6 +102,12 @@ polling:                        # optional mapping; each field optional
   request_timeout_seconds: 30             # default 30, bounds 5..120
   backoff_initial_seconds: 5              # default 5, bounds 1..60
   backoff_max_seconds: 300                # default 300, bounds backoff_initial..3600
+update:                         # optional mapping (signed update)
+  mode: manual                  # default manual; or auto
+  base_url: ""                  # default "" = mTLS courier; else https base URL
+  pinned_build: 0               # default 0 = no pin; bounds 0..999999999
+  health_window_seconds: 600    # default 600, bounds 180..3600
+  check_interval_seconds: 3600  # default 3600, bounds 300..86400
 paths:                          # optional mapping
   state_dir: ""                 # optional, default "" (OS default state dir)
 ```
@@ -119,6 +125,11 @@ paths:                          # optional mapping
 | `polling.request_timeout_seconds` | no | 30 | Integer 5..120. |
 | `polling.backoff_initial_seconds` | no | 5 | Integer 1..60. |
 | `polling.backoff_max_seconds` | no | 300 | Integer, must be ≥ the *effective* `backoff_initial_seconds` (after defaults) and ≤ 3600. |
+| `update.mode` | no | `manual` | String, exactly `manual` or `auto`. Local policy only: the server cannot read or set it, and no heartbeat, enrolment or catalogue payload carries it. The helper allowlist mirrors it independently (see the update guide). |
+| `update.base_url` | no | `""` (mTLS courier mode) | When non-empty it must satisfy the signed-update base-URL validator: `https` only, host required, optional port, optional path prefix without trailing slash, no userinfo/query/fragment, at most 2048 bytes, path segments free of `.`/`..`/empty/backslash/percent-encoded separators. It selects the base-URL download mode (system-roots TLS profile, pinned proxy reuse); empty selects the pinned mTLS routes. |
+| `update.pinned_build` | no | 0 | Integer 0..999999999; 0 means no pin. A manifest with a higher build is staged and reported but never installed until the pin is locally raised. |
+| `update.health_window_seconds` | no | 600 | Integer 180..3600: the post-restart health-check window. |
+| `update.check_interval_seconds` | no | 3600 | Integer 300..86400: periodic check interval, used only when `update.base_url` is set. |
 | `paths.state_dir` | no | `""` = OS default state dir | When non-empty: absolute path per the running OS rules, at most 1024 characters, with no `..` component after cleaning (the cleaned form becomes the effective value). Relative paths are invalid and are never resolved against the working directory. |
 
 Defaults apply per field when the `polling` mapping or an
@@ -205,7 +216,18 @@ v0.1 `run`; `sealrun enrol` is documented in
 sealrun config validate [--config PATH]
 sealrun identity init  [--config PATH] [--state-dir PATH]
 sealrun identity show  [--config PATH] [--state-dir PATH]
+sealrun update check [--config PATH]
+sealrun update status [--config PATH]
+sealrun update export-revocation-mirror --output PATH [--config PATH]
 ```
+
+The signed-update forms are documented in
+[`docs/update.md`](update.md): `update check` runs one
+foreground attempt (JSON outcome; exit `0`
+committed/held/staged/no-update, `3` rejection, `1` transport
+failure, `2` usage), `update status` is read-only, and
+`update export-revocation-mirror` writes the helper mirror
+file for the administrator ceremony (refusing to overwrite).
 
 All three print exactly one JSON object on stdout,
 newline-terminated, with nothing else on stdout and stderr empty

@@ -1,5 +1,10 @@
 package auditchain
 
+import (
+	"strconv"
+	"strings"
+)
+
 // AgentSchema is the agent audit log format: the merged
 // 14-field schema plus the four chain fields. The semantic
 // rules replicate the agent writer's pinned shapes (event
@@ -79,6 +84,141 @@ var agentEmptyShapeCodes = map[string]bool{
 	"trust_anchor_revoked":  true, "certificate_revoked": true,
 	"operator_authorisation_unknown_key": true,
 	"operator_authorisation_invalid":     true, "update_invalid": true,
+	"update_rollback": true,
+}
+
+// UpdateEvents are the signed-update agent audit event values
+// (amendment E). The suffix after "update_" is the transition
+// carried in the pinned command_id grammar.
+var UpdateEvents = []string{
+	"update_offered", "update_rejected", "update_staged", "update_held",
+	"update_installing", "update_committed", "update_rolled_back",
+	"update_failed",
+}
+
+// IsUpdateEvent reports whether event is one of the eight
+// signed-update event values.
+func IsUpdateEvent(event string) bool {
+	switch event {
+	case "update_offered", "update_rejected", "update_staged", "update_held",
+		"update_installing", "update_committed", "update_rolled_back",
+		"update_failed":
+		return true
+	}
+	return false
+}
+
+// UpdateParameterNames is the exact parameter_names carriage
+// of every signed-update agent entry (amendment E).
+var UpdateParameterNames = []string{
+	"build_number", "from_build", "manifest_payload_sha256", "mode", "version",
+}
+
+// ParseUpdateCommandID parses the pinned signed-update
+// command_id carriage grammar
+// "update:<transition>:<from_build>-><to_build>:<mode>".
+// Builds are plain decimal integers 0..999999999 with no
+// leading zero unless the value is exactly "0"; mode is
+// exactly manual or auto.
+func ParseUpdateCommandID(cmdID string) (transition string, fromBuild, toBuild uint64, mode string, ok bool) {
+	rest, found := strings.CutPrefix(cmdID, "update:")
+	if !found {
+		return "", 0, 0, "", false
+	}
+	parts := strings.Split(rest, ":")
+	if len(parts) != 3 {
+		return "", 0, 0, "", false
+	}
+	transition = parts[0]
+	switch transition {
+	case "offered", "rejected", "staged", "held", "installing", "committed", "rolled_back", "failed":
+	default:
+		return "", 0, 0, "", false
+	}
+	bounds := strings.Split(parts[1], "->")
+	if len(bounds) != 2 {
+		return "", 0, 0, "", false
+	}
+	fromBuild, ok1 := parseGrammarBuild(bounds[0])
+	toBuild, ok2 := parseGrammarBuild(bounds[1])
+	if !ok1 || !ok2 {
+		return "", 0, 0, "", false
+	}
+	mode = parts[2]
+	if mode != "manual" && mode != "auto" {
+		return "", 0, 0, "", false
+	}
+	return transition, fromBuild, toBuild, mode, true
+}
+
+func parseGrammarBuild(s string) (uint64, bool) {
+	if s == "" || len(s) > 9 {
+		return 0, false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+	}
+	if len(s) > 1 && s[0] == '0' {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(s, 10, 64)
+	if err != nil || n > 999999999 {
+		return 0, false
+	}
+	return n, true
+}
+
+// UpdateCommandID builds the pinned signed-update
+// command_id carriage:
+// update:<transition>:<from_build>-><to_build>:<mode>.
+func UpdateCommandID(transition string, fromBuild, toBuild uint64, mode string) string {
+	return "update:" + transition + ":" + strconv.FormatUint(fromBuild, 10) + "->" + strconv.FormatUint(toBuild, 10) + ":" + mode
+}
+
+// UpdateCarriageValid reports whether an agent entry carries
+// the exact amendment E signed-update shape for its event.
+func UpdateCarriageValid(e *Entry) bool {
+	if e == nil {
+		return false
+	}
+	transition, _, _, _, ok := ParseUpdateCommandID(e.Str("command_id"))
+	if !ok {
+		return false
+	}
+	if "update_"+transition != e.Str("event") {
+		return false
+	}
+	if e.Str("job_id") != "" || e.Uint("catalogue_version") != 0 {
+		return false
+	}
+	names := e.StrList("parameter_names")
+	if len(names) != len(UpdateParameterNames) {
+		return false
+	}
+	for i, want := range UpdateParameterNames {
+		if names[i] != want {
+			return false
+		}
+	}
+	if h := e.Str("parameters_sha256"); h != "" && !IsLowerHex64(h) {
+		return false
+	}
+	if k := e.Str("signer_key_id"); k != "" && !IsLowerHex64(k) {
+		return false
+	}
+	switch transition {
+	case "offered", "staged", "held", "installing", "committed":
+		return e.Str("status") == "success" && e.Str("reason_code") == ""
+	case "rejected":
+		return e.Str("status") == "rejected" && e.Str("reason_code") != ""
+	case "rolled_back":
+		return e.Str("status") == "failed" && e.Str("reason_code") == "update_rollback"
+	case "failed":
+		return e.Str("status") == "failed" && e.Str("reason_code") != ""
+	}
+	return false
 }
 
 func agentValidate(e *Entry, legacy bool) bool {
@@ -100,6 +240,12 @@ func agentValidate(e *Entry, legacy bool) bool {
 		return false
 	}
 	jobID, cmdID := e.Str("job_id"), e.Str("command_id")
+	if IsUpdateEvent(e.Str("event")) {
+		return UpdateCarriageValid(e)
+	}
+	if strings.HasPrefix(cmdID, "update:") {
+		return false
+	}
 	switch e.Str("event") {
 	case "execution", "result_transmission":
 		if jobID == "" || cmdID == "" {
@@ -227,6 +373,32 @@ func helperValidate(e *Entry, legacy bool) bool {
 		return false
 	}
 	if e.Int("duration_ms") < 0 {
+		return false
+	}
+	// Signed-update carriage (amendment E, helper side): an
+	// apply_update entry carries the update command grammar,
+	// an empty service name, no authorisation identity, the
+	// manifest hash and the update signer key id in the
+	// operator_key_id field. Any other entry carrying the
+	// update carriage is invalid, and vice versa.
+	if e.Str("operation") == "apply_update" {
+		if e.Str("event") == "audit_checkpoint" {
+			return false
+		}
+		if _, _, _, _, ok := ParseUpdateCommandID(e.Str("command_id")); !ok {
+			return false
+		}
+		if e.Str("service_name") != "" || e.Str("authorisation_id") != "" ||
+			e.Str("job_id") != "" || e.Uint("catalogue_version") != 0 {
+			return false
+		}
+		if h := e.Str("parameters_sha256"); h != "" && !IsLowerHex64(h) {
+			return false
+		}
+		if k := e.Str("operator_key_id"); k != "" && !IsLowerHex64(k) {
+			return false
+		}
+	} else if strings.HasPrefix(e.Str("command_id"), "update:") {
 		return false
 	}
 	switch e.Str("event") {

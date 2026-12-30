@@ -1,0 +1,15 @@
+{
+  "format_version": 1,
+  "envelope": {
+    "payloadType": "application/vnd.sealrun.revocations.v1+json",
+    "payload": "e30=",
+    "signatures": [
+      {
+        "keyid": "0000000000000000000000000000000000000000000000000000000000000000",
+        "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      }
+    ]
+  },
+  "signer_public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+  "payload_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}

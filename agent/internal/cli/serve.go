@@ -160,6 +160,8 @@ func runServeBody(parentCtx context.Context, rest []string, stdout, stderr io.Wr
 		BeforeHeartbeat:    rotationBeforeHeartbeat,
 		OnTrustBundleHints: rotationBundleHints,
 		OnRevocationHints:  rotationRevocationHints,
+		OnUpdateHint:       rotationUpdateHint,
+		OnHeartbeatSuccess: rotationHeartbeatSuccess,
 		SerialRevoked:      revocationSerialFn,
 		RevocationRevoked:  revocationRevokedFn,
 		// Startup succeeded inside Serve: report the service
@@ -180,7 +182,12 @@ func runServeBody(parentCtx context.Context, rest []string, stdout, stderr io.Wr
 	// clean stop; refusals (3) already emitted 1002 at their
 	// refusal site; anything else is degraded (1003).
 	finish := func(code int) int {
-		if revocationTerminal.Load() || auditChainTerminal.Load() {
+		if updateWatchdogTerminal.Load() {
+			// Helper-health watchdog deadline (amendment D):
+			// exit 1 so supervisor failure hooks run the
+			// retained helper rollback.
+			code = 1
+		} else if revocationTerminal.Load() || auditChainTerminal.Load() {
 			// Own-certificate terminal state (issue #45) or
 			// a mid-run audit-chain break (phase 3):
 			// serve exits 3 whatever the loops returned.

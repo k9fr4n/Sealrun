@@ -115,6 +115,30 @@ assert_allowed() {
     note "ok: allowed as expected: $2"
 }
 
+version_build() {
+    # $1 MAJOR.MINOR.PATCH version -> amendment-A build number
+    _v=$1
+    _major=${_v%%.*}
+    _rest=${_v#*.}
+    _minor=${_rest%%.*}
+    _patch=${_rest##*.}
+    printf '%s' $((_major * 1000000 + _minor * 1000 + _patch))
+}
+
+assert_link() {
+    # $1 path, $2 expected symlink target
+    [ -L "$1" ] || fail "expected symlink: $1"
+    _target=$(readlink "$1")
+    [ "$_target" = "$2" ] || fail "symlink $1 -> $_target, want $2"
+    note "ok: symlink $1 -> $2"
+}
+
+assert_unit_line() {
+    # $1 unit path, $2 exact line
+    grep -qxF "$2" "$1" || fail "$1 missing exact line: $2"
+    note "ok: unit line in $1: $2"
+}
+
 setup_tools_deb() {
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq >/dev/null 2>&1
@@ -221,10 +245,24 @@ assert_users() {
 }
 
 assert_layout() {
-    assert_stat /usr/bin/sealrun 755 root root
-    assert_stat /usr/bin/sealrun-helper 755 root root
+    # $1 installed version (its build number names the tree)
+    _ver=$1
+    _build=$(version_build "$_ver")
+    assert_link /usr/bin/sealrun ../lib/sealrun/current/sealrun
+    assert_link /usr/bin/sealrun-helper ../lib/sealrun/current/sealrun-helper
+    assert_stat /usr/lib/sealrun 750 sealrun-helper sealrun
+    assert_link /usr/lib/sealrun/current "build-$_build"
+    assert_stat "/usr/lib/sealrun/build-$_build" 750 sealrun-helper sealrun
+    assert_stat "/usr/lib/sealrun/build-$_build/sealrun" 750 sealrun-helper sealrun
+    assert_stat "/usr/lib/sealrun/build-$_build/sealrun-helper" 700 sealrun-helper sealrun-helper
+    assert_stat "/usr/lib/sealrun/build-$_build/manifest.json" 640 sealrun-helper sealrun
+    printf '%s\n' "{\"version\":\"$_ver\",\"build_number\":$_build,\"source\":\"package\"}" > /tmp/smoke-expected-manifest.json
+    cmp "/usr/lib/sealrun/build-$_build/manifest.json" /tmp/smoke-expected-manifest.json ||
+        fail "manifest.json provenance record differs for version $_ver"
+    note "ok: manifest.json provenance record for $_ver (build $_build)"
     assert_stat /lib/systemd/system/sealrun.service 644 root root
     assert_stat /lib/systemd/system/sealrun-helper.service 644 root root
+    assert_stat /lib/systemd/system/sealrun-update-rollback.service 644 root root
     assert_stat /usr/lib/sysusers.d/sealrun.conf 644 root root
     assert_stat /usr/lib/tmpfiles.d/sealrun.conf 644 root root
     assert_stat /usr/share/polkit-1/rules.d/50-sealrun-helper.rules 644 root root
@@ -233,6 +271,7 @@ assert_layout() {
     assert_stat /etc/sealrun-helper 750 root sealrun-helper
     assert_stat /var/lib/sealrun 700 sealrun sealrun
     assert_stat /var/lib/sealrun-helper 700 sealrun-helper sealrun-helper
+    assert_stat /var/lib/sealrun-update 770 sealrun sealrun-helper
     assert_stat /run/sealrun-helper 710 sealrun-helper sealrun
     assert_stat /etc/sealrun/config.yaml.example 644 root root
     assert_stat /etc/sealrun/policy.yaml.example 644 root root
@@ -240,6 +279,26 @@ assert_layout() {
     assert_stat /etc/sealrun/update-trust.json.example 644 root root
     assert_stat /etc/sealrun-helper/allowlist.json.example 644 root root
     assert_stat /etc/sealrun-helper/operator-trust.json.example 644 root root
+    assert_stat /etc/sealrun-helper/update-trust.json.example 644 root root
+    assert_stat /etc/sealrun-helper/revocations-update.json.example 644 root root
+    # Pinned unit lines: ExecStart through the versioned
+    # tree, start limits, rollback trigger, ReadWritePaths.
+    assert_unit_line /lib/systemd/system/sealrun.service "ExecStart=/usr/lib/sealrun/current/sealrun serve --config /etc/sealrun/config.yaml"
+    assert_unit_line /lib/systemd/system/sealrun.service "StartLimitIntervalSec=300"
+    assert_unit_line /lib/systemd/system/sealrun.service "StartLimitBurst=3"
+    assert_unit_line /lib/systemd/system/sealrun.service "OnFailure=sealrun-update-rollback.service"
+    assert_unit_line /lib/systemd/system/sealrun.service "ReadWritePaths=/var/lib/sealrun /var/lib/sealrun-update"
+    assert_unit_line /lib/systemd/system/sealrun-helper.service "ExecStart=/usr/lib/sealrun/current/sealrun-helper"
+    assert_unit_line /lib/systemd/system/sealrun-helper.service "StartLimitIntervalSec=300"
+    assert_unit_line /lib/systemd/system/sealrun-helper.service "StartLimitBurst=3"
+    assert_unit_line /lib/systemd/system/sealrun-helper.service "OnFailure=sealrun-update-rollback.service"
+    assert_unit_line /lib/systemd/system/sealrun-helper.service "ReadWritePaths=/var/lib/sealrun-helper /var/lib/sealrun-helper-public /run/sealrun-helper /usr/lib/sealrun /var/lib/sealrun-update"
+    assert_unit_line /lib/systemd/system/sealrun-update-rollback.service "Type=oneshot"
+    assert_unit_line /lib/systemd/system/sealrun-update-rollback.service "ConditionPathExists=/usr/lib/sealrun/prev/sealrun-helper"
+    assert_unit_line /lib/systemd/system/sealrun-update-rollback.service "ExecStart=/usr/lib/sealrun/prev/sealrun-helper update-rollback"
+    assert_unit_line /lib/systemd/system/sealrun-update-rollback.service "TimeoutStartSec=3900"
+    assert_unit_line /lib/systemd/system/sealrun-update-rollback.service "User=sealrun-helper"
+    assert_unit_line /lib/systemd/system/sealrun-update-rollback.service "Group=sealrun-helper"
     # Real configuration must not exist after a fresh install.
     assert_absent /etc/sealrun/config.yaml
     assert_absent /etc/sealrun/policy.yaml
@@ -247,6 +306,8 @@ assert_layout() {
     assert_absent /etc/sealrun/update-trust.json
     assert_absent /etc/sealrun-helper/allowlist.json
     assert_absent /etc/sealrun-helper/operator-trust.json
+    assert_absent /etc/sealrun-helper/update-trust.json
+    assert_absent /etc/sealrun-helper/revocations-update.json
     # Audit files live inside the state directories only.
     assert_absent "/var/log/seal""run"
     assert_absent "/var/log/seal""run-helper"
@@ -402,14 +463,18 @@ permission_separation() {
     assert_denied sealrun "agent cannot write helper public key" 'printf x >> /var/lib/sealrun-helper-public/audit-public-key.pub'
     assert_denied sealrun "agent cannot write policy" 'printf x >> /etc/sealrun/policy.yaml'
     assert_denied sealrun "agent cannot write trust anchors" 'printf x >> /etc/sealrun/operator-trust.json'
-    assert_denied sealrun "agent cannot write its binary" 'printf x >> /usr/bin/sealrun'
+    _b=$(version_build "$OLD_VERSION")
+    assert_denied sealrun "agent cannot write its binary through current" 'printf x >> /usr/lib/sealrun/current/sealrun'
+    assert_denied sealrun "agent cannot write its build binary" "printf x >> /usr/lib/sealrun/build-$_b/sealrun"
+    assert_denied sealrun "agent cannot create files in the install tree" 'printf x > /usr/lib/sealrun/marker'
+    assert_denied sealrun "agent cannot replace the current symlink" 'ln -sfn build-1 /usr/lib/sealrun/current'
     assert_denied sealrun "agent cannot write its unit" 'printf x >> /lib/systemd/system/sealrun.service'
     assert_denied sealrun-helper "helper cannot read agent state marker" 'cat /var/lib/sealrun/MARKER'
     assert_denied sealrun-helper "helper cannot read agent audit" 'cat /var/lib/sealrun/audit.log'
     assert_denied sealrun-helper "helper cannot write policy" 'printf x >> /etc/sealrun/policy.yaml'
     assert_denied sealrun-helper "helper cannot write agent anchors" 'printf x >> /etc/sealrun/operator-trust.json'
     assert_denied sealrun-helper "helper cannot write allowlist" 'printf x >> /etc/sealrun-helper/allowlist.json'
-    assert_denied sealrun-helper "helper cannot write its binary" 'printf x >> /usr/bin/sealrun-helper'
+    assert_denied sealrun-helper "helper cannot replace the /usr/bin symlink" 'ln -sfn ../lib/sealrun/current/sealrun-helper /usr/bin/sealrun-helper'
     assert_denied sealrun-helper "helper cannot write its unit" 'printf x >> /lib/systemd/system/sealrun-helper.service'
 }
 
@@ -433,7 +498,8 @@ base_flow() {
     [ "$(installed_version)" = "$OLD_VERSION" ] ||
         fail "installed version is $(installed_version), want $OLD_VERSION"
     assert_users
-    assert_layout
+    assert_layout "$OLD_VERSION"
+    assert_absent /usr/lib/sealrun/prev
     assert_seeded_state
     assert_enabled
     assert_absent /run/sealrun-helper/helper.sock
@@ -456,6 +522,10 @@ base_flow() {
     note "ok: sysusers/tmpfiles idempotent"
 
     # Unit validity + informational security scoring.
+    # The rollback unit is verified separately below, once
+    # a prev build exists: on a fresh install prev is
+    # legitimately absent and verify would (correctly)
+    # report its ExecStart binary as not executable.
     if ! systemd-analyze verify sealrun.service sealrun-helper.service > /tmp/verify.log 2>&1; then
         cat /tmp/verify.log
         fail "systemd-analyze verify failed"
@@ -485,6 +555,33 @@ base_flow() {
     chown sealrun-helper:sealrun-helper /var/lib/sealrun-helper/state.json
     chmod 0600 /var/lib/sealrun-helper/state.json
 
+    # Signed-update retention fixtures: a previous build
+    # (prev symlink plus its build directory) and fake
+    # handoff state that a package upgrade must preserve.
+    install -d -o sealrun-helper -g sealrun -m 0750 /usr/lib/sealrun/build-1
+    printf '%s\n' 'prev-agent-must-survive-upgrade' > /usr/lib/sealrun/build-1/sealrun
+    chown sealrun-helper:sealrun /usr/lib/sealrun/build-1/sealrun
+    chmod 0750 /usr/lib/sealrun/build-1/sealrun
+    printf '%s\n' 'prev-helper-must-survive-upgrade' > /usr/lib/sealrun/build-1/sealrun-helper
+    chown sealrun-helper:sealrun-helper /usr/lib/sealrun/build-1/sealrun-helper
+    chmod 0700 /usr/lib/sealrun/build-1/sealrun-helper
+    printf '%s\n' '{"version":"0.0.1","build_number":1,"source":"package"}' > /usr/lib/sealrun/build-1/manifest.json
+    chown sealrun-helper:sealrun /usr/lib/sealrun/build-1/manifest.json
+    chmod 0640 /usr/lib/sealrun/build-1/manifest.json
+    ln -sfn build-1 /usr/lib/sealrun/prev
+    printf '%s\n' 'handoff-state-must-survive-upgrade' > /var/lib/sealrun-update/MARKER
+    chown sealrun:sealrun-helper /var/lib/sealrun-update/MARKER
+    chmod 0640 /var/lib/sealrun-update/MARKER
+    note "ok: planted prev build and handoff state markers"
+
+    # With prev planted, the rollback unit verifies too.
+    if ! systemd-analyze verify sealrun-update-rollback.service > /tmp/verify-rollback.log 2>&1; then
+        cat /tmp/verify-rollback.log
+        fail "systemd-analyze verify failed for the rollback unit"
+    fi
+    cat /tmp/verify-rollback.log
+    note "ok: rollback unit verifies with prev present"
+
     HASHES=/tmp/preserved-hashes.txt
     : > "$HASHES"
     for p in \
@@ -497,7 +594,11 @@ base_flow() {
         /var/lib/sealrun/MARKER \
         /var/lib/sealrun/audit.log \
         /var/lib/sealrun-helper/state.json \
-        /var/lib/sealrun-helper/audit.log
+        /var/lib/sealrun-helper/audit.log \
+        /usr/lib/sealrun/build-1/sealrun \
+        /usr/lib/sealrun/build-1/sealrun-helper \
+        /usr/lib/sealrun/build-1/manifest.json \
+        /var/lib/sealrun-update/MARKER
     do
         record_hash "$HASHES" "$p"
     done
@@ -511,6 +612,21 @@ base_flow() {
     [ "$(installed_version)" = "$PRIMARY_VERSION" ] ||
         fail "upgraded version is $(installed_version), want $PRIMARY_VERSION"
     assert_hashes "$HASHES"
+    _build_new=$(version_build "$PRIMARY_VERSION")
+    assert_link /usr/lib/sealrun/current "build-$_build_new"
+    assert_link /usr/lib/sealrun/prev build-1
+    assert_stat /usr/lib/sealrun/build-1 750 sealrun-helper sealrun
+    assert_stat "/usr/lib/sealrun/build-$_build_new" 750 sealrun-helper sealrun
+    assert_stat "/usr/lib/sealrun/build-$_build_new/sealrun" 750 sealrun-helper sealrun
+    assert_stat "/usr/lib/sealrun/build-$_build_new/sealrun-helper" 700 sealrun-helper sealrun-helper
+    assert_stat "/usr/lib/sealrun/build-$_build_new/manifest.json" 640 sealrun-helper sealrun
+    assert_stat /var/lib/sealrun-update 770 sealrun sealrun-helper
+    note "ok: package upgrade repointed current, preserved prev, other builds, handoff state"
+    /usr/bin/sealrun --version >/dev/null 2>&1 ||
+        fail "upgraded sealrun --version via /usr/bin symlink failed"
+    /usr/bin/sealrun-helper --version >/dev/null 2>&1 ||
+        fail "upgraded sealrun-helper --version via /usr/bin symlink failed"
+    note "ok: upgraded binaries run through the /usr/bin symlinks"
     assert_stat /etc/sealrun 750 root sealrun
     assert_stat /var/lib/sealrun 500 sealrun sealrun
     note "ok: loosened mode restored, tightened mode preserved"
@@ -529,8 +645,12 @@ base_flow() {
     remove_pkg
     assert_absent /usr/bin/sealrun
     assert_absent /usr/bin/sealrun-helper
+    assert_absent /usr/lib/sealrun/current
+    assert_absent "/usr/lib/sealrun/build-$_build_new/sealrun"
+    assert_absent "/usr/lib/sealrun/build-$_build_new/sealrun-helper"
     assert_absent /lib/systemd/system/sealrun.service
     assert_absent /lib/systemd/system/sealrun-helper.service
+    assert_absent /lib/systemd/system/sealrun-update-rollback.service
     assert_absent /usr/lib/sysusers.d/sealrun.conf
     assert_absent /usr/lib/tmpfiles.d/sealrun.conf
     assert_absent /usr/share/polkit-1/rules.d/50-sealrun-helper.rules
@@ -546,9 +666,15 @@ base_flow() {
     assert_present /var/lib/sealrun-helper/state.json
     assert_present /var/lib/sealrun-helper/audit.log
     assert_present /var/lib/sealrun-helper-public/audit-public-key.pub
+    assert_link /usr/lib/sealrun/prev build-1
+    assert_present /usr/lib/sealrun/build-1/sealrun
+    assert_present /usr/lib/sealrun/build-1/sealrun-helper
+    assert_present /usr/lib/sealrun/build-1/manifest.json
+    assert_present /var/lib/sealrun-update/MARKER
     getent passwd sealrun >/dev/null || fail "sealrun account deleted on remove"
     getent passwd sealrun-helper >/dev/null || fail "sealrun-helper account deleted on remove"
     note "ok: remove preserves config, state, audit, accounts"
+    note "ok: remove preserves prev symlink, retained build dirs, handoff state"
 
     if [ "$FAMILY" = "deb" ]; then
         # Reinstall over preserved state: the marker state
@@ -583,23 +709,34 @@ tarball_flow() {
     [ -f "$_top/INSTALL.md" ] || fail "tarball has no top-level INSTALL.md"
     cd "$_top" || fail "cannot enter tarball tree"
     # The INSTALL.md steps, verbatim in effect.
-    install -D -m 0755 usr/bin/sealrun /usr/bin/sealrun
-    install -D -m 0755 usr/bin/sealrun-helper /usr/bin/sealrun-helper
-    install -D -m 0644 lib/systemd/system/sealrun.service /lib/systemd/system/sealrun.service
-    install -D -m 0644 lib/systemd/system/sealrun-helper.service /lib/systemd/system/sealrun-helper.service
+    _build=$(version_build "$PRIMARY_VERSION")
     install -D -m 0644 usr/lib/sysusers.d/sealrun.conf /usr/lib/sysusers.d/sealrun.conf
     install -D -m 0644 usr/lib/tmpfiles.d/sealrun.conf /usr/lib/tmpfiles.d/sealrun.conf
+    systemd-sysusers /usr/lib/sysusers.d/sealrun.conf >/dev/null 2>&1 ||
+        fail "tarball flow: systemd-sysusers failed"
+    install -d -o sealrun-helper -g sealrun -m 0750 /usr/lib/sealrun "/usr/lib/sealrun/build-$_build"
+    install -o sealrun-helper -g sealrun -m 0750 "usr/lib/sealrun/build-$_build/sealrun" "/usr/lib/sealrun/build-$_build/sealrun"
+    install -o sealrun-helper -g sealrun-helper -m 0700 "usr/lib/sealrun/build-$_build/sealrun-helper" "/usr/lib/sealrun/build-$_build/sealrun-helper"
+    install -o sealrun-helper -g sealrun -m 0640 "usr/lib/sealrun/build-$_build/manifest.json" "/usr/lib/sealrun/build-$_build/manifest.json"
+    ln -sfn "build-$_build" /usr/lib/sealrun/current
+    ln -sfn ../lib/sealrun/current/sealrun /usr/bin/sealrun
+    ln -sfn ../lib/sealrun/current/sealrun-helper /usr/bin/sealrun-helper
+    install -D -m 0644 lib/systemd/system/sealrun.service /lib/systemd/system/sealrun.service
+    install -D -m 0644 lib/systemd/system/sealrun-helper.service /lib/systemd/system/sealrun-helper.service
+    install -D -m 0644 lib/systemd/system/sealrun-update-rollback.service /lib/systemd/system/sealrun-update-rollback.service
     install -D -m 0644 usr/share/polkit-1/rules.d/50-sealrun-helper.rules /usr/share/polkit-1/rules.d/50-sealrun-helper.rules
     install -D -m 0644 etc/sealrun/config.yaml.example /etc/sealrun/config.yaml.example
     install -D -m 0644 etc/sealrun/policy.yaml.example /etc/sealrun/policy.yaml.example
     install -D -m 0644 etc/sealrun/operator-trust.json.example /etc/sealrun/operator-trust.json.example
     install -D -m 0644 etc/sealrun/update-trust.json.example /etc/sealrun/update-trust.json.example
+    install -D -m 0644 etc/sealrun/revocations-emergency.json.example /etc/sealrun/revocations-emergency.json.example
     install -D -m 0644 etc/sealrun-helper/allowlist.json.example /etc/sealrun-helper/allowlist.json.example
     install -D -m 0644 etc/sealrun-helper/operator-trust.json.example /etc/sealrun-helper/operator-trust.json.example
+    install -D -m 0644 etc/sealrun-helper/revocations-emergency.json.example /etc/sealrun-helper/revocations-emergency.json.example
+    install -D -m 0644 etc/sealrun-helper/update-trust.json.example /etc/sealrun-helper/update-trust.json.example
+    install -D -m 0644 etc/sealrun-helper/revocations-update.json.example /etc/sealrun-helper/revocations-update.json.example
     install -D -m 0644 usr/share/doc/sealrun/LICENSE /usr/share/doc/sealrun/LICENSE
     install -D -m 0644 usr/share/doc/sealrun/linux-packaging.md /usr/share/doc/sealrun/linux-packaging.md
-    systemd-sysusers /usr/lib/sysusers.d/sealrun.conf >/dev/null 2>&1 ||
-        fail "tarball flow: systemd-sysusers failed"
     systemd-tmpfiles --create /usr/lib/tmpfiles.d/sealrun.conf >/dev/null 2>&1 ||
         fail "tarball flow: systemd-tmpfiles failed"
     if [ ! -e /var/lib/sealrun-helper/state.json ]; then
@@ -615,17 +752,29 @@ tarball_flow() {
     cd / || fail "cannot leave tarball tree"
 
     assert_users
-    assert_layout
+    assert_layout "$PRIMARY_VERSION"
+    assert_absent /usr/lib/sealrun/prev
     assert_seeded_state
     assert_enabled
     /usr/bin/sealrun --version >/dev/null 2>&1 || fail "tarball sealrun --version failed"
     /usr/bin/sealrun-helper --version >/dev/null 2>&1 || fail "tarball sealrun-helper --version failed"
     note "ok: tarball binaries run and report version"
-    if ! systemd-analyze verify sealrun.service sealrun-helper.service > /tmp/verify.log 2>&1; then
+    # Verify all three units. The rollback unit's ExecStart
+    # binary lives under prev, which a fresh install does
+    # not ship, so plant a temporary prev build (a copy of
+    # the installed helper binary), verify, then remove the
+    # fixture and re-assert the fresh-install absence.
+    install -d -o sealrun-helper -g sealrun -m 0750 /usr/lib/sealrun/build-1
+    install -o sealrun-helper -g sealrun-helper -m 0700 /usr/lib/sealrun/current/sealrun-helper /usr/lib/sealrun/build-1/sealrun-helper
+    ln -sfn build-1 /usr/lib/sealrun/prev
+    if ! systemd-analyze verify sealrun.service sealrun-helper.service sealrun-update-rollback.service > /tmp/verify.log 2>&1; then
         cat /tmp/verify.log
         fail "tarball flow: systemd-analyze verify failed"
     fi
-    note "ok: tarball flow systemd-analyze verify passed"
+    rm -f /usr/lib/sealrun/prev
+    rm -rf /usr/lib/sealrun/build-1
+    assert_absent /usr/lib/sealrun/prev
+    note "ok: tarball flow systemd-analyze verify passed (rollback via temporary prev fixture)"
     run_agent_no_config
     run_helper_unprovisioned
     note "ok: tarball manual install reaches the asserted end state"

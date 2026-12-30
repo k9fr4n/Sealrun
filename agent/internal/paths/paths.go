@@ -87,6 +87,34 @@ const (
 	RevocationDirName            = "revocation"
 	RevocationsEmergencyFileName = "revocations-emergency.json"
 	HelperMirrorFileName         = "revocations-operator.json"
+
+	// Signed-update file and directory names (amendments A–J). The
+	// approval file lives in the administrator-owned configuration
+	// directory, never in agent-writable state: the agent must not be
+	// able to approve its own update. The helper keeps its own
+	// administrator-provisioned update anchor copy and mirrored update
+	// revocation list beside its allowlist, its authoritative update
+	// state in its state directory, and an agent-readable status
+	// mirror in the helper-public directory.
+	UpdateStateFileName         = "update-state.json"
+	UpdateDirName               = "update"
+	UpdateApprovalFileName      = "update-approval.json"
+	HelperUpdateTrustFileName   = "update-trust.json"
+	HelperUpdateMirrorFileName  = "revocations-update.json"
+	HelperUpdateStateFileName   = "update-state.json"
+	HelperUpdateStatusFileName  = "update-status.json"
+	HealthMarkerFileName        = "health-marker.json"
+	UpdateManifestFileName      = "manifest.json"
+	UpdateAgentFileName         = "sealrun"
+	UpdateHelperFileName        = "sealrun-helper"
+	UpdateAgentExeFileName      = "sealrun.exe"
+	UpdateHelperExeFileName     = "sealrun-helper.exe"
+	InstallCurrentLinkName      = "current"
+	InstallPrevLinkName         = "prev"
+	HelperPrevAgentExeFileName  = "sealrun.prev.exe"
+	HelperPrevHelperExeFileName = "sealrun-helper.prev.exe"
+	HelperNewAgentExeFileName   = "sealrun.new.exe"
+	HelperNewHelperExeFileName  = "sealrun-helper.new.exe"
 )
 
 // ConfigFile returns the configuration file path inside configDir:
@@ -341,6 +369,115 @@ func decide(goos, programData string) (string, string, error) {
 		return "", "", fmt.Errorf("unsupported operating system %q: no default paths", goos)
 	}
 }
+
+// UpdateApprovalPath returns the manual-approval file path inside the
+// agent configuration directory: <configDir>/update-approval.json. It is
+// a pure join; the file is administrator-owned and never lives in agent
+// state.
+func UpdateApprovalPath(configDir string) string {
+	return filepath.Join(configDir, UpdateApprovalFileName)
+}
+
+// HelperUpdateTrustPath returns the helper's own update anchor copy
+// path inside its configuration directory:
+// <helperConfigDir>/update-trust.json. Pure join.
+func HelperUpdateTrustPath(helperConfigDir string) string {
+	return filepath.Join(helperConfigDir, HelperUpdateTrustFileName)
+}
+
+// HelperUpdateMirrorPath returns the helper's mirrored update
+// revocation list path inside its configuration directory:
+// <helperConfigDir>/revocations-update.json. Pure join.
+func HelperUpdateMirrorPath(helperConfigDir string) string {
+	return filepath.Join(helperConfigDir, HelperUpdateMirrorFileName)
+}
+
+// HelperUpdateStatePath returns the helper authoritative update state
+// path inside its state directory: <helperStateDir>/update-state.json.
+// Pure join.
+func HelperUpdateStatePath(helperStateDir string) string {
+	return filepath.Join(helperStateDir, HelperUpdateStateFileName)
+}
+
+// HelperUpdateStatusPath returns the agent-readable status mirror path
+// inside the helper-public directory:
+// <helperPublicDir>/update-status.json. Pure join.
+func HelperUpdateStatusPath(helperPublicDir string) string {
+	return filepath.Join(helperPublicDir, HelperUpdateStatusFileName)
+}
+
+// UpdateStatePath returns the agent update state path inside its state
+// directory: <stateDir>/update-state.json. Pure join.
+func UpdateStatePath(stateDir string) string {
+	return filepath.Join(stateDir, UpdateStateFileName)
+}
+
+// UpdateStagingDir returns the per-build staging directory inside the
+// agent state directory: <stateDir>/update/staging-<build>. Pure join.
+// The build suffix is decimal; callers pass a validated build number.
+func UpdateStagingDir(stateDir string, build uint64) string {
+	return filepath.Join(stateDir, UpdateDirName, fmt.Sprintf("staging-%d", build))
+}
+
+// HandoffDir returns the update handoff directory both sides share:
+// Linux /var/lib/sealrun-update, Windows
+// %ProgramData%\Sealrun\update-handoff. Packaging owns it; production
+// wiring resolves it fail-closed like the other defaults.
+func HandoffDir() (string, error) {
+	return decideHandoff(runtime.GOOS, os.Getenv("ProgramData"))
+}
+
+func decideHandoff(goos, programData string) (string, error) {
+	switch goos {
+	case "linux":
+		return filepath.Join("/var", "lib", "sealrun-update"), nil
+	case "windows":
+		if programData == "" {
+			return "", fmt.Errorf("ProgramData environment variable is not set")
+		}
+		if !isWindowsAbs(programData) {
+			return "", fmt.Errorf("ProgramData %q is not an absolute path", programData)
+		}
+		return filepath.Join(programData, "Sealrun", "update-handoff"), nil
+	default:
+		return "", fmt.Errorf("unsupported operating system %q: no handoff directory", goos)
+	}
+}
+
+// InstallDir returns the helper-owned install tree root: Linux
+// /usr/lib/sealrun, Windows %ProgramFiles%\Sealrun. Only the helper
+// resolves it for installation; the agent never writes there.
+func InstallDir() (string, error) {
+	return decideInstall(runtime.GOOS, os.Getenv("ProgramFiles"))
+}
+
+func decideInstall(goos, programFiles string) (string, error) {
+	switch goos {
+	case "linux":
+		return filepath.Join("/usr", "lib", "sealrun"), nil
+	case "windows":
+		if programFiles == "" {
+			return "", fmt.Errorf("ProgramFiles environment variable is not set")
+		}
+		if !isWindowsAbs(programFiles) {
+			return "", fmt.Errorf("ProgramFiles %q is not an absolute path", programFiles)
+		}
+		return filepath.Join(programFiles, "Sealrun"), nil
+	default:
+		return "", fmt.Errorf("unsupported operating system %q: no install directory", goos)
+	}
+}
+
+// BuildDirName returns the Linux per-build pair directory name for a
+// build number: build-<build>. Pure formatting; callers pass a
+// validated build number.
+func BuildDirName(build uint64) string {
+	return fmt.Sprintf("build-%d", build)
+}
+
+// IsWindowsAbs reports whether p is an absolute Windows path. It works
+// on any host operating system.
+func IsWindowsAbs(p string) bool { return isWindowsAbs(p) }
 
 // isWindowsAbs reports whether p is an absolute Windows path. It works on
 // any host operating system (the pure decision is tested cross-platform):

@@ -50,8 +50,10 @@ func TestHeartbeatPayloadGoldenFields(t *testing.T) {
 	}
 	// Amendment H (issue #44): the request gains exactly
 	// trust_bundle_versions. Issue #45 amendment H adds
-	// revocation_versions likewise.
-	wantKeys := []string{"protocol_version", "machine_id", "agent_version", "catalogue_version", "uptime_seconds", "jobs", "capabilities", "trust_bundle_versions", "revocation_versions", "sent_at"}
+	// revocation_versions likewise. Signed-update amendment F
+	// adds agent_build_number and update_outcome after
+	// revocation_versions.
+	wantKeys := []string{"protocol_version", "machine_id", "agent_version", "catalogue_version", "uptime_seconds", "jobs", "capabilities", "trust_bundle_versions", "revocation_versions", "agent_build_number", "update_outcome", "sent_at"}
 	if len(fields) != len(wantKeys) {
 		t.Fatalf("heartbeat request has %d fields %v, want exactly %v", len(fields), keysOf(fields), wantKeys)
 	}
@@ -87,7 +89,13 @@ func TestHeartbeatPayloadGoldenFields(t *testing.T) {
 	// Amendment H: renewal.v1 and trust-rotation.v1 are
 	// advertised unconditionally, heartbeat.v1 first.
 	// Issue #45 adds revocation.v1 unconditionally too.
-	if !ok || len(caps) != 4 || caps[0] != "heartbeat.v1" || caps[1] != "renewal.v1" || caps[2] != "trust-rotation.v1" || caps[3] != "revocation.v1" {
+	if fields["agent_build_number"] != float64(0) {
+		t.Errorf("agent_build_number = %v, want 0 for a provider without the update hook", fields["agent_build_number"])
+	}
+	if fields["update_outcome"] != "none" {
+		t.Errorf("update_outcome = %v, want none", fields["update_outcome"])
+	}
+	if !ok || len(caps) != 5 || caps[0] != "heartbeat.v1" || caps[1] != "renewal.v1" || caps[2] != "trust-rotation.v1" || caps[3] != "revocation.v1" || caps[4] != "signed-update.v1" {
 		t.Errorf("capabilities = %v, want exactly [heartbeat.v1 renewal.v1 trust-rotation.v1 revocation.v1]", fields["capabilities"])
 	}
 	rv, ok := fields["revocation_versions"].(map[string]any)

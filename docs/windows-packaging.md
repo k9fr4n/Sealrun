@@ -60,8 +60,25 @@ Installed files are exactly:
 | `%ProgramFiles%\Sealrun\sealrun.exe` | agent daemon (`serve`) and CLI; inherited DACL from the install directory |
 | `%ProgramFiles%\Sealrun\sealrun-helper.exe` | privileged helper only; protected DACL, agent and Users have no ACE (cannot read or execute it) |
 | `%ProgramData%\Sealrun\config.yaml.example`, `policy.yaml.example`, `operator-trust.json.example`, `update-trust.json.example` | shipped examples, refreshed on upgrade (byte-identical to the Linux examples) |
-| `%ProgramData%\Sealrun\helper\allowlist.json.example`, `operator-trust.json.example` | helper examples, refreshed on upgrade |
+| `%ProgramData%\Sealrun\helper\allowlist.json.example`, `operator-trust.json.example`, `update-trust.json.example`, `revocations-update.json.example` | helper examples, refreshed on upgrade |
 | `%ProgramData%\Sealrun\helper\state\state.json` | seeded helper state (below), only if absent |
+
+The retained previous pair `%ProgramFiles%\Sealrun\sealrun.prev.exe`
+and `sealrun-helper.prev.exe` are **not** installed files and
+**not** MSI components: they do not exist on a fresh install.
+A signed update creates them at runtime by renaming the
+current binaries to `.prev` before installing the new ones,
+so the previous version stays available for rollback (see
+*Failure actions* below). The renamed helper keeps its
+protected DACL (a rename retains the file's DACL: SYSTEM and
+Administrators only); the renamed agent binary inherits the
+install directory's DACL exactly like `sealrun.exe` itself.
+Because the MSI does not own them, MSI major upgrade and
+repair leave `.prev` files untouched in place; uninstall
+removes the MSI-owned binaries and services, and any `.prev`
+files left behind in the install directory are removed only
+by deleting that directory as part of a complete manual
+removal.
 
 No DLLs, scripts, or batch files are installed.
 `%ProgramFiles%` and `%ProgramData%` are resolved by
@@ -124,16 +141,23 @@ client). Neither service holds `SeDebugPrivilege`,
 `SeRestorePrivilege`. The smoke test asserts the
 configured lists with `sc.exe qprivs`.
 
-Failure actions: restart the service after 5 s, then
-15 s, then 60 s; reset the failure count after 86400 s.
-The failure-actions flag is **off**: actions apply only
-when the service terminates without reporting
+Failure actions (signed update, amendment D): restart
+the service after 5 s, restart it again after 15 s, then
+**run a command** — `"C:\Program Files\Sealrun\sealrun-helper.prev.exe" update-rollback`
+(the literal installed path; see the encoding note below)
+— and repeat that run-command action for every later
+failure; reset the failure count after 86400 s. The
+failure-actions flag is **off**
+(`FailureActionsOnNonCrashFailures` stays 0): actions
+apply only when the service terminates without reporting
 `SERVICE_STOPPED`, so a deliberate fail-closed exit
 (exit 3 on invalid config, reported cleanly as
-`SERVICE_STOPPED`) stays stopped and visible instead of
-restart-looping against a broken configuration, while a
+`SERVICE_STOPPED`) stays stopped and visible, never
+restart-loops, and never triggers rollback — while a
 crash (process death with no report) restarts with the
-pinned backoff.
+pinned backoff and, if the crashes persist through both
+restarts, hands over to rollback instead of
+restart-looping forever against a broken updated binary.
 
 Encoding, honestly (amendment H'): the native MSI
 tables (`MsiServiceConfig`,
@@ -145,15 +169,41 @@ behaviour. The fallback is the native registry-value
 encoding under each service key, which is where the SCM
 stores and reads these settings: `DelayedAutostart`
 (DWORD 1), `FailureActionsOnNonCrashFailures` (DWORD 0),
-`RequiredPrivileges` (REG_MULTI_SZ), and `FailureActions`
-(the `SERVICE_FAILURE_ACTIONS` binary: reset period,
-string offsets, count, actions offset, then
-type/delay pairs). No custom action is involved. The
-smoke test reads every setting back (`sc.exe qfailure`,
-`sc.exe qprivs`, the `DelayedAutostart` value) and
-asserts equality with the pins; a failed read-back
-after this encoding is a stop condition, not a silent
-re-pin.
+`RequiredPrivileges` (REG_MULTI_SZ), `FailureActions`
+(the `SERVICE_FAILURE_ACTIONS` binary: reset period
+86400, reboot-message field 0, command field 1 — the
+sentinel meaning the command string lives in the separate
+`FailureCommand` value, as SCM-written blobs encode it —
+action count 3, actions offset 20, then type/delay pairs
+restart/5000, restart/15000, run-command/0), and
+`FailureCommand` (REG_SZ: the quoted literal path
+`[ProgramFiles64Folder]Sealrun\sealrun-helper.prev.exe`
+plus `update-rollback`, expanded by the installer at
+install time; the SCM does not expand `%ProgramFiles%`
+in this value, so no environment variable is used). No
+custom action is involved. The smoke test reads every
+setting back — preferring registry reads
+(`FailureActionsOnNonCrashFailures`, the exact
+`FailureCommand` string, the exact `FailureActions`
+bytes) beside `sc.exe qfailure`/`qprivs` and the
+`DelayedAutostart` value — and asserts equality with the
+pins; a failed read-back after this encoding is a stop
+condition, not a silent re-pin.
+
+**Rollback semantics (amendment D).** Both services carry
+the same actions and the same `FailureCommand`. The
+command invokes the *retained previous* helper binary
+(`sealrun-helper.prev.exe`, created by the signed update
+described above; before the first signed update it does
+not exist and there is nothing to roll back to) with the
+single argument `update-rollback`. That entry point is
+conservative by design: outside a health transition
+whose deadline has passed it changes nothing and exits
+successfully, so a stray invocation is harmless, while
+inside an overdue health transition it performs the
+rollback the Go update machinery has pinned (restoring
+the `.prev` pair as the current binaries). A clean stop
+never reaches this path (flag off, above).
 
 Service-object DACLs (read back and asserted by the
 smoke test): SYSTEM full, Administrators full, Users
@@ -224,6 +274,7 @@ the SCM dispatcher, never assumed from arguments.
       audit.log          helper audit JSONL (inside helper state)
   helper-public\         agent-readable helper audit public key (phase 3)
     audit-public-key.pub helper audit-signing public key, published atomically by the helper
+  update-handoff\        signed-update handoff shared by agent and helper (amendment B)
 ```
 
 Principals: `SY` = `S-1-5-18` (LocalSystem), `BA` =
@@ -251,6 +302,7 @@ ACEs, which is precisely the intended access.
 | `*.example` at the root | `SY` Full; `BA` Full; agent `FILE_GENERIC_READ`; `BU` no ACE |
 | `trust\` and its files | `SY` Full `(OI)(CI)`; `BA` Full `(OI)(CI)`; agent ReadAndExecute `(OI)(CI)` |
 | `state\` and below (incl. `catalogue.json`, `audit.log`) | `SY` Full `(OI)(CI)`; `BA` Full `(OI)(CI)`; agent Modify `(OI)(CI)` (mask `0x001301BF`: read, write, execute, delete; not change-permissions, not take-ownership) |
+| `update-handoff\` and below | `SY` Full `(OI)(CI)`; `BA` Full `(OI)(CI)`; agent Modify `(OI)(CI)` (mask `0x001301BF`, as `state\`); `BU` no ACE |
 | `helper\`, `helper\state\` and their files (incl. examples, seeded `state.json`, `audit.log`) | `SY` Full `(OI)(CI)`; `BA` Full `(OI)(CI)`; agent and `BU` no ACE at all |
 | `helper-public\` and its files (incl. `audit-public-key.pub`) | `SY` Full `(OI)(CI)`; `BA` Full `(OI)(CI)`; agent ReadAndExecute `(OI)(CI)`; `BU` no ACE (the helper runs as LocalSystem, so SYSTEM Full covers its pinned Modify) |
 
@@ -267,7 +319,11 @@ can atomically replace the signed `state\catalogue.json`
 (temp-file-plus-rename inside `state\` — the exact
 operation catalogue sync performs), cannot read helper
 state or the helper binary, and cannot restart the
-helper. The helper, as SYSTEM, can read agent state (an
+helper. The one agent-writable directory besides `state\`
+is `update-handoff\` (amendment B): the agent stages
+signed-update handoff files there and the helper installs
+from them, while no standard user holds any ACE there.
+The helper, as SYSTEM, can read agent state (an
 accepted residual of any SYSTEM helper, bounded by its
 minimal typed surface); the agent has no reciprocal
 access to helper state. Rotated trust bundles written by
@@ -353,8 +409,9 @@ since phase 2. There is no graphical wizard: silent
 install above is the supported path.
 
 Fresh install creates the directories with the pinned
-ACLs (empty `trust\`, `state\`, `helper\`, and
-`helper\state\` skeletons), installs binaries and
+ACLs (empty `trust\`, `state\`, `helper\`,
+`helper\state\`, `helper-public\`, and `update-handoff\`
+skeletons), installs binaries and
 examples, registers both services **stopped**, registers
 the Event Log sources, creates no firewall rule, writes
 no config/policy/trust/identity content, and starts
@@ -486,10 +543,10 @@ or a fresh seed, restart), never an installer repair.
 | Operation | Behaviour |
 |---|---|
 | Fresh install | Directories/ACLs created, binaries + examples installed, helper state seeded only if absent, services registered **stopped**, Event Log sources registered, nothing started |
-| Major upgrade | Both services stopped if running and **left stopped** (amendment M'); binaries replaced; examples refreshed; every pinned ACL, service setting, DACL and Event Log source re-asserted (drift — including an ACL loosened by hand — is restored to the pinned DACL, never widened); `config.yaml`, `policy.yaml`, operator anchors, `trust\`, `state\` (incl. catalogue and audit) and `helper\` (incl. the grown `state.json`) preserved byte for byte. Restart helper first, then agent (step 7 above). A failed upgrade rolls back through Windows Installer with state untouched |
+| Major upgrade | Both services stopped if running and **left stopped** (amendment M'); binaries replaced; examples refreshed; every pinned ACL, service setting, DACL and Event Log source re-asserted (drift — including an ACL loosened by hand — is restored to the pinned DACL, never widened); `config.yaml`, `policy.yaml`, operator anchors, `trust\`, `state\` (incl. catalogue and audit) and `helper\` (incl. the grown `state.json`) preserved byte for byte; runtime-created `.prev` binaries in `%ProgramFiles%\Sealrun` are not MSI components and are left untouched. Restart helper first, then agent (step 7 above). A failed upgrade rolls back through Windows Installer with state untouched |
 | Downgrade | Refused by the MSI with a clear message; the installation is unchanged. Rolling back a bad release is the signed-update mechanism of a later phase or an explicit administrator decision (uninstall, then install the older MSI, accepting fail-closed state-schema refusal, never auto-reset) |
-| Repair (`msiexec /i <msi> /f`, or re-run) | Restores binaries, examples, services, ACLs and Event Log sources to the pinned state; never touches config, policy, trust, state, audit, or helper content; never overwrites `helper\state\state.json` |
-| Uninstall | Stops and removes both services, binaries, the install directory, and the Event Log sources; removes no firewall rule because none was created; **preserves the entire `%ProgramData%\Sealrun` tree** — config, policy, trust, identity, state, audit, and helper state — so reinstall reuses the machine identity and history, and uninstalling can never wipe audit evidence. Deleting that tree afterwards is an explicit administrator action with stated consequences (re-enrolment required, audit history destroyed, spent-authorisation replay records destroyed). Uninstall never contacts the server and never deregisters the machine |
+| Repair (`msiexec /i <msi> /f`, or re-run) | Restores binaries, examples, services, ACLs and Event Log sources to the pinned state; never touches config, policy, trust, state, audit, or helper content; never overwrites `helper\state\state.json`; leaves runtime-created `.prev` binaries untouched |
+| Uninstall | Stops and removes both services, binaries, the install directory, and the Event Log sources; removes no firewall rule because none was created; **preserves the entire `%ProgramData%\Sealrun` tree** — config, policy, trust, identity, state, audit, and helper state — so reinstall reuses the machine identity and history, and uninstalling can never wipe audit evidence. Deleting that tree afterwards is an explicit administrator action with stated consequences (re-enrolment required, audit history destroyed, spent-authorisation replay records destroyed). Uninstall never contacts the server and never deregisters the machine. Runtime-created `.prev` files are not MSI components: the installer does not own them, so complete removal of `%ProgramFiles%\Sealrun` after uninstall includes deleting any `.prev` files it leaves behind |
 
 The signed catalogue's location (`state\catalogue.json`
 on both platforms, with the verified one-time migration
@@ -537,9 +594,16 @@ current artefacts report `NotSigned`).
   `sealrun.exe serve --config ...`.
 - **Exit 3 keeps the service stopped.** That is the
   pinned recovery semantics (failure-actions flag off):
-  deliberate fail-closed exits do not restart-loop. A
-  crash, by contrast, restarts after 5 s / 15 s / 60 s;
-  verify with `sc.exe qfailure Sealrun`.
+  deliberate fail-closed exits do not restart-loop and
+  never trigger rollback. A crash, by contrast, restarts
+  after 5 s and 15 s, then runs
+  `sealrun-helper.prev.exe update-rollback`; verify with
+  `sc.exe qfailure Sealrun` and the `FailureCommand`
+  value under `HKLM\SYSTEM\CurrentControlSet\Services\Sealrun`
+  (likewise `SealrunHelper`). Repeated crashes without a
+  `.prev` pair (no signed update applied yet) leave the
+  service stopped after the two restarts — there is
+  nothing to roll back to.
 - **Pipe access denied for the agent.** Confirm the
   helper is running, the agent service account is the
   virtual account (not a domain/user account substituted
@@ -565,10 +629,15 @@ with pinned WiX 5.0.2 and, on an amd64 Windows runner,
 installs the real MSI and asserts in order: silent
 install with pinned service names, display names, binary
 paths (helper bare), delayed auto-start, read-back
-failure actions (5 s/15 s/60 s, reset 86400) and required
-privileges, the pinned agent SID, seeded `state.json`
-bytes, `.example` files, unsigned status; the full ACL
-table as numeric owner/group/protected/ACE sets with no
+failure actions (restart 5 s, restart 15 s, then run
+`sealrun-helper.prev.exe update-rollback`; reset 86400;
+exact `FailureActions` bytes and `FailureCommand` string
+read from the registry) and required privileges, the
+pinned agent SID, seeded `state.json` bytes, `.example`
+files, unsigned status; the full ACL table as numeric
+owner/group/protected/ACE sets — including the
+`update-handoff` directory (SYSTEM/Administrators full,
+agent Modify, no Users ACE) — with no
 Everyone/Authenticated Users/Users ACE under
 `%ProgramData%\Sealrun` and nothing for agent/Users on
 the helper binary; no firewall rule and no listening
@@ -581,7 +650,9 @@ no pipe; provisioned helper-then-agent start with the
 live pipe DACL read back equal to the pin and clean SCM
 stops; sentinel-preserving major upgrade (marker
 `state.json` never re-seeded, loosened ACL re-asserted,
-services left stopped); downgrade refusal; repair;
+services left stopped, planted `.prev` dummy binaries
+survive the upgrade untouched because they are not MSI
+components); downgrade refusal; repair;
 uninstall preserving the whole tree; and reinstall
 reusing the preserved identity.
 

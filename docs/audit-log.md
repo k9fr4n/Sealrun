@@ -41,7 +41,7 @@ last four are the phase-3 chain fields.
 | 1 | `schema_version` | int | always `2` |
 | 2 | `ts` | string | completion time, UTC, `time.RFC3339Nano` format |
 | 3 | `job_id` | string | identical to the result envelope `job_id` (UUIDv4); `""` for enrolment, transport refusal, catalogue sync refusal, rotation, revocation and checkpoint entries |
-| 4 | `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` \| `result_transmission` \| `certificate_renewal` \| `identity_rotation` \| `trust_rotation_catalogue` \| `trust_rotation_job_signing` \| `trust_rotation_operator` \| `trust_rotation_update` \| `trust_rotation_ca` \| `revocation_catalogue` \| `revocation_job_signing` \| `revocation_operator` \| `revocation_update` \| `revocation_ca` \| `revocation_emergency` \| `audit_checkpoint` |
+| 4 | `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` \| `result_transmission` \| `certificate_renewal` \| `identity_rotation` \| `trust_rotation_catalogue` \| `trust_rotation_job_signing` \| `trust_rotation_operator` \| `trust_rotation_update` \| `trust_rotation_ca` \| `revocation_catalogue` \| `revocation_job_signing` \| `revocation_operator` \| `revocation_update` \| `revocation_ca` \| `revocation_emergency` \| `update_offered` \| `update_rejected` \| `update_staged` \| `update_held` \| `update_installing` \| `update_committed` \| `update_rolled_back` \| `update_failed` \| `audit_checkpoint` |
 | 5 | `command_id` | string | command ID as requested, verbatim (JSON-escaped); `""` for enrolment/rotation/revocation entries; the checkpoint kind (`audit.checkpoint.genesis` \| `.migration` \| `.rotation` \| `.startup`) for checkpoint entries |
 | 6 | `catalogue_version` | uint64 | verified catalogue version, `0` if none verified (always `0` on rotation, revocation and checkpoint entries) |
 | 7 | `signer_key_id` | string | verified signer `keyid`, `""` if none; on `result_transmission` entries the **machine** key fingerprint; on checkpoint entries the checkpoint-signing machine identity fingerprint (`""` only for unsigned pre-enrolment checkpoints) |
@@ -312,6 +312,53 @@ exactly one entry per attempt outcome/acceptance/
 transition), now chained at schema version 2. Every builder
 in the tree emits schema version 2; no production builder
 emits version 1.
+
+## Signed-update entries (amendment E)
+
+Eight update events join the closed agent enum with no
+schema-version bump: `update_offered`, `update_rejected`,
+`update_staged`, `update_held`, `update_installing`,
+`update_committed`, `update_rolled_back`, `update_failed`.
+Their carriage is pinned reuse of the existing fields:
+`job_id` empty, `catalogue_version` `0`, `command_id`
+exactly `update:<transition>:<from_build>-><to_build>:<mode>`
+(transition is the event suffix, builds decimal, mode
+`manual` or `auto`), `parameter_names` exactly
+`["build_number","from_build","manifest_payload_sha256","mode","version"]`,
+`parameters_sha256` the manifest payload hash or empty
+before a manifest exists, `signer_key_id` the update signer
+or empty, `agent_version` the target version when known
+else the running version. Statuses: `success` for
+offered/staged/held/installing/committed; `rejected` with
+the reason code for `update_rejected`; `failed` with
+`update_rollback` for `update_rolled_back`; `failed` with
+the reason code for `update_failed`. Both validators parse
+and enforce this grammar for update events and reject the
+carriage on every other event. `update_invalid` and
+`update_rollback` are empty-shape rejection codes on both
+sides.
+
+Exactly one entry per decision or transition per side;
+writer-generated checkpoints (genesis, migration, rotation,
+startup) are additional physical lines and exempt, as
+merged. Repeated identical update rejections (same manifest
+hash or hint build and same reason code) within one hour
+are aggregated in the agent update state
+(`rejection_count` with first/last timestamps) without a
+new entry; a different hash or reason, or the hour
+expiring, writes one entry and resets the counter. There
+is no append-path rate limit in the writer — aggregation
+lives in the update coordinator.
+
+Helper side: `apply_update` uses the merged
+`refusal`/`intent`/`outcome`/`idempotent_retry` accounting
+with `operation` exactly `apply_update`, `service_name`
+empty, the same update command grammar in `command_id`,
+`catalogue_version` `0`, `operator_key_id` carrying the
+update signer key id (pinned reuse), `authorisation_id`
+empty, and `parameters_sha256` the manifest payload hash.
+The helper validator accepts exactly this shape for
+`apply_update`; `restart_service` shapes are unchanged.
 
 ## Fail-closed semantics
 

@@ -2,8 +2,9 @@
 #
 # Built only by packaging/linux/build-packages.sh, which
 # supplies prebuilt binaries in SOURCES/payload and defines
-# the sealrun_version macro:
+# the sealrun_version and sealrun_build macros:
 #   rpmbuild -bb --define "sealrun_version <version>" \
+#       --define "sealrun_build <build>" \
 #       --target <x86_64|aarch64> sealrun.spec
 # There is no compile step here: the spec packages the exact
 # binaries CI built, so no network access happens at package
@@ -23,6 +24,10 @@
 
 %if !%{defined sealrun_version}
 %error sealrun_version must be defined (see build-packages.sh)
+%endif
+
+%if !%{defined sealrun_build}
+%error sealrun_build must be defined (see build-packages.sh)
 %endif
 
 Name: sealrun
@@ -68,7 +73,7 @@ cp -a %{_sourcedir}/payload/. %{buildroot}/
 # through this volatile /run file and is truncated by %post
 # after use (/run is cleared at reboot).
 _snap=""
-for _d in /etc/sealrun /etc/sealrun/trust /etc/sealrun-helper /var/lib/sealrun /var/lib/sealrun-helper /var/lib/sealrun-helper-public /run/sealrun-helper; do
+for _d in /etc/sealrun /etc/sealrun/trust /etc/sealrun-helper /var/lib/sealrun /var/lib/sealrun-helper /var/lib/sealrun-helper-public /run/sealrun-helper /usr/lib/sealrun /var/lib/sealrun-update; do
     if [ -d "$_d" ]; then
         _m=$(stat -c %a "$_d" 2>/dev/null || true)
         if [ -n "$_m" ]; then
@@ -192,6 +197,8 @@ run_tmpfiles() {
         ensure_dir /var/lib/sealrun-helper sealrun-helper sealrun-helper 0700
         ensure_dir /var/lib/sealrun-helper-public sealrun-helper sealrun 0750
         ensure_dir /run/sealrun-helper sealrun-helper sealrun 0710
+        ensure_dir /usr/lib/sealrun sealrun-helper sealrun 0750
+        ensure_dir /var/lib/sealrun-update sealrun sealrun-helper 0770
     fi
     # Restore modes tightened below the pins (snapshotted by
     # %pre before the payload applied; see %pre), then
@@ -224,6 +231,12 @@ run_tmpfiles() {
             /run/sealrun-helper)
                 _pinned=0710
                 ;;
+            /usr/lib/sealrun)
+                _pinned=0750
+                ;;
+            /var/lib/sealrun-update)
+                _pinned=0770
+                ;;
             /var/lib/sealrun-helper-public)
                 _pinned=0750
                 ;;
@@ -234,6 +247,26 @@ run_tmpfiles() {
         restore_tightened "$_path" "$_pinned" "$_mode"
     done
     : > /run/sealrun-mode-snapshot
+}
+
+# Pin the packaged build tree and repoint current at the
+# packaged build. The payload %attr entries already carry
+# these owners and modes; re-asserting them here (per file,
+# never recursively) keeps the deb and rpm paths identical.
+# The prev symlink, any other build-* directory, and all
+# update state are left untouched: a package upgrade must
+# never delete the retained previous build or handoff state.
+ensure_install_tree() {
+    _build_dir=/usr/lib/sealrun/build-%{sealrun_build}
+    chown sealrun-helper:sealrun "$_build_dir"
+    chmod 0750 "$_build_dir"
+    chown sealrun-helper:sealrun "$_build_dir/sealrun"
+    chmod 0750 "$_build_dir/sealrun"
+    chown sealrun-helper:sealrun-helper "$_build_dir/sealrun-helper"
+    chmod 0700 "$_build_dir/sealrun-helper"
+    chown sealrun-helper:sealrun "$_build_dir/manifest.json"
+    chmod 0640 "$_build_dir/manifest.json"
+    ln -sfn "build-%{sealrun_build}" /usr/lib/sealrun/current
 }
 
 # Seed the exact empty helper state only when absent; an
@@ -286,6 +319,7 @@ EOF
 
 run_sysusers
 run_tmpfiles
+ensure_install_tree
 seed_helper_state
 if systemd_running; then
     systemctl daemon-reload
@@ -343,10 +377,15 @@ fi
 exit 0
 
 %files
-%attr(0755,root,root) /usr/bin/sealrun
-%attr(0755,root,root) /usr/bin/sealrun-helper
+%attr(-,root,root) /usr/bin/sealrun
+%attr(-,root,root) /usr/bin/sealrun-helper
+%attr(0750,sealrun-helper,sealrun) /usr/lib/sealrun/build-%{sealrun_build}/sealrun
+%attr(0700,sealrun-helper,sealrun-helper) /usr/lib/sealrun/build-%{sealrun_build}/sealrun-helper
+%attr(0640,sealrun-helper,sealrun) /usr/lib/sealrun/build-%{sealrun_build}/manifest.json
+%attr(-,root,root) /usr/lib/sealrun/current
 %attr(0644,root,root) /lib/systemd/system/sealrun.service
 %attr(0644,root,root) /lib/systemd/system/sealrun-helper.service
+%attr(0644,root,root) /lib/systemd/system/sealrun-update-rollback.service
 %attr(0644,root,root) /usr/lib/sysusers.d/sealrun.conf
 %attr(0644,root,root) /usr/lib/tmpfiles.d/sealrun.conf
 %attr(0644,root,root) /usr/share/polkit-1/rules.d/50-sealrun-helper.rules
@@ -358,14 +397,19 @@ exit 0
 %attr(0644,root,root) /etc/sealrun-helper/allowlist.json.example
 %attr(0644,root,root) /etc/sealrun-helper/operator-trust.json.example
 %attr(0644,root,root) /etc/sealrun-helper/revocations-emergency.json.example
+%attr(0644,root,root) /etc/sealrun-helper/update-trust.json.example
+%attr(0644,root,root) /etc/sealrun-helper/revocations-update.json.example
 %attr(0644,root,root) /usr/share/doc/sealrun/LICENSE
 %attr(0644,root,root) /usr/share/doc/sealrun/linux-packaging.md
 %attr(0750,root,sealrun) %dir /etc/sealrun
 %attr(0750,root,sealrun) %dir /etc/sealrun/trust
 %attr(0750,root,sealrun-helper) %dir /etc/sealrun-helper
+%attr(0750,sealrun-helper,sealrun) %dir /usr/lib/sealrun
+%attr(0750,sealrun-helper,sealrun) %dir /usr/lib/sealrun/build-%{sealrun_build}
 %attr(0700,sealrun,sealrun) %dir /var/lib/sealrun
 %attr(0700,sealrun-helper,sealrun-helper) %dir /var/lib/sealrun-helper
 %attr(0750,sealrun-helper,sealrun) %dir /var/lib/sealrun-helper-public
+%attr(0770,sealrun,sealrun-helper) %dir /var/lib/sealrun-update
 
 %changelog
 * Wed Dec 30 2026 Sealrun packagers - %{version}-%{release}

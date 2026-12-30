@@ -816,6 +816,9 @@ var refHeartbeatFields = map[string]bool{
 	"trust_bundle_versions": true,
 	// Issue #45 amendment H.
 	"revocation_versions": true,
+	// Signed-update amendment F.
+	"agent_build_number": true,
+	"update_outcome":     true,
 }
 
 var refTrustBundleVersionFields = map[string]bool{
@@ -878,7 +881,20 @@ func (s *refServer) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	} else {
 		rvOK = false
 	}
-	if proto != "1" || !catOK || catVersion < 0 || !tbvOK || !rvOK {
+	// Signed-update amendment F: agent_build_number is a
+	// non-negative integer and update_outcome is one of the
+	// pinned outcome strings.
+	buildNumber, buildOK := refIntField(fields["agent_build_number"])
+	outcomeText, outcomeOK := refStringField(fields["update_outcome"])
+	switch outcomeText {
+	case "none", "staged", "held", "installing", "committed", "rolled_back", "failed", "rejected":
+	default:
+		outcomeOK = false
+	}
+	if !buildOK || buildNumber < 0 {
+		outcomeOK = false
+	}
+	if proto != "1" || !catOK || catVersion < 0 || !tbvOK || !rvOK || !outcomeOK {
 		s.noteRequest(r.Method, "/v1/heartbeat", machineID, http.StatusBadRequest)
 		s.writeError(w, http.StatusBadRequest, "job_invalid", "malformed heartbeat")
 		return

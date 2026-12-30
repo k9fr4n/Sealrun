@@ -1,6 +1,7 @@
 #!/bin/sh
 # Static packaging source assertions (run by CI before any
-# package build). Verifies the pinned unit hardening, the
+# package build). Verifies the pinned unit hardening (the
+# agent, helper, and signed-update rollback units), the
 # exact polkit grant, the sysusers fragment, the example
 # anchor copies, and maintainer-script hygiene (shellcheck,
 # no network tools, no prompts, no recursive chmod/chown,
@@ -39,6 +40,7 @@ assert_both_units() {
 for f in \
     "$PKG/systemd/sealrun.service" \
     "$PKG/systemd/sealrun-helper.service" \
+    "$PKG/systemd/sealrun-update-rollback.service" \
     "$PKG/sysusers.d/sealrun.conf" \
     "$PKG/tmpfiles.d/sealrun.conf" \
     "$PKG/polkit/50-sealrun-helper.rules" \
@@ -48,6 +50,8 @@ for f in \
     "$PKG/examples/update-trust.json.example" \
     "$PKG/examples/helper/allowlist.json.example" \
     "$PKG/examples/helper/operator-trust.json.example" \
+    "$PKG/examples/helper/update-trust.json.example" \
+    "$PKG/examples/helper/revocations-update.json.example" \
     "$PKG/deb/control.in" \
     "$PKG/deb/preinst" \
     "$PKG/deb/postinst" \
@@ -65,13 +69,27 @@ done
 
 AGENT=$PKG/systemd/sealrun.service
 HELPER=$PKG/systemd/sealrun-helper.service
+ROLLBACK=$PKG/systemd/sealrun-update-rollback.service
 
 # Exact ExecStart lines, exactly once each (amendment C for
-# the helper: the bare binary, no invented flags).
-[ "$(grep -c '^ExecStart=/usr/bin/sealrun serve --config /etc/sealrun/config.yaml$' "$AGENT")" = "1" ] ||
+# the helper: the bare binary, no invented flags; amendment
+# B: both run through the current build symlink).
+[ "$(grep -c '^ExecStart=/usr/lib/sealrun/current/sealrun serve --config /etc/sealrun/config.yaml$' "$AGENT")" = "1" ] ||
     fail "agent ExecStart line mismatch"
-[ "$(grep -c '^ExecStart=/usr/bin/sealrun-helper$' "$HELPER")" = "1" ] ||
+[ "$(grep -c '^ExecStart=/usr/lib/sealrun/current/sealrun-helper$' "$HELPER")" = "1" ] ||
     fail "helper ExecStart line mismatch"
+[ "$(grep -c '^ExecStart=/usr/lib/sealrun/prev/sealrun-helper update-rollback$' "$ROLLBACK")" = "1" ] ||
+    fail "rollback ExecStart line mismatch"
+
+# Both long-running units carry the pinned start-limit and
+# signed-update rollback trigger (amendments B/D).
+for line in \
+    'StartLimitIntervalSec=300' \
+    'StartLimitBurst=3' \
+    'OnFailure=sealrun-update-rollback.service'
+do
+    assert_both_units "$line"
+done
 
 for line in \
     'After=network-online.target sealrun-helper.service' \
@@ -88,7 +106,7 @@ for line in \
     'StateDirectoryMode=0700' \
     'PrivateUsers=true' \
     'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK' \
-    'ReadWritePaths=/var/lib/sealrun' \
+    'ReadWritePaths=/var/lib/sealrun /var/lib/sealrun-update' \
     'ReadOnlyPaths=/etc/sealrun'
 do
     assert_line "$AGENT" "$line"
@@ -110,16 +128,40 @@ for line in \
     'PrivateNetwork=true' \
     'IPAddressDeny=any' \
     'RestrictAddressFamilies=AF_UNIX' \
-    'ReadWritePaths=/var/lib/sealrun-helper /var/lib/sealrun-helper-public /run/sealrun-helper' \
+    'ReadWritePaths=/var/lib/sealrun-helper /var/lib/sealrun-helper-public /run/sealrun-helper /usr/lib/sealrun /var/lib/sealrun-update' \
     'ReadOnlyPaths=/etc/sealrun-helper'
 do
     assert_line "$HELPER" "$line"
 done
 
+# The rollback unit is a oneshot pinned to the prev helper
+# binary, hardened like the helper unit, and gated on the
+# prev helper existing (no prev, no rollback attempt).
+for line in \
+    'Type=oneshot' \
+    'User=sealrun-helper' \
+    'Group=sealrun-helper' \
+    'SupplementaryGroups=sealrun' \
+    'TimeoutStartSec=3900' \
+    'UMask=0077' \
+    'ConditionPathExists=/usr/lib/sealrun/prev/sealrun-helper' \
+    'PrivateNetwork=true' \
+    'IPAddressDeny=any' \
+    'RestrictAddressFamilies=AF_UNIX' \
+    'ReadWritePaths=/var/lib/sealrun-helper /var/lib/sealrun-helper-public /run/sealrun-helper /usr/lib/sealrun /var/lib/sealrun-update' \
+    'ReadOnlyPaths=/etc/sealrun-helper'
+do
+    assert_line "$ROLLBACK" "$line"
+done
+
 # PrivateUsers must stay absent on the helper (polkit and
-# D-Bus must see the real sealrun-helper UID).
+# D-Bus must see the real sealrun-helper UID), and on the
+# rollback unit, which runs the same helper binary.
 if grep -q '^PrivateUsers=' "$HELPER"; then
     fail "helper unit must not set PrivateUsers"
+fi
+if grep -q '^PrivateUsers=' "$ROLLBACK"; then
+    fail "rollback unit must not set PrivateUsers"
 fi
 if grep -q '^RestartPreventExitStatus=' "$HELPER"; then
     fail "helper unit must not set RestartPreventExitStatus"
@@ -152,10 +194,11 @@ for line in \
     'SystemCallErrorNumber=EPERM'
 do
     assert_both_units "$line"
+    assert_line "$ROLLBACK" "$line"
 done
 
-# No capability anywhere in either unit.
-if grep -qE '^(AmbientCapabilities|CapabilityBoundingSet)=\+' "$AGENT" "$HELPER"; then
+# No capability anywhere in any unit.
+if grep -qE '^(AmbientCapabilities|CapabilityBoundingSet)=\+' "$AGENT" "$HELPER" "$ROLLBACK"; then
     fail "units must not grant capabilities"
 fi
 
@@ -192,7 +235,9 @@ for line in \
     'd /var/lib/sealrun 0700 sealrun sealrun -' \
     'd /var/lib/sealrun-helper 0700 sealrun-helper sealrun-helper -' \
     'd /var/lib/sealrun-helper-public 0750 sealrun-helper sealrun -' \
-    'd /run/sealrun-helper 0710 sealrun-helper sealrun -'
+    'd /run/sealrun-helper 0710 sealrun-helper sealrun -' \
+    'd /usr/lib/sealrun 0750 sealrun-helper sealrun -' \
+    'd /var/lib/sealrun-update 0770 sealrun sealrun-helper -'
 do
     assert_line "$PKG/tmpfiles.d/sealrun.conf" "$line"
 done
@@ -202,10 +247,13 @@ done
 cmp "$PKG/examples/operator-trust.json.example" \
     "$PKG/examples/helper/operator-trust.json.example" ||
     fail "operator-trust examples differ between agent and helper copies"
+cmp "$PKG/examples/update-trust.json.example" \
+    "$PKG/examples/helper/update-trust.json.example" ||
+    fail "update-trust examples differ between agent and helper copies"
 if grep -Rqs '/var/log/seal''run' "$PKG"; then
     fail "a split /var/log layout for sealrun must not appear in packaging sources"
 fi
-if grep -q 'logrotate' "$PKG/systemd/sealrun.service" "$PKG/systemd/sealrun-helper.service"; then
+if grep -q 'logrotate' "$PKG/systemd/sealrun.service" "$PKG/systemd/sealrun-helper.service" "$ROLLBACK"; then
     fail "logrotate must not appear in the units"
 fi
 
@@ -299,6 +347,27 @@ for f in "$PKG/deb/postinst" "$WORKDIR/rpm-post.sh"; do
         fail "state seeding absent-guard missing in: $f"
     fi
 done
+
+# The installed-files list pins the versioned tree (with
+# the @BUILD@ placeholder check-artefacts.sh substitutes),
+# the shipped symlinks, the rollback unit, and the helper
+# update examples. prev is never shipped.
+for line in \
+    'usr/lib/sealrun/build-@BUILD@/sealrun' \
+    'usr/lib/sealrun/build-@BUILD@/sealrun-helper' \
+    'usr/lib/sealrun/build-@BUILD@/manifest.json' \
+    'usr/lib/sealrun/current' \
+    'usr/bin/sealrun' \
+    'usr/bin/sealrun-helper' \
+    'lib/systemd/system/sealrun-update-rollback.service' \
+    'etc/sealrun-helper/update-trust.json.example' \
+    'etc/sealrun-helper/revocations-update.json.example'
+do
+    assert_line "$PKG/installed-files.txt" "$line"
+done
+if grep -q 'sealrun/prev' "$PKG/installed-files.txt"; then
+    fail "installed-files.txt must not ship the prev symlink"
+fi
 
 if command -v shellcheck >/dev/null 2>&1; then
     shellcheck -s sh \

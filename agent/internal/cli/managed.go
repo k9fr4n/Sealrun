@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"sort"
 	"sync"
@@ -46,6 +47,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/servicerestart"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
 	"github.com/k9fr4n/sealrun/agent/internal/trustsync"
+	"github.com/k9fr4n/sealrun/agent/internal/update"
 	"github.com/k9fr4n/sealrun/agent/internal/winservice"
 )
 
@@ -191,6 +193,30 @@ func runManagedPreflight(cfg config.Config, configDir string, seams phase2Seams,
 		_ = alog.Close()
 		auditPreflightRefusal(stderr, err)
 		return releaseOnFailure(3)
+	}
+	// Signed-update startup gates (amendments D/J), after the
+	// audit chain verified and before the startup checkpoint:
+	// a packaged build under the high-water mark refuses
+	// fail-closed exit 3 audited once; a new agent whose build
+	// is not the in-flight health-phase target exits 1 so the
+	// supervisor failure hooks route to rollback.
+	{
+		handoffDir, _ := paths.HandoffDir()
+		probe := update.NewCoordinator(update.Deps{
+			Config: cfg, ConfigDir: configDir, StateDir: stateDir,
+			HandoffDir: handoffDir, MirrorPath: updateMirrorPath(),
+			Audit: alog, Now: time.Now, Stderr: stderr,
+		})
+		if probe.BelowHighWater() {
+			probe.AuditBelowHighWater(probe.HighWater())
+			_ = alog.Close()
+			return releaseOnFailure(serveRefusal(stderr, rejection.New(rejection.CodeUpdateInvalid, "packaged build is below the update high-water mark"), rejection.CodeUpdateInvalid, "packaged build is below the update high-water mark"))
+		}
+		if phase, _, toBuild, _, mok := probe.MirrorInfo(); mok && phase == "agent_health" && probe.AgentBuildNumber() != toBuild {
+			fmt.Fprintf(stderr, "sealrun serve: signed update health phase: binary build does not match the in-flight update\n")
+			_ = alog.Close()
+			return releaseOnFailure(1)
+		}
 	}
 	// Exactly one startup checkpoint per managed serve start,
 	// after verification and before recovery appends or any
@@ -709,6 +735,9 @@ type managedLoop struct {
 	// Issue #45 revocation loop/store (nil likewise).
 	revLoop  *revocation.Loop
 	revStore *revocation.Store
+	// Signed-update coordinator (amendment F/G), nil in test
+	// constructions that predate it.
+	updateCoord *update.Coordinator
 
 	// fetchPaused is driven by the transmitter (queue full,
 	// authentication pause, invalid queue state, audit-append
@@ -793,6 +822,24 @@ func (l *managedLoop) OnTrustBundleHints(hints transport.TrustBundleVersions) {
 // hint only.
 func (l *managedLoop) OperatorAuthorisationAdvertised() bool {
 	return l.poller.OperatorAuthorisationAdvertised()
+}
+
+// AgentBuildNumber supplies the signed-update build for the
+// heartbeat request (amendment F).
+func (l *managedLoop) AgentBuildNumber() uint64 {
+	if l.updateCoord == nil {
+		return 0
+	}
+	return l.updateCoord.AgentBuildNumber()
+}
+
+// UpdateOutcome supplies the last signed-update outcome for
+// the heartbeat request (amendment F).
+func (l *managedLoop) UpdateOutcome() string {
+	if l.updateCoord == nil {
+		return transport.UpdateOutcomeNone
+	}
+	return l.updateCoord.UpdateOutcome()
 }
 
 func (l *managedLoop) Run(ctx context.Context) {
@@ -907,6 +954,17 @@ func (l *managedLoop) Run(ctx context.Context) {
 			l.revLoop.Run(ctx)
 		}()
 	}
+	// Signed-update coordinator (amendments F/G): periodic
+	// base-URL checks and the status-mirror watchdog beside
+	// the other loops under the same shutdown context.
+	var updateDone chan struct{}
+	if l.updateCoord != nil {
+		updateDone = make(chan struct{})
+		go func() {
+			defer close(updateDone)
+			l.updateCoord.Run(ctx)
+		}()
+	}
 	supervisorDone := make(chan struct{})
 	go func() {
 		defer close(supervisorDone)
@@ -931,6 +989,9 @@ func (l *managedLoop) Run(ctx context.Context) {
 		// ctx is already done here (syncer returned on
 		// cancellation), so the watcher exits promptly.
 		<-emergencyDone
+	}
+	if updateDone != nil {
+		<-updateDone
 	}
 	<-pruneDone
 }
@@ -1136,6 +1197,45 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 	loop.trust = trustLoop
 	loop.revLoop = revLoop
 	loop.revStore = wiring.revStore
+	// Signed-update coordinator (amendments F/G).
+	handoffDir, herr := paths.HandoffDir()
+	if herr != nil {
+		fmt.Fprintf(deps.Stderr, "sealrun serve: signed update handoff directory unavailable; updates disabled\n")
+		handoffDir = ""
+	}
+	coord := update.NewCoordinator(update.Deps{
+		Config: deps.Config, ConfigDir: deps.ConfigDir, StateDir: deps.StateDir,
+		HandoffDir: handoffDir, MirrorPath: updateMirrorPath(),
+		MachineID: pre.machineID,
+		Audit:     deps.Audit,
+		AuditCheck: func() error {
+			if chk, ok := deps.Audit.(interface{ Check() error }); ok {
+				return chk.Check()
+			}
+			return nil
+		},
+		Now: deps.Now, Stderr: deps.Stderr,
+		Anchors:      update.FileAnchorLookup(deps.StateDir, deps.ConfigDir),
+		Revocation:   wiring.revStore,
+		CatalogueVer: syncer.CatalogueVersion,
+		Helper:       helperclient.NewClient(),
+		MTLSStream: func(ctx context.Context, path, accept string, maxBytes int64, timeout time.Duration, dest *os.File) (transport.StreamResult, error) {
+			client := deps.Holder.Client()
+			if client == nil {
+				return transport.StreamResult{}, fmt.Errorf("transport client unavailable")
+			}
+			return client.StreamGet(ctx, path, accept, maxBytes, timeout, dest)
+		},
+		OnHelperHealthTimeout: func() {
+			updateWatchdogTerminal.Store(true)
+			if loop.runCancel != nil {
+				loop.runCancel()
+			}
+		},
+	})
+	loop.updateCoord = coord
+	activeUpdateCoord.Store(coord)
+	coord.Startup()
 	adapter.onChainBroken = loop.signalChainBroken
 	transmitter, err := buildTransmitter(deps, pre, loop.setFetchPaused, loop.signalChainBroken)
 	if err != nil {

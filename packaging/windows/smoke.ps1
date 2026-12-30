@@ -167,12 +167,31 @@ function Assert-ServiceSettings([string]$Stage) {
         Assert-Equal 'Auto' $svc.StartMode "$Stage $name start mode"
         Assert-Equal $e.StartName $svc.StartName "$Stage $name account"
         Assert-Equal $e.Path $svc.PathName "$Stage $name binary path"
-        $delayed = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$name" -ErrorAction Stop).DelayedAutostart
+        $svcKey = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$name" -ErrorAction Stop
+        $delayed = $svcKey.DelayedAutostart
         Assert-True ($delayed -eq 1) "$Stage $name delayed autostart (DelayedAutostart=$delayed)"
+        # Amendment D registry pins (preferred over parsing
+        # sc.exe text, whose wording varies by version): the
+        # non-crash flag stays off so a clean stop never
+        # triggers rollback, FailureCommand names the
+        # retained previous helper binary, and the
+        # FailureActions blob is reset 86400, reboot field
+        # 0, command field 1 (sentinel: the command string
+        # lives in FailureCommand), 3 actions at offset 20
+        # -- restart after 5000, restart after 15000, then
+        # run-command (type 3) with delay 0.
+        Assert-True ($svcKey.FailureActionsOnNonCrashFailures -eq 0) "$Stage $name failure-actions-on-non-crash flag off"
+        $expectedFailureCommand = "`"$PfRoot\sealrun-helper.prev.exe`" update-rollback"
+        Assert-True ($svcKey.FailureCommand -eq $expectedFailureCommand) "$Stage $name FailureCommand rollback command (expected [$expectedFailureCommand], got [$($svcKey.FailureCommand)])"
+        $blobHex = ([System.BitConverter]::ToString($svcKey.FailureActions) -replace '-', '')
+        Assert-Equal '8051010000000000010000000300000014000000010000008813000001000000983A00000300000000000000' $blobHex "$Stage $name FailureActions blob"
         $qfail = (& sc.exe qfailure $name 2>&1 | Out-String)
         Assert-True ($qfail -match 'RESET_PERIOD \(in seconds\)\s+: 86400') "$Stage $name failure reset period 86400"
+        Assert-True (($qfail -match 'RUN[ _]COMMAND') -or ($qfail -match 'COMMAND_LINE')) "$Stage $name failure action runs a command (sc.exe qfailure)"
         $delays = @([regex]::Matches($qfail, 'Delay = (\d+) milliseconds') | ForEach-Object { $_.Groups[1].Value })
-        Assert-Equal '5000,15000,60000' ($delays -join ',') "$Stage $name failure-action delays"
+        Assert-True ($delays.Count -ge 2) "$Stage $name failure-action delays present (got $($delays -join ','))"
+        Assert-Equal '5000' $delays[0] "$Stage $name first failure-action delay"
+        Assert-Equal '15000' $delays[1] "$Stage $name second failure-action delay"
         $qprivs = (& sc.exe qprivs $name 2>&1 | Out-String)
         $privs = @([regex]::Matches($qprivs, 'Se\w+Privilege') | ForEach-Object { $_.Value } | Sort-Object -Unique)
         Assert-Equal (($e.Privs | Sort-Object) -join ',') ($privs -join ',') "$Stage $name required privileges"
@@ -201,11 +220,13 @@ function Assert-FilesystemTable([string]$Stage) {
         (Rule $SysSid $Full 3), (Rule $BaSid $Full 3), (Rule $AgentSid $Rx 3))
     Assert-PathAcl (Join-Path $PdRoot 'state') "$Stage state dir" $BaSid $BaSid '1' @(
         (Rule $SysSid $Full 3), (Rule $BaSid $Full 3), (Rule $AgentSid $Modify 3))
+    Assert-PathAcl (Join-Path $PdRoot 'update-handoff') "$Stage update-handoff dir" $BaSid $BaSid '1' @(
+        (Rule $SysSid $Full 3), (Rule $BaSid $Full 3), (Rule $AgentSid $Modify 3))
     foreach ($dir in @('helper', 'helper\state')) {
         Assert-PathAcl (Join-Path $PdRoot $dir) "$Stage $dir" $BaSid $BaSid '1' @(
             (Rule $SysSid $Full 3), (Rule $BaSid $Full 3))
     }
-    foreach ($example in @('helper\allowlist.json.example', 'helper\operator-trust.json.example', 'helper\state\state.json')) {
+    foreach ($example in @('helper\allowlist.json.example', 'helper\operator-trust.json.example', 'helper\update-trust.json.example', 'helper\revocations-update.json.example', 'helper\state\state.json')) {
         Assert-PathAcl (Join-Path $PdRoot $example) "$Stage $example" $BaSid $BaSid '1' @(
             (Rule $SysSid $Full 0), (Rule $BaSid $Full 0))
     }
@@ -217,7 +238,9 @@ function Assert-Examples([string]$Stage) {
         @{ Installed = (Join-Path $PdRoot 'policy.yaml.example'); Linux = 'policy.yaml.example' },
         @{ Installed = (Join-Path $PdRoot 'operator-trust.json.example'); Linux = 'operator-trust.json.example' },
         @{ Installed = (Join-Path $PdRoot 'helper\allowlist.json.example'); Linux = 'helper\allowlist.json.example' },
-        @{ Installed = (Join-Path $PdRoot 'helper\operator-trust.json.example'); Linux = 'helper\operator-trust.json.example' })
+        @{ Installed = (Join-Path $PdRoot 'helper\operator-trust.json.example'); Linux = 'helper\operator-trust.json.example' },
+        @{ Installed = (Join-Path $PdRoot 'helper\update-trust.json.example'); Linux = 'helper\update-trust.json.example' },
+        @{ Installed = (Join-Path $PdRoot 'helper\revocations-update.json.example'); Linux = 'helper\revocations-update.json.example' })
     foreach ($f in $files) {
         Assert-True (Test-Path $f.Installed) "$Stage example present $($f.Installed)"
         $linuxPath = Join-Path $linuxExamples $f.Linux
@@ -522,6 +545,19 @@ try {
     $loosened = Parse-AclLines (Invoke-Tool @('acl', (Join-Path $PdRoot 'state')))
     Assert-True (($loosened.Aces | Where-Object { $_ -like "$BuSid|*" }).Count -ge 1) 'state ACL loosened with a Users ACE (pre-upgrade sanity)'
 
+    # Retained .prev pair (signed update, amendment D):
+    # created at runtime by updates, NOT MSI components, so
+    # a major upgrade must leave planted copies untouched.
+    # The dummies are removed again right after the
+    # post-upgrade assertion below: the MSI does not own
+    # them, and leaving them in %ProgramFiles%\Sealrun would
+    # keep the install directory non-empty at uninstall and
+    # break that stage's removal assertion.
+    $prevAgentPath = Join-Path $PfRoot 'sealrun.prev.exe'
+    $prevHelperPath = Join-Path $PfRoot 'sealrun-helper.prev.exe'
+    Write-Ascii $prevAgentPath "prev agent sentinel`n"
+    Write-Ascii $prevHelperPath "prev helper sentinel`n"
+
     # Major upgrade: services left stopped (M'),
     # sentinels and marker seed preserved, examples
     # refreshed, loosened ACL re-asserted.
@@ -531,6 +567,12 @@ try {
     Assert-True ((Get-Service 'Sealrun').Status -eq 'Stopped') 'upgrade leaves agent stopped (M)'
     Assert-True ((Get-Service 'SealrunHelper').Status -eq 'Stopped') 'upgrade leaves helper stopped (M)'
     Assert-Sentinels 'post-upgrade'
+    Assert-True (Test-Path $prevAgentPath) 'post-upgrade sealrun.prev.exe survived major upgrade (not an MSI component)'
+    Assert-True (Test-Path $prevHelperPath) 'post-upgrade sealrun-helper.prev.exe survived major upgrade (not an MSI component)'
+    Assert-Equal "prev agent sentinel`n" ([System.IO.File]::ReadAllText($prevAgentPath)) 'post-upgrade sealrun.prev.exe content preserved'
+    Assert-Equal "prev helper sentinel`n" ([System.IO.File]::ReadAllText($prevHelperPath)) 'post-upgrade sealrun-helper.prev.exe content preserved'
+    Remove-Item $prevAgentPath -Force
+    Remove-Item $prevHelperPath -Force
     # The audit log legitimately grows on later starts, so
     # its byte-identical assertion ends at the upgrade
     # itself (the point issue #43 pins); every other

@@ -45,6 +45,7 @@ import (
 
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/k9fr4n/sealrun/agent/internal/updateverify"
 	"gopkg.in/yaml.v3"
 )
 
@@ -66,8 +67,28 @@ type Config struct {
 	// Polling holds the timing configuration after per-field
 	// defaults have been applied.
 	Polling Polling
+	// Update holds the signed-update local policy after defaults.
+	Update Update
 	// Paths holds the effective filesystem locations.
 	Paths Paths
+}
+
+// UpdateModeManual and UpdateModeAuto are the two pinned local
+// update policy modes. The server can never read or set the mode.
+const (
+	UpdateModeManual = "manual"
+	UpdateModeAuto   = "auto"
+)
+
+// Update is the validated signed-update local policy. Mode is
+// manual by default; a manifest with a higher build than
+// PinnedBuild is staged and reported but never installed.
+type Update struct {
+	Mode                 string
+	BaseURL              string
+	PinnedBuild          int
+	HealthWindowSeconds  int
+	CheckIntervalSeconds int
 }
 
 // Server is the required server section of the configuration.
@@ -111,15 +132,17 @@ type Paths struct {
 }
 
 const (
-	maxConfigBytes     = 65536 // 64 KiB, enforced before parsing
-	maxURLLength       = 2048
-	maxStateDirLength  = 1024
-	defaultHeartbeat   = 60
-	defaultJobPoll     = 30
-	defaultCatalogue   = 300
-	defaultTimeout     = 30
-	defaultBackoffInit = 5
-	defaultBackoffMax  = 300
+	maxConfigBytes       = 65536 // 64 KiB, enforced before parsing
+	maxURLLength         = 2048
+	maxStateDirLength    = 1024
+	defaultHeartbeat     = 60
+	defaultJobPoll       = 30
+	defaultCatalogue     = 300
+	defaultTimeout       = 30
+	defaultBackoffInit   = 5
+	defaultBackoffMax    = 300
+	defaultHealthWindow  = 600
+	defaultCheckInterval = 3600
 )
 
 // Load reads, strictly validates and returns the configuration at
@@ -244,11 +267,20 @@ type rawPaths struct {
 	StateDir *string `yaml:"state_dir"`
 }
 
+type rawUpdate struct {
+	Mode                 *string `yaml:"mode"`
+	BaseURL              *string `yaml:"base_url"`
+	PinnedBuild          *int    `yaml:"pinned_build"`
+	HealthWindowSeconds  *int    `yaml:"health_window_seconds"`
+	CheckIntervalSeconds *int    `yaml:"check_interval_seconds"`
+}
+
 type rawConfig struct {
 	Version  *int        `yaml:"version"`
 	Server   *rawServer  `yaml:"server"`
 	ProxyURL *string     `yaml:"proxy_url"`
 	Polling  *rawPolling `yaml:"polling"`
+	Update   *rawUpdate  `yaml:"update"`
 	Paths    *rawPaths   `yaml:"paths"`
 }
 
@@ -305,6 +337,10 @@ func structuralPass(data []byte) error {
 			}
 		case "polling":
 			if err := checkPolling(value); err != nil {
+				return err
+			}
+		case "update":
+			if err := checkUpdate(value); err != nil {
 				return err
 			}
 		case "paths":
@@ -420,6 +456,29 @@ func checkPolling(node *yaml.Node) error {
 			"catalogue_sync_interval_seconds", "request_timeout_seconds",
 			"backoff_initial_seconds", "backoff_max_seconds":
 			if err := checkDecimalInt(value, "polling."+key+" must be a decimal integer"); err != nil {
+				return err
+			}
+		default:
+			return configInvalid("unknown field")
+		}
+	}
+	return nil
+}
+
+func checkUpdate(node *yaml.Node) error {
+	if node.Kind != yaml.MappingNode || node.Tag != "!!map" {
+		return configInvalid("update must be a mapping")
+	}
+	for i := 0; i < len(node.Content); i += 2 {
+		key := node.Content[i].Value
+		value := node.Content[i+1]
+		switch key {
+		case "mode", "base_url":
+			if err := checkString(value, "update."+key+" must be a string"); err != nil {
+				return err
+			}
+		case "pinned_build", "health_window_seconds", "check_interval_seconds":
+			if err := checkDecimalInt(value, "update."+key+" must be a decimal integer"); err != nil {
 				return err
 			}
 		default:
@@ -551,6 +610,17 @@ func validate(raw *rawConfig, defaultStateDir func() (string, error)) (Config, e
 		return Config{}, configInvalid("polling.backoff_max_seconds must be at least polling.backoff_initial_seconds")
 	}
 
+	update := Update{
+		Mode:                 UpdateModeManual,
+		HealthWindowSeconds:  defaultHealthWindow,
+		CheckIntervalSeconds: defaultCheckInterval,
+	}
+	if raw.Update != nil {
+		if err := applyUpdate(raw.Update, &update); err != nil {
+			return Config{}, err
+		}
+	}
+
 	stateDir := ""
 	configured := ""
 	if raw.Paths != nil && raw.Paths.StateDir != nil {
@@ -582,8 +652,48 @@ func validate(raw *rawConfig, defaultStateDir func() (string, error)) (Config, e
 		},
 		ProxyURL: proxyURL,
 		Polling:  polling,
+		Update:   update,
 		Paths:    Paths{StateDir: stateDir},
 	}, nil
+}
+
+func applyUpdate(raw *rawUpdate, update *Update) error {
+	if raw.Mode != nil {
+		v := *raw.Mode
+		if v != UpdateModeManual && v != UpdateModeAuto {
+			return configInvalid("update.mode must be manual or auto")
+		}
+		update.Mode = v
+	}
+	if raw.BaseURL != nil {
+		v := *raw.BaseURL
+		if v != "" && !updateverify.ValidBaseURL(v) {
+			return configInvalid("update.base_url is invalid")
+		}
+		update.BaseURL = v
+	}
+	if raw.PinnedBuild != nil {
+		v := *raw.PinnedBuild
+		if v < 0 || v > 999999999 {
+			return configInvalid("update.pinned_build is outside 0..999999999")
+		}
+		update.PinnedBuild = v
+	}
+	if raw.HealthWindowSeconds != nil {
+		v := *raw.HealthWindowSeconds
+		if v < 180 || v > 3600 {
+			return configInvalid("update.health_window_seconds is outside 180..3600")
+		}
+		update.HealthWindowSeconds = v
+	}
+	if raw.CheckIntervalSeconds != nil {
+		v := *raw.CheckIntervalSeconds
+		if v < 300 || v > 86400 {
+			return configInvalid("update.check_interval_seconds is outside 300..86400")
+		}
+		update.CheckIntervalSeconds = v
+	}
+	return nil
 }
 
 func applyPolling(raw *rawPolling, polling *Polling) error {

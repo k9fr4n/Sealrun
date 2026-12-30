@@ -57,6 +57,7 @@
       <ComponentRef Id="CmpAclProgramDataHelper" />
       <ComponentRef Id="CmpAclProgramDataHelperState" />
       <ComponentRef Id="CmpAclProgramDataHelperPublic" />
+      <ComponentRef Id="CmpAclProgramDataUpdateHandoff" />
       <ComponentRef Id="CmpSealrunExe" />
       <ComponentRef Id="CmpSealrunHelperExe" />
       <ComponentRef Id="CmpConfigExample" />
@@ -67,6 +68,8 @@
       <ComponentRef Id="CmpHelperAllowlistExample" />
       <ComponentRef Id="CmpHelperOperatorTrustExample" />
       <ComponentRef Id="CmpHelperRevocationsEmergencyExample" />
+      <ComponentRef Id="CmpHelperUpdateTrustExample" />
+      <ComponentRef Id="CmpHelperRevocationsUpdateExample" />
       <ComponentRef Id="CmpHelperSeedState" />
       <ComponentRef Id="CmpEventLogSealrun" />
       <ComponentRef Id="CmpEventLogSealrunHelper" />
@@ -92,6 +95,7 @@
           <Directory Id="PDHelperState" Name="state" />
         </Directory>
         <Directory Id="PDHelperPublic" Name="helper-public" />
+        <Directory Id="PDUpdateHandoff" Name="update-handoff" />
       </Directory>
     </StandardDirectory>
   </Package>

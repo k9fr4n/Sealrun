@@ -21,6 +21,7 @@ package audit
 import (
 	"crypto/ed25519"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/k9fr4n/sealrun/agent/internal/auditchain"
@@ -88,6 +89,16 @@ const (
 	// entry class (genesis, migration, rotation, startup),
 	// additional to outcome entries, never instead of them.
 	EventAuditCheckpoint = "audit_checkpoint"
+	// Signed-update events (amendment E): exactly these eight
+	// values, carried with the pinned update command grammar.
+	EventUpdateOffered    = "update_offered"
+	EventUpdateRejected   = "update_rejected"
+	EventUpdateStaged     = "update_staged"
+	EventUpdateHeld       = "update_held"
+	EventUpdateInstalling = "update_installing"
+	EventUpdateCommitted  = "update_committed"
+	EventUpdateRolledBack = "update_rolled_back"
+	EventUpdateFailed     = "update_failed"
 )
 
 // ChainError is the auditchain verification failure type,
@@ -211,12 +222,77 @@ var emptyShapeRejectionCodes = map[string]bool{
 	"operator_authorisation_unknown_key": true,
 	"operator_authorisation_invalid":     true,
 	"update_invalid":                     true,
+	"update_rollback":                    true,
+}
+
+// validateUpdateEvent enforces the pinned signed-update
+// carriage (amendment E) on the writer side, mirroring the
+// auditchain verifier: the command_id grammar names the
+// transition, builds and mode; the parameter-name list is
+// exact; hash and signer fields are empty or 64 lowercase hex.
+func validateUpdateEvent(ev Event) error {
+	transition, _, _, _, ok := auditchain.ParseUpdateCommandID(ev.CommandID)
+	if !ok {
+		return errors.New("audit: update command_id grammar is invalid")
+	}
+	if "update_"+transition != ev.Event {
+		return errors.New("audit: update command_id transition does not match event")
+	}
+	if ev.JobID != "" {
+		return errors.New("audit: job_id must be empty for update events")
+	}
+	if ev.CatalogueVersion != 0 {
+		return errors.New("audit: catalogue_version must be 0 for update events")
+	}
+	if len(ev.ParameterNames) != len(auditchain.UpdateParameterNames) {
+		return errors.New("audit: update parameter_names are invalid")
+	}
+	for i, want := range auditchain.UpdateParameterNames {
+		if ev.ParameterNames[i] != want {
+			return errors.New("audit: update parameter_names are invalid")
+		}
+	}
+	if ev.ParametersSHA256 != "" && !auditchain.IsLowerHex64(ev.ParametersSHA256) {
+		return errors.New("audit: update parameters_sha256 is invalid")
+	}
+	if ev.SignerKeyID != "" && !auditchain.IsLowerHex64(ev.SignerKeyID) {
+		return errors.New("audit: update signer_key_id is invalid")
+	}
+	switch transition {
+	case "offered", "staged", "held", "installing", "committed":
+		if ev.Status != "success" || ev.ReasonCode != "" {
+			return errors.New("audit: update event status or reason_code is invalid")
+		}
+	case "rejected":
+		if ev.Status != "rejected" || ev.ReasonCode == "" {
+			return errors.New("audit: update_rejected status or reason_code is invalid")
+		}
+	case "rolled_back":
+		if ev.Status != "failed" || ev.ReasonCode != "update_rollback" {
+			return errors.New("audit: update_rolled_back status or reason_code is invalid")
+		}
+	case "failed":
+		if ev.Status != "failed" || ev.ReasonCode == "" {
+			return errors.New("audit: update_failed status or reason_code is invalid")
+		}
+	}
+	return nil
+}
+
+// UpdateCommandID builds the pinned signed-update command_id
+// carriage: update:<transition>:<from_build>-><to_build>:<mode>.
+// The grammar itself lives in auditchain (shared leaf).
+func UpdateCommandID(transition string, fromBuild, toBuild uint64, mode string) string {
+	return auditchain.UpdateCommandID(transition, fromBuild, toBuild, mode)
 }
 
 // validateEvent is the defence-in-depth check pinned for Write.
 func validateEvent(ev Event) error {
 	if ev.SchemaVersion != schemaVersion {
 		return errors.New("audit: schema_version must be 2")
+	}
+	if !auditchain.IsUpdateEvent(ev.Event) && strings.HasPrefix(ev.CommandID, "update:") {
+		return errors.New("audit: update carriage on a non-update event")
 	}
 	switch ev.Event {
 	case EventExecution:
@@ -271,6 +347,12 @@ func validateEvent(ev Event) error {
 		}
 		if ev.CommandID != "" {
 			return errors.New("audit: command_id must be empty for revocation events")
+		}
+	case EventUpdateOffered, EventUpdateRejected, EventUpdateStaged,
+		EventUpdateHeld, EventUpdateInstalling, EventUpdateCommitted,
+		EventUpdateRolledBack, EventUpdateFailed:
+		if err := validateUpdateEvent(ev); err != nil {
+			return err
 		}
 	case EventAuditCheckpoint:
 		if _, ok := auditchain.CheckpointKindSuffix(ev.CommandID); !ok {

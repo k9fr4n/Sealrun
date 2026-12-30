@@ -63,13 +63,19 @@ func TestWindowsPinnedServiceAndAclConstants(t *testing.T) {
 		// Native registry encoding (amendment H' fallback
 		// after the native tables proved broken): delayed
 		// autostart, flag off, and the FailureActions
-		// binary (reset 86400 = 80510100 LE, restart
-		// delays 5000/15000/60000 ms in LE).
+		// binary (amendment D: reset 86400 = 80510100 LE,
+		// reboot field 0, command field 1 as the sentinel
+		// for the separate FailureCommand value, 3 actions
+		// at offset 20 -- restart delays 5000/15000 ms in
+		// LE, then run-command type 3 with delay 0) plus
+		// the FailureCommand rollback command naming the
+		// retained previous helper binary.
 		`Name="DelayedAutostart"`,
 		`Name="FailureActionsOnNonCrashFailures" Type="integer" Value="0"`,
 		`Name="RequiredPrivileges"`,
 		`Name="FailureActions"`,
-		`8051010000000000000000000300000014000000010000008813000001000000983A00000100000060EA0000`,
+		`8051010000000000010000000300000014000000010000008813000001000000983A00000300000000000000`,
+		`Name="FailureCommand" Type="string" Value="&quot;[ProgramFiles64Folder]Sealrun\sealrun-helper.prev.exe&quot; update-rollback"`,
 		// RequiredPrivileges multi-sz hex prefixes
 		// (UTF-16LE "SeChangeNotify…" / "SeImpersonate…").
 		`530065004300680061006E0067006500`,
@@ -87,6 +93,23 @@ func TestWindowsPinnedServiceAndAclConstants(t *testing.T) {
 	// by the smoke SID resolution).
 	if !strings.Contains(acls, agentSID) {
 		t.Error("pinned agent SID missing from ACL sources")
+	}
+	// Signed-update handoff directory (amendment B): the
+	// installer owns %ProgramData%\Sealrun\update-handoff
+	// with the state-directory DACL shape (agent Modify
+	// 0x001301BF); the smoke test asserts the same pin.
+	if !strings.Contains(acls, `Id="PDUpdateHandoff"`) || !strings.Contains(acls, `Directory="PDUpdateHandoff"`) {
+		t.Error("update-handoff directory component missing from ACL sources")
+	}
+	smoke := readWindowsSource(t, "smoke.ps1")
+	for _, want := range []string{
+		"update-handoff",
+		"sealrun-helper.prev.exe",
+		"FailureCommand",
+	} {
+		if !strings.Contains(smoke, want) {
+			t.Errorf("smoke.ps1 missing pinned %s", want)
+		}
 	}
 	// The helper binary must carry no arguments (C'): the
 	// helper ServiceInstall has no Arguments attribute.
@@ -119,6 +142,18 @@ func TestWindowsSeedAndExampleStaging(t *testing.T) {
 	build := readWindowsSource(t, "build-msi.ps1")
 	if !strings.Contains(build, `..\linux\examples`) {
 		t.Error("build-msi.ps1 must stage examples from packaging/linux/examples (single source)")
+	}
+	// The helper example staging list must carry the
+	// signed-update helper examples beside the existing
+	// ones, and acls.wxs must ship them with the
+	// helper-only DACL.
+	if !strings.Contains(build, `'allowlist.json.example', 'operator-trust.json.example', 'revocations-emergency.json.example', 'update-trust.json.example', 'revocations-update.json.example'`) {
+		t.Error("build-msi.ps1 helper examples list must include update-trust.json.example and revocations-update.json.example")
+	}
+	for _, want := range []string{"CmpHelperUpdateTrustExample", "CmpHelperRevocationsUpdateExample"} {
+		if !strings.Contains(acls, `Id="`+want+`"`) {
+			t.Errorf("acls.wxs missing helper example component %s", want)
+		}
 	}
 	if !strings.Contains(build, "sealrun-$Version-windows-$Arch-unsigned.msi") {
 		t.Error("build-msi.ps1 artefact name must carry the unsigned label (amendment G')")

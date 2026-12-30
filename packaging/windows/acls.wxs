@@ -103,6 +103,22 @@
       </Component>
     </DirectoryRef>
 
+    <!-- update-handoff\: signed-update handoff directory
+         shared by the agent and the helper (amendment B).
+         SYSTEM and Administrators full (OI)(CI); the agent
+         has Modify (OI)(CI) = 0x001301BF, exactly as in
+         state\ above, so it can stage handoff files the
+         helper then installs from; Users have no ACE. Owner
+         Administrators, protected DACL, like every object
+         here. Runtime content is created by the binaries. -->
+    <DirectoryRef Id="PDUpdateHandoff">
+      <Component Id="CmpAclProgramDataUpdateHandoff" Guid="{8890609B-574F-44BC-A29F-B8C7ABD7430F}">
+        <CreateFolder Directory="PDUpdateHandoff">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;OICI;0x001F01FF;;;S-1-5-18)(A;OICI;0x001F01FF;;;S-1-5-32-544)(A;OICI;0x001301BF;;;S-1-5-80-787705517-2111034572-353041054-934407914-43127423)" />
+        </CreateFolder>
+      </Component>
+    </DirectoryRef>
+
     <!-- helper\: helper-only tree. SYSTEM and
          Administrators full (OI)(CI); the agent and Users
          have no ACE at all. -->
@@ -125,6 +141,16 @@
       </Component>
       <Component Id="CmpHelperRevocationsEmergencyExample">
         <File Id="HelperRevocationsEmergencyJsonExample" Source="$(var.StageDir)\examples\helper\revocations-emergency.json.example">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)" />
+        </File>
+      </Component>
+      <Component Id="CmpHelperUpdateTrustExample">
+        <File Id="HelperUpdateTrustJsonExample" Source="$(var.StageDir)\examples\helper\update-trust.json.example">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)" />
+        </File>
+      </Component>
+      <Component Id="CmpHelperRevocationsUpdateExample">
+        <File Id="HelperRevocationsUpdateJsonExample" Source="$(var.StageDir)\examples\helper\revocations-update.json.example">
           <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)" />
         </File>
       </Component>

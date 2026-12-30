@@ -163,6 +163,15 @@ type LoopOptions struct {
 	// wiring connects it to the revocation fetch loop,
 	// which clamps and never trusts the hint.
 	OnRevocationHints func(hints RevocationVersions)
+	// OnUpdateHint, when set, is called with each successful
+	// heartbeat response's update_hint (when present, signed
+	// update amendment F). The hint is advisory data only; the
+	// update coordinator clamps fetch attempts internally.
+	OnUpdateHint func(hint UpdateHint)
+	// OnHeartbeatSuccess, when set, is called after every
+	// successful heartbeat exchange is recorded. The update
+	// coordinator uses it for the post-update health marker.
+	OnHeartbeatSuccess func()
 	// BeforeHeartbeat, when set, runs before every heartbeat
 	// attempt (including the first, at serve startup). Serve
 	// wiring connects it to certificate renewal (issue #44:
@@ -301,6 +310,9 @@ func (l *Loop) Run(ctx context.Context) int {
 			failures = 0
 			delay := JitterTenPercent(result.EffectiveDelay, l.opts.JitterRand)
 			l.status.recordSuccess(l.opts.nowFn(), result, delay)
+			if l.opts.OnHeartbeatSuccess != nil {
+				l.opts.OnHeartbeatSuccess()
+			}
 			if l.opts.OnCatalogueHint != nil && result.Response.CatalogueVersion != nil {
 				l.opts.OnCatalogueHint(*result.Response.CatalogueVersion)
 			}
@@ -309,6 +321,9 @@ func (l *Loop) Run(ctx context.Context) int {
 			}
 			if l.opts.OnRevocationHints != nil && result.Response.RevocationVersions != nil {
 				l.opts.OnRevocationHints(*result.Response.RevocationVersions)
+			}
+			if l.opts.OnUpdateHint != nil && result.Response.UpdateHint != nil {
+				l.opts.OnUpdateHint(*result.Response.UpdateHint)
 			}
 			if result.SkewDegraded && !skewDegraded {
 				l.logLine("clock skew beyond 300s (degraded)")
@@ -543,6 +558,12 @@ type ServeOptions struct {
 	// OnRevocationHints routes heartbeat revocation-version
 	// hints to the revocation fetch loop (issue #45).
 	OnRevocationHints func(hints RevocationVersions)
+	// OnUpdateHint routes heartbeat update hints to the
+	// signed-update coordinator (amendment F), and
+	// OnHeartbeatSuccess reports each successful exchange to
+	// it for the post-update health marker.
+	OnUpdateHint       func(hint UpdateHint)
+	OnHeartbeatSuccess func()
 	// SerialRevoked, when set, is the shared server-certificate
 	// serial-revocation checker installed in the peer
 	// verifier gate (issue #45 amendment E), judging the
@@ -762,6 +783,8 @@ func Serve(ctx context.Context, opts ServeOptions) int {
 	loopOpts.BeforeHeartbeat = opts.BeforeHeartbeat
 	loopOpts.OnTrustBundleHints = opts.OnTrustBundleHints
 	loopOpts.OnRevocationHints = opts.OnRevocationHints
+	loopOpts.OnUpdateHint = opts.OnUpdateHint
+	loopOpts.OnHeartbeatSuccess = opts.OnHeartbeatSuccess
 	loop, err := NewLoop(holder, provider, auditLog, stderr, loopOpts)
 	if err != nil {
 		serveRefusalLine(stderr, rejection.CodeIdentityInvalid, "internal error: heartbeat loop cannot be built")

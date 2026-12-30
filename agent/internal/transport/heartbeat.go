@@ -15,7 +15,10 @@
 // announced beyond liveness (threat model §5 metadata
 // minimisation). The trust_bundle_versions object (amendment H)
 // carries accepted bundle versions per role, 0 while only
-// bootstrap trust exists.
+// bootstrap trust exists. Signed-update amendment F adds
+// agent_build_number and update_outcome to the request,
+// the signed-update.v1 capability, and the optional
+// update_hint response object (no URL ever).
 package transport
 
 import (
@@ -63,7 +66,37 @@ type heartbeatRequestBody struct {
 	// RevocationVersions is the amendment H field (issue
 	// #45): accepted revocation list_version per role.
 	RevocationVersions revocationVersionsBody `json:"revocation_versions"`
-	SentAt             string                 `json:"sent_at"`
+	// AgentBuildNumber and UpdateOutcome are signed-update
+	// amendment F, after revocation_versions and before
+	// sent_at, in this exact order.
+	AgentBuildNumber uint64 `json:"agent_build_number"`
+	UpdateOutcome    string `json:"update_outcome"`
+	SentAt           string `json:"sent_at"`
+}
+
+// UpdateOutcomeNone and the other pinned heartbeat update
+// outcome values (amendment F). The provider reports the last
+// update outcome; anything outside this set is reported as
+// none.
+const (
+	UpdateOutcomeNone       = "none"
+	UpdateOutcomeStaged     = "staged"
+	UpdateOutcomeHeld       = "held"
+	UpdateOutcomeInstalling = "installing"
+	UpdateOutcomeCommitted  = "committed"
+	UpdateOutcomeRolledBack = "rolled_back"
+	UpdateOutcomeFailed     = "failed"
+	UpdateOutcomeRejected   = "rejected"
+)
+
+func validUpdateOutcome(s string) bool {
+	switch s {
+	case UpdateOutcomeNone, UpdateOutcomeStaged, UpdateOutcomeHeld,
+		UpdateOutcomeInstalling, UpdateOutcomeCommitted, UpdateOutcomeRolledBack,
+		UpdateOutcomeFailed, UpdateOutcomeRejected:
+		return true
+	}
+	return false
 }
 
 // TrustBundleVersions is the amendment H per-role accepted
@@ -111,6 +144,17 @@ type revocationVersionProvider interface {
 	RevocationVersions() RevocationVersions
 }
 
+// updateBuildProvider and updateOutcomeProvider are the
+// optional StatusProvider extensions supplying the signed
+// update build number and last update outcome (amendment F).
+type updateBuildProvider interface {
+	AgentBuildNumber() uint64
+}
+
+type updateOutcomeProvider interface {
+	UpdateOutcome() string
+}
+
 type heartbeatJobs struct {
 	CompletedTotal uint64 `json:"completed_total"`
 	RejectedTotal  uint64 `json:"rejected_total"`
@@ -138,6 +182,17 @@ type HeartbeatResponse struct {
 	// list versions trigger a clamped revocation fetch,
 	// never trust.
 	RevocationVersions *RevocationVersions
+	// UpdateHint, when present, is an advisory signed-update
+	// hint (amendment F): at most a clamped fetch-and-verify
+	// attempt. It carries no URL.
+	UpdateHint *UpdateHint
+}
+
+// UpdateHint is the validated optional update_hint response
+// object: exactly build_number and manifest_sha256.
+type UpdateHint struct {
+	BuildNumber    uint64
+	ManifestSHA256 string
 }
 
 // HeartbeatResult is one successful exchange: the validated
@@ -185,7 +240,7 @@ func (c *Client) Heartbeat(ctx context.Context, provider StatusProvider, started
 	// Amendment H: renewal.v1 and trust-rotation.v1 are
 	// advertised unconditionally once this issue ships.
 	// Issue #45 amendment H adds revocation.v1 likewise.
-	capabilities = append(capabilities, "renewal.v1", "trust-rotation.v1", "revocation.v1")
+	capabilities = append(capabilities, "renewal.v1", "trust-rotation.v1", "revocation.v1", "signed-update.v1")
 	var bundleVersions TrustBundleVersions
 	if versions, ok := provider.(trustBundleVersionProvider); ok {
 		bundleVersions = versions.TrustBundleVersions()
@@ -193,6 +248,16 @@ func (c *Client) Heartbeat(ctx context.Context, provider StatusProvider, started
 	var revocationVersions RevocationVersions
 	if versions, ok := provider.(revocationVersionProvider); ok {
 		revocationVersions = versions.RevocationVersions()
+	}
+	var agentBuild uint64
+	if provider2, ok := provider.(updateBuildProvider); ok {
+		agentBuild = provider2.AgentBuildNumber()
+	}
+	updateOutcome := UpdateOutcomeNone
+	if provider2, ok := provider.(updateOutcomeProvider); ok {
+		if v := provider2.UpdateOutcome(); validUpdateOutcome(v) {
+			updateOutcome = v
+		}
 	}
 	body, err := json.Marshal(heartbeatRequestBody{
 		ProtocolVersion:  "1",
@@ -208,6 +273,8 @@ func (c *Client) Heartbeat(ctx context.Context, provider StatusProvider, started
 		Capabilities:        capabilities,
 		TrustBundleVersions: bundleVersions.body(),
 		RevocationVersions:  revocationVersionsBody(revocationVersions.body()),
+		AgentBuildNumber:    agentBuild,
+		UpdateOutcome:       updateOutcome,
 		SentAt:              now.UTC().Truncate(time.Second).Format(time.RFC3339),
 	})
 	if err != nil || len(body) > maxHeartbeatRequestBytes {
@@ -267,6 +334,12 @@ var heartbeatResponseFields = map[string]bool{
 	"jobs_available":         true,
 	"trust_bundle_versions":  true,
 	"revocation_versions":    true,
+	"update_hint":            true,
+}
+
+var updateHintFields = map[string]bool{
+	"build_number":    true,
+	"manifest_sha256": true,
 }
 
 var trustBundleVersionsFields = map[string]bool{
@@ -346,7 +419,31 @@ func parseHeartbeatResponse(data []byte) (HeartbeatResponse, error) {
 		rv := RevocationVersions(versions)
 		out.RevocationVersions = &rv
 	}
+	if raw, present := fields["update_hint"]; present {
+		hint, ok := parseUpdateHint(raw)
+		if !ok {
+			return HeartbeatResponse{}, violation("update-hint")
+		}
+		out.UpdateHint = &hint
+	}
 	return out, nil
+}
+
+// parseUpdateHint strictly decodes the amendment F hint
+// object: exact field set, build integer 1..999999999, and a
+// 64-lowercase-hex manifest hash. Any defect (including a
+// null hint) is a whole-response protocol violation.
+func parseUpdateHint(raw json.RawMessage) (UpdateHint, bool) {
+	fields, ok := strictObject(raw, updateHintFields)
+	if !ok || len(fields) != len(updateHintFields) {
+		return UpdateHint{}, false
+	}
+	build, ok1 := strictUint64Field(fields["build_number"])
+	hash, ok2 := strictStringField(fields["manifest_sha256"])
+	if !ok1 || !ok2 || build < 1 || build > 999999999 || !isLowerHex64(hash) {
+		return UpdateHint{}, false
+	}
+	return UpdateHint{BuildNumber: build, ManifestSHA256: hash}, true
 }
 
 // parseTrustBundleVersions strictly decodes the amendment H

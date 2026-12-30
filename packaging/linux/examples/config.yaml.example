@@ -1,0 +1,13 @@
+# Sealrun agent configuration — EXAMPLE ONLY.
+#
+# Copy to /etc/sealrun/config.yaml, replace every placeholder
+# with the real provisioning values obtained out of band
+# (server URL and the SHA-256 fingerprint of the server CA
+# root, see docs/configuration.md), and protect the copy as
+# root:sealrun mode 0640. Packages ship this example only:
+# the real config.yaml is an administrator act, never created
+# or edited by a maintainer script.
+version: 1
+server:
+  url: https://sealrun.example.net
+  ca_fingerprint: "0000000000000000000000000000000000000000000000000000000000000000"

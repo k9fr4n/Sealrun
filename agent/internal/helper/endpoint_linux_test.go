@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -101,6 +102,84 @@ func TestForeignStaleSocketNeverUnlinked(t *testing.T) {
 	}
 	if _, err := os.Lstat(cfg.SocketPath); err != nil {
 		t.Fatal("foreign stale socket was unlinked")
+	}
+}
+
+// TestSocketGroupSetUnprivileged (fix D): the helper chgrps
+// its socket to the configured sealrun group while running
+// as the unprivileged dedicated user, via its own uid. The
+// configured group here is a supplementary group of the test
+// process when one exists (the exact installed shape:
+// helper-owned socket, sealrun group), else its primary
+// group. Mode and owner are verified alongside the group,
+// and a normal round-trip still succeeds afterwards.
+func TestSocketGroupSetUnprivileged(t *testing.T) {
+	cfg, clock, controller, _ := baseTestConfig(t)
+	euid := os.Geteuid()
+	desiredGID := uint32(os.Getegid())
+	groups, gerr := os.Getgroups()
+	if gerr != nil {
+		t.Fatal(gerr)
+	}
+	for _, g := range groups {
+		if uint32(g) != desiredGID {
+			desiredGID = uint32(g)
+			break
+		}
+	}
+	cfg.SocketGID = int64(desiredGID)
+	cfg.SocketUID = int64(euid)
+	_, stop := startTestServer(t, cfg)
+	defer stop()
+	info, err := os.Lstat(cfg.SocketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		t.Fatal("socket stat has no Stat_t")
+	}
+	if st.Gid != desiredGID {
+		t.Errorf("socket gid = %d, want configured group %d", st.Gid, desiredGID)
+	}
+	if st.Uid != uint32(euid) {
+		t.Errorf("socket uid = %d, want process euid %d", st.Uid, euid)
+	}
+	if info.Mode().Perm() != 0o660 {
+		t.Errorf("socket mode = %04o, want 0660", info.Mode().Perm())
+	}
+	env := validEnvelope(t, clock, "svc1", nil)
+	req := standardRequest(clock, "svc1", env)
+	conn := dialHelper(t, cfg)
+	resp := roundTrip(t, conn, frameOf(t, req))
+	_ = conn.Close()
+	if resp.Status != "ok" {
+		t.Fatalf("response after chgrp = %+v, want ok", resp)
+	}
+	if controller.callCount() != 1 {
+		t.Fatalf("calls = %d, want 1", controller.callCount())
+	}
+}
+
+// TestSocketGroupNotMemberFailsClosed (fix D): an
+// unprivileged helper that is not a member of the configured
+// socket group cannot chgrp its socket and must fail startup
+// closed, leaving no socket behind. Root can chgrp to any
+// group, so the membership rule is exercised unprivileged
+// only.
+func TestSocketGroupNotMemberFailsClosed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root may chgrp to any group; the membership rule only binds unprivileged helpers")
+	}
+	cfg, _, _, _ := baseTestConfig(t)
+	cfg.SocketGID = int64(os.Getegid()) + 4242
+	cfg.SocketUID = int64(os.Geteuid())
+	if _, err := NewServer(cfg); err == nil || !strings.Contains(err.Error(), "(endpoint)") ||
+		!strings.Contains(err.Error(), "chgrp") {
+		t.Fatalf("err = %v, want (endpoint) chgrp failure", err)
+	}
+	if endpointExists(cfg) {
+		t.Fatal("socket left behind after failed chgrp startup")
 	}
 }
 

@@ -118,9 +118,10 @@ error, OS message, path or service output ever crosses back.
 ## 4. Endpoints and peer authentication
 
 Linux: Unix socket `/run/sealrun-helper/helper.sock`
-(directory created by packaging, `root:sealrun` 0750). The
-helper sets socket mode `0660` explicitly after bind and
-verifies mode/group/owner expectations **before accepting**.
+(directory created by packaging, `sealrun-helper:sealrun`
+0710). The helper sets socket mode `0660` explicitly after
+bind, chowns to (euid, sealrun group), and verifies
+mode/group/owner expectations **before accepting**.
 Peer check immediately after accept, before reading a frame:
 `SO_PEERCRED` uid must equal the `sealrun` agent uid resolved
 at startup from the pinned account name. Root, the helper's
@@ -131,15 +132,16 @@ live helper answers **and** its ownership matches the pin; a
 foreign-owned socket is a startup failure and is never
 unlinked. Second live instance fails startup.
 
-**Socket-ownership tension (named, not hidden):** the pin
-says owner `root:sealrun`, but a dedicated `sealrun-helper`
-user (Q4) cannot chown a socket to root. This issue enforces
-mode `0660` + group `sealrun` + the peer-uid check as the
-walls, attempts/verifies the chown to `root:sealrun` only when
-running as root, and otherwise verifies the owner is the
-helper's own uid. Installed root ownership proof is deferred
-to Linux packaging (#42). The helper never runs as root to
-satisfy the pin, and root ownership is **not** claimed proven.
+**Socket ownership:** a dedicated `sealrun-helper` user
+cannot chown a socket to root, so the ownership pin is
+mode `0660` + group `sealrun` + owner = this process's uid,
+enforced as the walls alongside the peer-uid check. Linux
+packaging (amendment D) makes the unprivileged path work:
+the helper's supplementary `sealrun` membership lets it
+chgrp its socket to `sealrun` while keeping itself as
+owner. Running as root, the helper still chowns to
+`root:sealrun` exactly as before. The helper never runs as
+root to satisfy an ownership pin.
 
 Windows: pipe `\\.\pipe\sealrun-helper`, exactly one instance
 (`FILE_FLAG_FIRST_PIPE_INSTANCE`), remote clients rejected
@@ -253,8 +255,10 @@ lazy-DLL bindings (minimal rights, stop→wait→start→wait, no
 force-kill). Outcomes map in the pipeline to the closed codes
 (`execution_failed` / `execution_timeout` /
 `helper_rejected`); detail never crosses IPC. Until packaging
-(#42/#43) installs the polkit rule / SCM rights, a production
-helper fails closed through those typed outcomes. Tests
+installs the polkit rule (Linux: landed, see
+[`docs/linux-packaging.md`](linux-packaging.md)) / SCM rights
+(Windows sibling), a production helper without its grant
+fails closed through those typed outcomes. Tests
 inject fakes. No `systemctl`, `sc.exe`, shell or `os/exec`
 exists anywhere in helper or client (production or their
 tests). See [`docs/sensitive-commands.md`](sensitive-commands.md).
@@ -313,7 +317,11 @@ End-to-end `service.restart` through a server job and result
 reporting landed in #41 (proven against fakes; see
 [`docs/sensitive-commands.md`](sensitive-commands.md));
 installed service accounts, socket/pipe permissions, and the
-polkit rule / SCM rights/ACLs (#42/#43);
+polkit rule / SCM rights/ACLs (Linux packaging landed —
+accounts, socket permissions, and the polkit rule are
+installed and smoke-tested in containers, with booted-system
+proof deferred per `docs/linux-packaging.md`; Windows ACLs
+remain with the Windows packaging sibling);
 rotation/revocation distribution; audit hash chaining; signed
 update; compromised-agent/server production proof (phase-3
 hardening issue). Known sibling divergences are disclosed in

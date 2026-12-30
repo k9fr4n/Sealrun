@@ -334,3 +334,162 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
         run: |
           "$(go env GOPATH)/bin/staticcheck" ./...
+
+  linux-packages:
+    name: linux-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      primary_version: ${{ steps.versions.outputs.primary }}
+      old_version: ${{ steps.versions.outputs.old }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+
+      - name: Determine package versions
+        id: versions
+        run: |
+          primary="0.1.0"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            primary="${GITHUB_REF_NAME#v}"
+          fi
+          old="0.0.9"
+          if printf '%s' "$primary" | grep -q '[^0-9A-Za-z.+_~]'; then
+            echo "invalid package version: $primary" >&2
+            exit 1
+          fi
+          if [ "$(printf '%s\n%s\n' "$old" "$primary" | sort -V | head -n 1)" != "$old" ] || [ "$primary" = "$old" ]; then
+            echo "primary version must be newer than smoke-old version: primary=$primary old=$old" >&2
+            exit 1
+          fi
+          echo "primary=$primary" >> "$GITHUB_OUTPUT"
+          echo "old=$old" >> "$GITHUB_OUTPUT"
+          echo "primary=$primary old=$old"
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-deb rpm shellcheck
+
+      - name: Static packaging checks
+        env:
+          REQUIRE_SHELLCHECK: "1"
+        run: packaging/linux/check-sources.sh
+
+      - name: Build binaries
+        env:
+          PRIMARY_VERSION: ${{ steps.versions.outputs.primary }}
+          OLD_VERSION: ${{ steps.versions.outputs.old }}
+        run: |
+          build_one() {
+            version="$1"
+            arch="$2"
+            dest="$3"
+            mkdir -p "$dest"
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
+              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
+              -o "$dest/sealrun" ./agent/cmd/sealrun
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
+              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
+              -o "$dest/sealrun-helper" ./agent/cmd/sealrun-helper
+          }
+          build_one "$PRIMARY_VERSION" amd64 "dist-bin/$PRIMARY_VERSION/amd64"
+          build_one "$PRIMARY_VERSION" arm64 "dist-bin/$PRIMARY_VERSION/arm64"
+          build_one "$OLD_VERSION" amd64 "dist-bin/$OLD_VERSION/amd64"
+
+      - name: Validate example configuration
+        env:
+          PRIMARY_VERSION: ${{ steps.versions.outputs.primary }}
+        run: |
+          "dist-bin/$PRIMARY_VERSION/amd64/sealrun" config validate \
+            --config packaging/linux/examples/config.yaml.example
+
+      - name: Build packages
+        env:
+          PRIMARY_VERSION: ${{ steps.versions.outputs.primary }}
+          OLD_VERSION: ${{ steps.versions.outputs.old }}
+        run: |
+          packaging/linux/build-packages.sh "$PRIMARY_VERSION" "dist-bin/$PRIMARY_VERSION" dist-packages
+          packaging/linux/build-packages.sh "$OLD_VERSION" "dist-bin/$OLD_VERSION" dist-smoke-old amd64
+
+      - name: Check artefacts
+        env:
+          PRIMARY_VERSION: ${{ steps.versions.outputs.primary }}
+          OLD_VERSION: ${{ steps.versions.outputs.old }}
+        run: |
+          packaging/linux/check-artefacts.sh dist-packages "$PRIMARY_VERSION"
+          packaging/linux/check-artefacts.sh dist-smoke-old "$OLD_VERSION" amd64
+
+      - name: Upload primary packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sealrun-packages-${{ steps.versions.outputs.primary }}
+          path: dist-packages
+          if-no-files-found: error
+
+      - name: Upload smoke-old packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sealrun-smoke-old-${{ steps.versions.outputs.old }}
+          path: dist-smoke-old
+          if-no-files-found: error
+
+  linux-smoke:
+    name: linux-smoke (${{ matrix.name }})
+    needs: linux-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: debian
+            image: debian:trixie
+            family: deb
+          - name: ubuntu
+            image: ubuntu:24.04
+            family: deb
+          - name: fedora
+            image: fedora:latest
+            family: rpm
+          - name: rocky
+            image: rockylinux/rockylinux:9
+            family: rpm
+          - name: tarball-debian
+            image: debian:trixie
+            family: tarball
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download primary packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sealrun-packages-${{ needs.linux-packages.outputs.primary_version }}
+          path: dist-packages
+
+      - name: Download smoke-old packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sealrun-smoke-old-${{ needs.linux-packages.outputs.old_version }}
+          path: dist-smoke-old
+
+      - name: Smoke test in container
+        env:
+          PRIMARY_VERSION: ${{ needs.linux-packages.outputs.primary_version }}
+          OLD_VERSION: ${{ needs.linux-packages.outputs.old_version }}
+        run: |
+          docker run --rm --platform linux/amd64 \
+            -v "$PWD/dist-packages:/artifacts:ro" \
+            -v "$PWD/dist-smoke-old:/artifacts-old:ro" \
+            -v "$PWD:/repo:ro" \
+            -e PRIMARY_VERSION="$PRIMARY_VERSION" \
+            -e OLD_VERSION="$OLD_VERSION" \
+            "${{ matrix.image }}" \
+            bash /repo/packaging/linux/smoke/smoke.sh "${{ matrix.family }}" amd64

@@ -123,8 +123,9 @@ func HelperStateDir() (string, error) {
 
 // HelperSocketPath returns the pinned Linux Unix socket path
 // /run/sealrun-helper/helper.sock (the directory is created by
-// packaging with owner root:sealrun and mode 0750). On Windows the
-// helper endpoint is the named pipe in
+// packaging with owner sealrun-helper:sealrun and mode 0710;
+// the socket itself is 0660 sealrun-helper:sealrun). On Windows
+// the helper endpoint is the named pipe in
 // github.com/k9fr4n/sealrun/agent/internal/helperipc, so this
 // returns the Linux path only on Linux.
 func HelperSocketPath() (string, error) {

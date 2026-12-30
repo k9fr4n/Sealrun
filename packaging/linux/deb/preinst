@@ -1,0 +1,25 @@
+#!/bin/sh
+# Sealrun preinst: refuse downgrades. State and replay
+# formats only move forward; a silent downgrade could
+# resurrect spent authorisations. The @SEALRUN_VERSION@
+# token is substituted by build-packages.sh.
+set -e
+
+case "$1" in
+    install|upgrade)
+        if [ "$1" = "upgrade" ] && [ -n "$2" ]; then
+            if dpkg --compare-versions "@SEALRUN_VERSION@" lt "$2"; then
+                echo "sealrun: downgrade refused: installed version $2 is newer than @SEALRUN_VERSION@" >&2
+                exit 1
+            fi
+        fi
+        ;;
+    abort-upgrade)
+        ;;
+    *)
+        echo "preinst called with unknown argument \`$1'" >&2
+        exit 1
+        ;;
+esac
+
+exit 0

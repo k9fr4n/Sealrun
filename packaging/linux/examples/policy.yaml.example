@@ -1,0 +1,24 @@
+# Sealrun local policy — EXAMPLE ONLY.
+#
+# Copy to /etc/sealrun/policy.yaml, edit it as the machine
+# owner intends, and protect the copy as root:sealrun mode
+# 0640. Local policy is a veto that can only restrict: it
+# never grants a server anything. The safe starting point
+# below is read-only with no sensitive operation allowed.
+#
+# Before any service.restart can execute, all of these must
+# hold: mode operate, service.restart in allowed_commands,
+# the exact service name in sensitive_services (bare unit
+# name without the .service suffix, no wildcards), a valid
+# operator authorisation, and the helper's own allowlist.
+# Absent sensitive_services means empty: nothing restarts.
+# See docs/linux-packaging.md and docs/sensitive-commands.md.
+version: 1
+mode: read-only
+allowed_commands:
+  - system.info
+limits:
+  max_parallel_jobs: 1
+  default_timeout_seconds: 30
+  max_timeout_seconds: 300
+  max_output_bytes: 1048576

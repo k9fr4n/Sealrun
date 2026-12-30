@@ -78,9 +78,11 @@ type Config struct {
 	// owner/group for the ownership pin; -1 disables that
 	// half of the check (internal tests that cannot chown).
 	// Production sets the group half always and the owner
-	// half to root when running as root, else to its own uid
-	// (see docs/privileged-helper.md for the deferred
-	// root-ownership proof).
+	// half to root when running as root, else to its own uid.
+	// At bind time the helper chowns to (euid, SocketGID):
+	// root therefore still lands on root:sealrun, while the
+	// unprivileged helper chgrps the socket to its
+	// supplementary sealrun group (Linux packaging fix D).
 	SocketUID int64
 	SocketGID int64
 

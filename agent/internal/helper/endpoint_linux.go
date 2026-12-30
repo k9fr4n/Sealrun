@@ -2,18 +2,20 @@
 // explicit mode 0660 and peer verification by SO_PEERCRED
 // (issue #40).
 //
-// Ownership, honestly: the pin is owner root:sealrun, mode
-// 0660. A helper running as the dedicated sealrun-helper user
-// cannot chown the socket to root, so this code sets the mode
-// explicitly, attempts the chown to root:sealrun only when
-// running as root, and always verifies the resulting group
-// (when a group expectation is configured) and mode before
-// accepting. Root ownership proof for the installed layout is
-// deferred to Linux packaging (#42) with this tension named;
-// the enforced walls here are mode 0660, group sealrun, and
-// the peer-uid check. The helper never runs as root merely to
-// satisfy the pin, and never claims root ownership it did not
-// establish.
+// Ownership, honestly: the pin is mode 0660, group sealrun.
+// A helper running as the dedicated sealrun-helper user
+// cannot chown the socket to root, so it chgrps the socket to
+// its supplementary sealrun group instead (Linux packaging
+// fix D): an owner may set the group to any group it belongs
+// to, and the helper's membership is exactly what makes this
+// work without root. When running as root the behaviour is
+// the merged one, unchanged: chown to root:sealrun. Either
+// way the mode, group and (when configured) owner are
+// verified before accepting, and a failed chgrp/chown fails
+// startup closed. The enforced walls here are mode 0660,
+// group sealrun, and the peer-uid check. The helper never
+// runs as root merely to satisfy an ownership pin, and never
+// claims root ownership it did not establish.
 package helper
 
 import (
@@ -132,18 +134,28 @@ func (s *Server) listenEndpoint() (endpointListener, error) {
 		cleanup()
 		return nil, fmt.Errorf("socket listener has unexpected type")
 	}
-	// Mode 0660 explicitly, then chown root:sealrun when root,
-	// then verify — all before Serve accepts anything.
+	// Mode 0660 explicitly, then ownership — all before Serve
+	// accepts anything. Owner is this process's euid, which
+	// is 0 exactly on the root path, so one chown covers both
+	// pinned behaviours: root chowns to root:sealrun as
+	// merged, and the unprivileged helper chgrps to the
+	// sealrun group it holds as a supplementary membership
+	// (fix D) while keeping itself as owner. A group the
+	// process does not belong to fails here, closed.
 	if err := os.Chmod(socketPath, 0o660); err != nil {
 		_ = unixLn.Close()
 		cleanup()
 		return nil, fmt.Errorf("cannot set socket mode 0660")
 	}
-	if os.Geteuid() == 0 && s.cfg.SocketGID >= 0 {
-		if err := os.Chown(socketPath, 0, int(s.cfg.SocketGID)); err != nil {
+	if s.cfg.SocketGID >= 0 {
+		owner := os.Geteuid()
+		if err := os.Chown(socketPath, owner, int(s.cfg.SocketGID)); err != nil {
 			_ = unixLn.Close()
 			cleanup()
-			return nil, fmt.Errorf("cannot chown socket to root:sealrun")
+			if owner == 0 {
+				return nil, fmt.Errorf("cannot chown socket to root:sealrun")
+			}
+			return nil, fmt.Errorf("cannot chgrp socket to the sealrun group")
 		}
 	}
 	info, err := os.Lstat(socketPath)

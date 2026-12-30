@@ -51,11 +51,12 @@ func ProductionConfig() (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("agent gid is malformed")
 	}
-	// Ownership pin, as far as the running identity permits:
-	// group sealrun always; owner root when running as root,
-	// otherwise this process's uid (a dedicated helper user
-	// cannot chown to root — installed root ownership proof
-	// is deferred to Linux packaging, #42).
+	// Ownership pin: group sealrun always. The owner half is
+	// root when running as root (the merged root path), else
+	// this process's uid: the dedicated helper user chgrps
+	// its socket to sealrun through its supplementary group
+	// membership (Linux packaging fix D) instead of chasing
+	// root ownership it cannot obtain.
 	socketUID := int64(os.Geteuid())
 	if os.Geteuid() == 0 {
 		socketUID = 0

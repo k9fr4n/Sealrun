@@ -1,0 +1,16 @@
+Package: sealrun
+Version: @SEALRUN_VERSION@
+Section: admin
+Priority: optional
+Architecture: @SEALRUN_ARCH@
+Maintainer: k9fr4n <franck.sallet@gmail.com>
+Depends: systemd, polkitd
+Description: Sealrun agent and privileged helper
+ Sealrun is a lightweight agent for system inventory and
+ remote operations. The unprivileged agent talks outbound
+ only; sensitive operations go through the separate
+ sealrun-helper binary under a dedicated account and one
+ narrow polkit grant. See docs/linux-packaging.md in the
+ repository. This package ships examples only: real
+ configuration, policy, and trust anchors are administrator
+ provisioned and are never created by maintainer scripts.

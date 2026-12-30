@@ -1,0 +1,14 @@
+etc/sealrun-helper/allowlist.json.example
+etc/sealrun-helper/operator-trust.json.example
+etc/sealrun/config.yaml.example
+etc/sealrun/operator-trust.json.example
+etc/sealrun/policy.yaml.example
+lib/systemd/system/sealrun-helper.service
+lib/systemd/system/sealrun.service
+usr/bin/sealrun
+usr/bin/sealrun-helper
+usr/lib/sysusers.d/sealrun.conf
+usr/lib/tmpfiles.d/sealrun.conf
+usr/share/doc/sealrun/LICENSE
+usr/share/doc/sealrun/linux-packaging.md
+usr/share/polkit-1/rules.d/50-sealrun-helper.rules

@@ -84,13 +84,7 @@ type trustBundleVersionsBody struct {
 }
 
 func (v TrustBundleVersions) body() trustBundleVersionsBody {
-	return trustBundleVersionsBody{
-		Catalogue:  v.Catalogue,
-		JobSigning: v.JobSigning,
-		Operator:   v.Operator,
-		Update:     v.Update,
-		CA:         v.CA,
-	}
+	return trustBundleVersionsBody(v)
 }
 
 // trustBundleVersionProvider is the optional StatusProvider

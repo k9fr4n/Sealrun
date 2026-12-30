@@ -92,6 +92,12 @@ type Config struct {
 	// ReadOnlyOK, when set, gates execution start inside
 	// the revocation read-only grace bound (issue #45).
 	ReadOnlyOK func() bool
+	// TrustStoreFunc, when set, supplies the effective
+	// catalogue trust store per execution (managed mode:
+	// the rotation-wired effective anchor set, accepted
+	// bundles included). Nil keeps the bootstrap-directory
+	// loader exactly as merged (standalone mode).
+	TrustStoreFunc func() (*catalogue.TrustStore, error)
 }
 
 // ResultError is the envelope error object, present only when the status
@@ -178,6 +184,18 @@ type Runner struct {
 // New constructs a runner from cfg.
 func New(cfg Config) *Runner {
 	return &Runner{cfg: cfg}
+}
+
+// loadTrustStore resolves the catalogue trust store for one
+// execution: the configured effective-store provider when
+// set (managed mode, rotation bundles included), else the
+// bootstrap trust directory loader (standalone semantics,
+// unchanged).
+func (r *Runner) loadTrustStore() (*catalogue.TrustStore, error) {
+	if r.cfg.TrustStoreFunc != nil {
+		return r.cfg.TrustStoreFunc()
+	}
+	return catalogue.LoadTrustStore(r.cfg.TrustDir)
 }
 
 func (r *Runner) goos() string {
@@ -548,7 +566,7 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 	if err := os.MkdirAll(r.cfg.StateDir, 0o700); err != nil {
 		return rejected(rejection.CodeCatalogueStateInvalid)
 	}
-	trustStore, trustErr := catalogue.LoadTrustStore(r.cfg.TrustDir)
+	trustStore, trustErr := r.loadTrustStore()
 	if trustErr != nil {
 		switch rejection.CodeOf(trustErr) {
 		case rejection.CodeTrustStoreInvalid:

@@ -182,6 +182,13 @@ func verify(raw []byte, anchors *AnchorStore, binding Binding, now time.Time, en
 	if anchor.Revoked {
 		return nil, fail(codeTrustAnchorRevoked, "")
 	}
+	// Amendment E window: an anchor not yet valid, past
+	// not_after, or retiring past its retire_after authorises
+	// nothing (zero grace, unknown-key surface). The helper
+	// enforces the identical rule through this shared core.
+	if !anchor.ValidAt(now) {
+		return nil, fail(codeUnknownKey, "")
+	}
 	// Step 16: Ed25519 over the PAE of the exact decoded payload.
 	if len(anchor.PublicKey) != ed25519.PublicKeySize ||
 		!ed25519.Verify(anchor.PublicKey, PAE(env.PayloadType, env.Payload), env.Signature) {

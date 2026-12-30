@@ -812,6 +812,13 @@ var refHeartbeatFields = map[string]bool{
 	"protocol_version": true, "machine_id": true, "agent_version": true,
 	"catalogue_version": true, "uptime_seconds": true, "jobs": true,
 	"capabilities": true, "sent_at": true,
+	// Issue #44 amendment H.
+	"trust_bundle_versions": true,
+}
+
+var refTrustBundleVersionFields = map[string]bool{
+	"catalogue": true, "job_signing": true, "operator": true,
+	"update": true, "ca": true,
 }
 
 type refHeartbeatResponse struct {
@@ -841,7 +848,21 @@ func (s *refServer) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	proto, _ := refStringField(fields["protocol_version"])
 	bodyMachine, _ := refStringField(fields["machine_id"])
 	catVersion, catOK := refIntField(fields["catalogue_version"])
-	if proto != "1" || !catOK || catVersion < 0 {
+	// Amendment H: trust_bundle_versions is a required
+	// exact five-role unsigned object.
+	tbvFields, tbvOK := refStrictObject(fields["trust_bundle_versions"], refTrustBundleVersionFields)
+	if tbvOK && len(tbvFields) == len(refTrustBundleVersionFields) {
+		for _, name := range []string{"catalogue", "job_signing", "operator", "update", "ca"} {
+			v, ok := refIntField(tbvFields[name])
+			if !ok || v < 0 {
+				tbvOK = false
+				break
+			}
+		}
+	} else {
+		tbvOK = false
+	}
+	if proto != "1" || !catOK || catVersion < 0 || !tbvOK {
 		s.noteRequest(r.Method, "/v1/heartbeat", machineID, http.StatusBadRequest)
 		s.writeError(w, http.StatusBadRequest, "job_invalid", "malformed heartbeat")
 		return

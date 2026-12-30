@@ -26,6 +26,10 @@ const (
 	enrolmentFileName = "enrolment.json"
 	clientCertName    = "client.crt"
 	caBundleName      = "ca-bundle.pem"
+	// currentJSONName is the identity generation authority
+	// file (amendment C dual-read gate; owned by the
+	// identity package, named here only for the stat).
+	currentJSONName = "current.json"
 )
 
 const (
@@ -173,7 +177,16 @@ func checkExisting(stateDir string) (enrolmentStatus, identity.Identity, error) 
 	if !ok {
 		return enrolmentCorrupt, id, nil
 	}
-	if md.MachineID != id.MachineID || md.MachineFingerprint != id.Fingerprint {
+	// Amendment C dual-read gate: once identity/current.json
+	// exists it alone is authoritative for fingerprint and
+	// certificate window; the legacy enrolment bindings are
+	// checked only while it is absent.
+	_, statErr := os.Lstat(filepath.Join(paths.IdentityDir(stateDir), currentJSONName))
+	currentExists := statErr == nil
+	if md.MachineID != id.MachineID {
+		return enrolmentCorrupt, id, nil
+	}
+	if !currentExists && md.hasLegacy && md.legacyFingerprint != id.Fingerprint {
 		return enrolmentCorrupt, id, nil
 	}
 	bundle, ok := parsePEMCertificates(bundleBytes, 8)
@@ -188,10 +201,10 @@ func checkExisting(stateDir string) (enrolmentStatus, identity.Identity, error) 
 		return enrolmentCorrupt, id, nil
 	}
 	cert := certs[0]
-	if !certBindsIdentity(cert, id) {
+	if !currentExists && !certBindsIdentity(cert, id) {
 		return enrolmentCorrupt, id, nil
 	}
-	if cert.NotAfter.UTC().Format(time.RFC3339) != md.CertificateNotAfter {
+	if !currentExists && md.hasLegacy && cert.NotAfter.UTC().Format(time.RFC3339) != md.legacyNotAfter {
 		return enrolmentCorrupt, id, nil
 	}
 	if !verifyChainAtIssuance(cert, bundle) {
@@ -220,8 +233,13 @@ func readArtefact(path string, maxBytes int64) ([]byte, bool) {
 	return data, true
 }
 
-// enrolmentFile is the on-disk enrolment.json metadata: exactly
-// these fields, in this order, strict JSON.
+// enrolmentFile is the on-disk enrolment.json metadata:
+// exactly the seven static fields, in this order, strict
+// JSON (amendment C). The legacy nine-field form is still
+// read (see parseEnrolmentJSON): its machine_fingerprint and
+// certificate_not_after values land in the unexported legacy
+// fields, are format-validated, and are binding-checked only
+// while identity/current.json is absent.
 type enrolmentFile struct {
 	ProtocolVersion     string `json:"protocol_version"`
 	MachineID           string `json:"machine_id"`
@@ -229,9 +247,11 @@ type enrolmentFile struct {
 	CAFingerprint       string `json:"ca_fingerprint"`
 	JobSigningPublicKey string `json:"job_signing_public_key"`
 	JobSigningKeyID     string `json:"job_signing_key_id"`
-	MachineFingerprint  string `json:"machine_fingerprint"`
 	EnrolledAt          string `json:"enrolled_at"`
-	CertificateNotAfter string `json:"certificate_not_after"`
+
+	legacyFingerprint string
+	legacyNotAfter    string
+	hasLegacy         bool
 }
 
 var enrolmentFileFields = map[string]bool{
@@ -241,9 +261,20 @@ var enrolmentFileFields = map[string]bool{
 	"ca_fingerprint":         true,
 	"job_signing_public_key": true,
 	"job_signing_key_id":     true,
-	"machine_fingerprint":    true,
 	"enrolled_at":            true,
-	"certificate_not_after":  true,
+	// Legacy nine-field form (dual-read, amendment C).
+	"machine_fingerprint":   true,
+	"certificate_not_after": true,
+}
+
+var enrolmentStaticFields = []string{
+	"protocol_version",
+	"machine_id",
+	"server_url",
+	"ca_fingerprint",
+	"job_signing_public_key",
+	"job_signing_key_id",
+	"enrolled_at",
 }
 
 // parseEnrolmentJSON strictly parses and validates enrolment.json
@@ -252,7 +283,18 @@ var enrolmentFileFields = map[string]bool{
 // bundle is checkExisting's job.
 func parseEnrolmentJSON(data []byte) (enrolmentFile, bool) {
 	fields, ok := strictObject(data, enrolmentFileFields)
-	if !ok || len(fields) != len(enrolmentFileFields) {
+	if !ok {
+		return enrolmentFile{}, false
+	}
+	for _, name := range enrolmentStaticFields {
+		if _, present := fields[name]; !present {
+			return enrolmentFile{}, false
+		}
+	}
+	_, hasFingerprint := fields["machine_fingerprint"]
+	_, hasNotAfter := fields["certificate_not_after"]
+	if hasFingerprint != hasNotAfter {
+		// Exactly one legacy field is neither pinned form.
 		return enrolmentFile{}, false
 	}
 	get := func(name string) (string, bool) {
@@ -286,20 +328,26 @@ func parseEnrolmentJSON(data []byte) (enrolmentFile, bool) {
 	if hex.EncodeToString(sum[:]) != md.JobSigningKeyID {
 		return enrolmentFile{}, false
 	}
-	if md.MachineFingerprint, ok1 = get("machine_fingerprint"); !ok1 || !isLowerHex64(md.MachineFingerprint) {
-		return enrolmentFile{}, false
-	}
 	if md.EnrolledAt, ok1 = get("enrolled_at"); !ok1 {
 		return enrolmentFile{}, false
 	}
 	if _, ok := parseStrictUTC(md.EnrolledAt); !ok {
 		return enrolmentFile{}, false
 	}
-	if md.CertificateNotAfter, ok1 = get("certificate_not_after"); !ok1 {
-		return enrolmentFile{}, false
-	}
-	if _, ok := parseStrictUTC(md.CertificateNotAfter); !ok {
-		return enrolmentFile{}, false
+	if hasFingerprint {
+		// Legacy nine-field form: format-validate only here;
+		// binding is checkExisting's job, gated on
+		// current.json absence (amendment C).
+		md.hasLegacy = true
+		if md.legacyFingerprint, ok1 = get("machine_fingerprint"); !ok1 || !isLowerHex64(md.legacyFingerprint) {
+			return enrolmentFile{}, false
+		}
+		if md.legacyNotAfter, ok1 = get("certificate_not_after"); !ok1 {
+			return enrolmentFile{}, false
+		}
+		if _, ok := parseStrictUTC(md.legacyNotAfter); !ok {
+			return enrolmentFile{}, false
+		}
 	}
 	return md, true
 }

@@ -116,7 +116,7 @@ func (s *resultRecordSource) ListUnacknowledged() ([]results.RecordView, error) 
 // HTTP error statuses are returned as responses for the results
 // response table to classify.
 type transportResultPoster struct {
-	client *transport.Client
+	client transport.ClientOps
 }
 
 func (p *transportResultPoster) PostResult(ctx context.Context, jobID string, envelope []byte) (results.Response, error) {
@@ -174,18 +174,23 @@ func resultAuditAppender(w transport.AuditWriter) results.AuditAppend {
 // preflight; a key that cannot sign fails construction here as
 // defence in depth (the pinned exit-3 path is preflight).
 func buildTransmitter(deps transport.ServeDeps, pre *managedPreflight, onFetchPause func(bool)) (*results.Transmitter, error) {
+	// Amendment I: signing key and queue signer keys come
+	// from the atomic holder per operation when wired.
+	wiring := newRotationWiring(deps, pre)
 	return results.NewTransmitter(results.Config{
-		QueueDir:     filepath.Join(deps.StateDir, results.DirName),
-		MachineID:    pre.machineID,
-		SigningKey:   pre.identity.PrivateKey,
-		Poster:       &transportResultPoster{client: deps.Client},
-		Source:       &resultRecordSource{store: pre.store},
-		Ack:          pre.store.MarkResultAcked,
-		AuditAppend:  resultAuditAppender(deps.Audit),
-		AgentVersion: buildinfo.Version,
-		Stderr:       deps.Stderr,
-		Now:          deps.Now,
-		BackoffRand:  deps.BackoffRand,
-		OnFetchPause: onFetchPause,
+		QueueDir:         filepath.Join(deps.StateDir, results.DirName),
+		MachineID:        pre.machineID,
+		SigningKey:       pre.identity.PrivateKey,
+		SignerProvider:   wiring.signerProvider,
+		QueuePubProvider: wiring.queuePubProvider,
+		Poster:           &transportResultPoster{client: deps.Client},
+		Source:           &resultRecordSource{store: pre.store},
+		Ack:              pre.store.MarkResultAcked,
+		AuditAppend:      resultAuditAppender(deps.Audit),
+		AgentVersion:     buildinfo.Version,
+		Stderr:           deps.Stderr,
+		Now:              deps.Now,
+		BackoffRand:      deps.BackoffRand,
+		OnFetchPause:     onFetchPause,
 	})
 }

@@ -93,6 +93,55 @@
           "default": {"description": "Server fault", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}}
         }
       }
+    },
+    "/v1/renew": {
+      "post": {
+        "operationId": "renew",
+        "summary": "Machine certificate renewal with identity-key rotation",
+        "description": "Fresh-key CSR plus two-signature proof of possession over the pinned machine-certificate mTLS channel. The server is a courier here too: it can only issue for the CSR key and the enrolled machine_id the proof binds.",
+        "security": [
+          {
+            "machineCertificate": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "./schemas/renewal-request.json"}}}
+        },
+        "responses": {
+          "200": {"description": "Renewed leaf and chain issued for the CSR key", "content": {"application/json": {"schema": {"$ref": "./schemas/renewal-response.json"}}}},
+          "400": {"description": "Malformed renewal request or proof", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}},
+          "404": {"description": "Renewal unsupported by this server; the agent keeps operating on the current certificate until expiry", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}},
+          "409": {"description": "Certificate revoked (error code certificate_revoked); the agent stops fail-closed instead of retrying", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}},
+          "default": {"description": "Server fault", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}}
+        }
+      }
+    },
+    "/v1/trust-anchors": {
+      "get": {
+        "operationId": "trustAnchors",
+        "summary": "Fetch rotated trust-anchor bundles (server is courier only)",
+        "description": "One DSSE bundle per role the server currently carries, each signed by the current key of its own role. Withholding a bundle is delay, never forgery; acceptance requires a locally trusted same-role signer and a monotonic bundle_version.",
+        "security": [
+          {
+            "machineCertificate": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {"type": "string"}
+          }
+        ],
+        "responses": {
+          "200": {"description": "Role bundles currently carried", "content": {"application/json": {"schema": {"$ref": "./schemas/trust-anchors-response.json"}}}},
+          "304": {"description": "Not modified (ETag current); empty body"},
+          "404": {"description": "Trust-anchor courier unsupported by this server; current material stays in force", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}},
+          "default": {"description": "Server fault", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}}
+        }
+      }
     }
   },
   "components": {
@@ -104,7 +153,9 @@
       "JobPayload": {"$ref": "./schemas/job-payload.json"},
       "ResultPayload": {"$ref": "./schemas/result-payload.json"},
       "OperatorAuthorisationEnvelope": {"$ref": "./schemas/operator-authorisation-envelope.json"},
-      "OperatorAuthorisationPayload": {"$ref": "./schemas/operator-authorisation-payload.json"}
+      "OperatorAuthorisationPayload": {"$ref": "./schemas/operator-authorisation-payload.json"},
+      "IdentityRotationProof": {"$ref": "./schemas/identity-rotation-proof.json"},
+      "TrustBundlePayload": {"$ref": "./schemas/trust-bundle-payload.json"}
     }
   }
 }

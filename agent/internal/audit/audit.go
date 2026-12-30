@@ -63,6 +63,19 @@ const (
 	// from the catalogue/job signers on delivery entries); see
 	// docs/audit-log.md and docs/result-transmission.md.
 	EventResultTransmission = "result_transmission"
+	// Certificate renewal and trust-anchor rotation events
+	// (phase 3, issue #44 amendment G): exactly these seven
+	// values are added to the closed enum. Like enrolment
+	// events they require empty job_id/command_id; status uses
+	// the merged success/rejected vocabulary and
+	// catalogue_version stays 0 (never a bundle version).
+	EventCertificateRenewal      = "certificate_renewal"
+	EventIdentityRotation        = "identity_rotation"
+	EventTrustRotationCatalogue  = "trust_rotation_catalogue"
+	EventTrustRotationJobSigning = "trust_rotation_job_signing"
+	EventTrustRotationOperator   = "trust_rotation_operator"
+	EventTrustRotationUpdate     = "trust_rotation_update"
+	EventTrustRotationCA         = "trust_rotation_ca"
 )
 
 // Config carries the rotation limits for a Log.
@@ -135,6 +148,13 @@ var emptyShapeRejectionCodes = map[string]bool{
 	"job_invalid":                 true,
 	"job_unknown_key":             true,
 	"job_signature_invalid":       true,
+	// Issue #44 amendment G completions: rotation rejections
+	// carry the same empty job_id/command_id shape.
+	"trust_anchor_revoked":               true,
+	"certificate_revoked":                true,
+	"operator_authorisation_unknown_key": true,
+	"operator_authorisation_invalid":     true,
+	"update_invalid":                     true,
 }
 
 // validateEvent is the defence-in-depth check pinned for Write.
@@ -186,6 +206,18 @@ func validateEvent(ev Event) error {
 		}
 		if ev.CommandID != "" {
 			return errors.New("audit: command_id must be empty for enrolment events")
+		}
+	case EventCertificateRenewal, EventIdentityRotation,
+		EventTrustRotationCatalogue, EventTrustRotationJobSigning,
+		EventTrustRotationOperator, EventTrustRotationUpdate,
+		EventTrustRotationCA:
+		// Rotation entries carry empty job_id/command_id by
+		// the pinned audit extension (issue #44 amendment G).
+		if ev.JobID != "" {
+			return errors.New("audit: job_id must be empty for rotation events")
+		}
+		if ev.CommandID != "" {
+			return errors.New("audit: command_id must be empty for rotation events")
 		}
 	default:
 		return errors.New("audit: event is not a known value")

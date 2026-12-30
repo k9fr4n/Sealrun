@@ -35,6 +35,11 @@ type artefactFile struct {
 // persistence is reported plainly (exit 1, audit_unavailable)
 // and never claimed as audited success.
 func persistAndFinish(opts Options, in exchangeInput, validated validatedResponse) Result {
+	// Amendment C: enrolment.json carries static fields
+	// only. machine_fingerprint and certificate_not_after
+	// are no longer written; identity generation and the
+	// certificate window are authoritative in
+	// identity/current.json once migration/rotation applies.
 	md := enrolmentFile{
 		ProtocolVersion:     "1",
 		MachineID:           in.id.MachineID,
@@ -42,9 +47,7 @@ func persistAndFinish(opts Options, in exchangeInput, validated validatedRespons
 		CAFingerprint:       opts.Config.Server.CAFingerprint,
 		JobSigningPublicKey: validated.jobSigningPublicKey,
 		JobSigningKeyID:     validated.jobKeyID,
-		MachineFingerprint:  in.id.Fingerprint,
 		EnrolledAt:          opts.now().UTC().Format(time.RFC3339),
-		CertificateNotAfter: validated.certNotAfter,
 	}
 	jsonBytes, err := json.Marshal(md)
 	if err != nil {

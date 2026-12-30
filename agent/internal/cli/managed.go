@@ -38,10 +38,12 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/policy"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/k9fr4n/sealrun/agent/internal/renewal"
 	"github.com/k9fr4n/sealrun/agent/internal/results"
 	"github.com/k9fr4n/sealrun/agent/internal/runner"
 	"github.com/k9fr4n/sealrun/agent/internal/servicerestart"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
+	"github.com/k9fr4n/sealrun/agent/internal/trustsync"
 	"github.com/k9fr4n/sealrun/agent/internal/winservice"
 )
 
@@ -638,6 +640,11 @@ type managedLoop struct {
 	store       *jobstate.Store
 	pruneEvery  time.Duration
 	transmitter *results.Transmitter
+	// Issue #44 rotation loops (nil when no holder could
+	// be built, e.g. direct test construction).
+	renewal *renewal.Manager
+	trust   *trustsync.Loop
+	wiring  *rotationWiring
 
 	// fetchPaused is driven by the transmitter (queue full,
 	// authentication pause, invalid queue state, audit-append
@@ -675,6 +682,23 @@ func (l *managedLoop) JobCounters() (completed, rejected, failed uint64) {
 }
 
 func (l *managedLoop) OnCatalogueHint(hint uint64) { l.syncer.OnCatalogueHint(hint) }
+
+// TrustBundleVersions supplies accepted bundle versions
+// for the heartbeat request (amendment H).
+func (l *managedLoop) TrustBundleVersions() transport.TrustBundleVersions {
+	if l.wiring == nil {
+		return transport.TrustBundleVersions{}
+	}
+	return l.wiring.bundleVersions()
+}
+
+// OnTrustBundleHints forwards heartbeat bundle-version
+// hints to the trust-anchor fetch loop (clamped there).
+func (l *managedLoop) OnTrustBundleHints(hints transport.TrustBundleVersions) {
+	if l.trust != nil {
+		l.trust.OnTrustBundleHints(hints)
+	}
+}
 
 // OperatorAuthorisationAdvertised reports the phase-3 heartbeat
 // capability hint from the poller (non-revoked operator anchor
@@ -728,6 +752,23 @@ func (l *managedLoop) Run(ctx context.Context) {
 			l.transmitter.Run(ctx)
 		}()
 	}
+	// Issue #44 rotation loops beside the others under the
+	// same shutdown context.
+	var renewalDone, trustDone chan struct{}
+	if l.renewal != nil {
+		renewalDone = make(chan struct{})
+		go func() {
+			defer close(renewalDone)
+			l.renewal.Run(ctx)
+		}()
+	}
+	if l.trust != nil {
+		trustDone = make(chan struct{})
+		go func() {
+			defer close(trustDone)
+			l.trust.Run(ctx)
+		}()
+	}
 	supervisorDone := make(chan struct{})
 	go func() {
 		defer close(supervisorDone)
@@ -738,6 +779,12 @@ func (l *managedLoop) Run(ctx context.Context) {
 	l.adapter.Close()
 	if transmitterDone != nil {
 		<-transmitterDone
+	}
+	if renewalDone != nil {
+		<-renewalDone
+	}
+	if trustDone != nil {
+		<-trustDone
 	}
 	<-pruneDone
 }
@@ -813,6 +860,10 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 	if pre == nil {
 		return syncer, nil
 	}
+	// Issue #44 rotation wiring: effective trust consulted
+	// per attempt/batch, never captured at startup.
+	wiring := newRotationWiring(deps, pre)
+	syncer.SetTrustStoreFunc(wiring.effectiveCatalogueTrustStore)
 	registry := commands.NewRegistry()
 	if register != nil {
 		if err := register(registry); err != nil {
@@ -856,42 +907,38 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 	if err != nil {
 		return nil, err
 	}
-	operatorTrustPath := filepath.Join(deps.ConfigDir, paths.OperatorTrustFileName)
-	anchorLoader := func() *operatorauth.AnchorStore {
-		// Reloaded fresh once per batch by the poller (like
-		// policy), so local provisioning/revocation applies
-		// without a restart; a malformed reload returns the
-		// flagged-invalid store and fails sensitive work closed.
-		store, err := operatorauth.LoadAnchors(operatorTrustPath)
-		if err != nil {
-			fmt.Fprintf(deps.Stderr, "sealrun serve: %s: operator trust store is invalid; sensitive work disabled\n", rejection.CodeOf(err))
-		}
-		return store
-	}
+	// Reloaded fresh once per batch by the poller (like
+	// policy), so local provisioning/revocation applies
+	// without a restart; rotation wiring substitutes the
+	// effective bundle set and the 30-day freshness bound
+	// once an operator bundle has been accepted.
+	anchorLoader := wiring.operatorAnchorLoader
 	operatorReplay, replayErr := operatorauth.OpenReplayStore(deps.StateDir, deps.Now)
 	if replayErr != nil {
 		fmt.Fprintf(deps.Stderr, "sealrun serve: %s: operator authorisation replay store is invalid; sensitive work disabled\n", rejection.CodeOf(replayErr))
 	}
 	poller, err := jobs.NewPoller(jobs.Deps{
-		Client:               deps.Client,
-		Store:                adapter,
-		Audit:                deps.Audit,
-		MachineID:            pre.machineID,
-		JobSigningPublicKey:  pre.jobPub,
-		JobSigningKeyID:      pre.jobKeyID,
-		Holder:               syncer,
-		SyncTrigger:          syncer,
-		Registry:             registry,
-		PolicyPath:           policyPath,
-		Config:               deps.Config,
-		Stderr:               deps.Stderr,
-		Now:                  deps.Now,
-		BackoffRand:          deps.BackoffRand,
-		JitterRand:           deps.JitterRand,
-		GracePeriod:          deps.GracePeriod,
-		OperatorAnchorLoader: anchorLoader,
-		OperatorReplay:       operatorReplay,
-		SensitiveNext:        sensitiveExec,
+		Client:                deps.Client,
+		Store:                 adapter,
+		Audit:                 deps.Audit,
+		MachineID:             pre.machineID,
+		JobSigningPublicKey:   pre.jobPub,
+		JobSigningKeyID:       pre.jobKeyID,
+		JobSigningProvider:    wiring.jobSigningKeys,
+		CatalogueAnchorWindow: wiring.catalogueAnchorWindow,
+		Holder:                syncer,
+		SyncTrigger:           syncer,
+		Registry:              registry,
+		PolicyPath:            policyPath,
+		Config:                deps.Config,
+		Stderr:                deps.Stderr,
+		Now:                   deps.Now,
+		BackoffRand:           deps.BackoffRand,
+		JitterRand:            deps.JitterRand,
+		GracePeriod:           deps.GracePeriod,
+		OperatorAnchorLoader:  anchorLoader,
+		OperatorReplay:        operatorReplay,
+		SensitiveNext:         sensitiveExec,
 	})
 	if err != nil {
 		return nil, err
@@ -902,7 +949,14 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 		adapter:   adapter,
 		store:     pre.store,
 		fetchWake: make(chan struct{}, 1),
+		wiring:    wiring,
 	}
+	renewalMgr, trustLoop, rerr := wiring.startLoops(loop)
+	if rerr != nil {
+		return nil, rerr
+	}
+	loop.renewal = renewalMgr
+	loop.trust = trustLoop
 	transmitter, err := buildTransmitter(deps, pre, loop.setFetchPaused)
 	if err != nil {
 		return nil, err

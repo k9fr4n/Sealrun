@@ -147,11 +147,18 @@ func runServeBody(parentCtx context.Context, rest []string, stdout, stderr io.Wr
 			return buildManagedLoop(deps, captured, register)
 		}
 	}
+	clearRotationHooks()
+	defer clearRotationHooks()
 	opts := transport.ServeOptions{
 		Config:           cfg,
 		ConfigDir:        configDir,
 		CatalogueFactory: factory,
 		Stderr:           stderr,
+		// Issue #44: renewal due-check before any heartbeat
+		// and trust-bundle hint trigger, routed to the
+		// rotation loops published by the managed factory.
+		BeforeHeartbeat:    rotationBeforeHeartbeat,
+		OnTrustBundleHints: rotationBundleHints,
 		// Startup succeeded inside Serve: report the service
 		// running (no-op in the foreground) and emit the
 		// started event (1000).

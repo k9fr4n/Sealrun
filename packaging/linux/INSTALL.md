@@ -22,6 +22,7 @@ install is not supported.
    install -D -m 0644 etc/sealrun/config.yaml.example /etc/sealrun/config.yaml.example
    install -D -m 0644 etc/sealrun/policy.yaml.example /etc/sealrun/policy.yaml.example
    install -D -m 0644 etc/sealrun/operator-trust.json.example /etc/sealrun/operator-trust.json.example
+   install -D -m 0644 etc/sealrun/update-trust.json.example /etc/sealrun/update-trust.json.example
    install -D -m 0644 etc/sealrun-helper/allowlist.json.example /etc/sealrun-helper/allowlist.json.example
    install -D -m 0644 etc/sealrun-helper/operator-trust.json.example /etc/sealrun-helper/operator-trust.json.example
    install -D -m 0644 usr/share/doc/sealrun/LICENSE /usr/share/doc/sealrun/LICENSE
@@ -61,7 +62,8 @@ install is not supported.
 5. Provision, by hand out of band: create
    `/etc/sealrun/config.yaml` and `/etc/sealrun/policy.yaml`
    (root:sealrun, 0640), the trust anchors under
-   `/etc/sealrun/trust/` and `/etc/sealrun/operator-trust.json`
+   `/etc/sealrun/trust/`, `/etc/sealrun/operator-trust.json`
+   and `/etc/sealrun/update-trust.json`
    (root:sealrun, 0640), and the helper's own
    `/etc/sealrun-helper/allowlist.json` and
    `/etc/sealrun-helper/operator-trust.json`

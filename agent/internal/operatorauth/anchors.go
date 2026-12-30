@@ -29,25 +29,77 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"sort"
+	"time"
 
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 )
 
-// RoleOperator is the only anchor role this store records.
+// RoleOperator is the anchor role the operator store records.
 const RoleOperator = "operator"
+
+// RoleUpdate is the anchor role the update store records
+// (issue #44 amendment A). The record format is identical;
+// only the pinned role value differs.
+const RoleUpdate = "update"
 
 const (
 	maxAnchors      = 64
 	maxAnchorStoreB = 1 << 20 // 1 MiB
 )
 
-// Anchor is one provisioned operator trust anchor.
+// Anchor is one provisioned operator trust anchor. The
+// window fields are the optional issue #44 amendment E
+// extension: absent fields mean exactly the merged semantics
+// (active, no window), so every existing provisioned file
+// stays valid unchanged. Status is "", "active" or
+// "retiring"; "" is the merged active semantics.
 type Anchor struct {
 	Role              string
 	KeyID             string
 	PublicKey         ed25519.PublicKey
 	ProvisionedAtText string
 	Revoked           bool
+	NotBeforeText     string
+	NotAfterText      string
+	Status            string
+	RetireAfterText   string
+}
+
+// Retiring reports whether the anchor is in its retiring
+// overlap window (amendment E status exactly "retiring").
+func (a Anchor) Retiring() bool { return a.Status == "retiring" }
+
+// ValidAt reports whether the anchor may authorise at t
+// (amendment E): not revoked handling is the caller's (the
+// revoked code is distinct), but a revoked anchor never
+// validates here either. The window is
+// [not_before, not_after] inclusive when present; a retiring
+// anchor authorises only strictly before its retire_after.
+// Absent fields impose no bound (merged semantics).
+func (a Anchor) ValidAt(t time.Time) bool {
+	if a.Revoked {
+		return false
+	}
+	if a.NotBeforeText != "" {
+		nb, ok := parseStrictUTC(a.NotBeforeText)
+		if !ok || t.Before(nb) {
+			return false
+		}
+	}
+	if a.NotAfterText != "" {
+		na, ok := parseStrictUTC(a.NotAfterText)
+		if !ok || t.After(na) {
+			return false
+		}
+	}
+	if a.Retiring() {
+		ra, ok := parseStrictUTC(a.RetireAfterText)
+		if !ok || !t.Before(ra) {
+			return false
+		}
+	}
+	return true
 }
 
 // AnchorStore is the set of provisioned operator anchors by
@@ -56,6 +108,13 @@ type Anchor struct {
 type AnchorStore struct {
 	anchors map[string]Anchor
 	invalid bool
+}
+
+// NewInvalidAnchorStore builds a flagged-invalid store:
+// every lookup fails, so sensitive work refuses closed
+// (issue #44 operator-bundle freshness bound).
+func NewInvalidAnchorStore() *AnchorStore {
+	return &AnchorStore{anchors: map[string]Anchor{}, invalid: true}
 }
 
 // NewAnchorStore builds a store from already-validated anchors
@@ -99,6 +158,22 @@ func (s *AnchorStore) Counts() (provisioned, revoked int) {
 	return provisioned, revoked
 }
 
+// Anchors returns every anchor in the store sorted by key
+// id (issue #44: building rotated effective sets needs the
+// full set). An invalid store returns nothing: nothing in it
+// is trusted.
+func (s *AnchorStore) Anchors() []Anchor {
+	if s == nil || s.invalid {
+		return nil
+	}
+	out := make([]Anchor, 0, len(s.anchors))
+	for _, a := range s.anchors {
+		out = append(out, a)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].KeyID < out[j].KeyID })
+	return out
+}
+
 // NonRevokedCount returns the number of provisioned, non-revoked
 // operator anchors.
 func (s *AnchorStore) NonRevokedCount() int {
@@ -108,12 +183,28 @@ func (s *AnchorStore) NonRevokedCount() int {
 
 var anchorStoreFields = map[string]bool{"anchors": true}
 
+// anchorRecordRequiredFields are the merged record fields,
+// always required. The optional amendment E window fields
+// (not_before, not_after, status, retire_after) may appear
+// additionally; absent means merged semantics.
+var anchorRecordRequiredFields = map[string]bool{
+	"role":           true,
+	"key_id":         true,
+	"public_key":     true,
+	"provisioned_at": true,
+	"revoked":        true,
+}
+
 var anchorRecordFields = map[string]bool{
 	"role":           true,
 	"key_id":         true,
 	"public_key":     true,
 	"provisioned_at": true,
 	"revoked":        true,
+	"not_before":     true,
+	"not_after":      true,
+	"status":         true,
+	"retire_after":   true,
 }
 
 // LoadAnchors loads and strictly validates the operator trust
@@ -126,9 +217,21 @@ var anchorRecordFields = map[string]bool{
 // a flagged-invalid store and a trust_store_invalid error. The
 // file is never modified.
 func LoadAnchors(path string) (*AnchorStore, error) {
+	return LoadAnchorsForRole(path, RoleOperator)
+}
+
+// LoadAnchorsForRole is LoadAnchors for an explicit pinned
+// role ("operator" or "update", issue #44 amendment A): the
+// record format is identical, every record's role must equal
+// the pinned role, and an absent file is an empty store.
+func LoadAnchorsForRole(path, role string) (*AnchorStore, error) {
+	if role != RoleOperator && role != RoleUpdate {
+		return &AnchorStore{anchors: map[string]Anchor{}, invalid: true},
+			rejection.New(rejection.CodeTrustStoreInvalid, "trust store: unknown anchor role")
+	}
 	invalid := func(format string, args ...any) (*AnchorStore, error) {
 		return &AnchorStore{anchors: map[string]Anchor{}, invalid: true},
-			rejection.New(rejection.CodeTrustStoreInvalid, "operator trust store: %s", fmt.Sprintf(format, args...))
+			rejection.New(rejection.CodeTrustStoreInvalid, "trust store (%s): %s", role, fmt.Sprintf(format, args...))
 	}
 	if path == "" {
 		return invalid("path is empty")
@@ -181,10 +284,10 @@ func LoadAnchors(path string) (*AnchorStore, error) {
 	}
 	store := &AnchorStore{anchors: make(map[string]Anchor, len(raws))}
 	for _, raw := range raws {
-		anchor, err := decodeAnchorRecord(raw)
+		anchor, err := decodeAnchorRecord(raw, role)
 		if err != nil {
 			return &AnchorStore{anchors: map[string]Anchor{}, invalid: true},
-				rejection.New(rejection.CodeTrustStoreInvalid, "operator trust store: %s", err.Error())
+				rejection.New(rejection.CodeTrustStoreInvalid, "trust store (%s): %s", role, err.Error())
 		}
 		if _, dup := store.anchors[anchor.KeyID]; dup {
 			return invalid("duplicate key_id")
@@ -194,7 +297,7 @@ func LoadAnchors(path string) (*AnchorStore, error) {
 	return store, nil
 }
 
-func decodeAnchorRecord(raw []byte) (Anchor, error) {
+func decodeAnchorRecord(raw []byte, wantRole string) (Anchor, error) {
 	invalid := func(format string, args ...any) (Anchor, error) {
 		return Anchor{}, fmt.Errorf(format, args...)
 	}
@@ -202,12 +305,17 @@ func decodeAnchorRecord(raw []byte) (Anchor, error) {
 		return invalid("record: malformed JSON")
 	}
 	fields, ok := objectFields(raw, anchorRecordFields)
-	if !ok || len(fields) != len(anchorRecordFields) {
-		return invalid("record must contain exactly role, key_id, public_key, provisioned_at, revoked")
+	if !ok {
+		return invalid("record contains unknown fields")
+	}
+	for name := range anchorRecordRequiredFields {
+		if _, present := fields[name]; !present {
+			return invalid("record must contain role, key_id, public_key, provisioned_at, revoked")
+		}
 	}
 	role, ok := strictStringField(fields["role"])
-	if !ok || role != RoleOperator {
-		return invalid("record role is not %q", RoleOperator)
+	if !ok || role != wantRole {
+		return invalid("record role is not %q", wantRole)
 	}
 	keyID, ok := strictStringField(fields["key_id"])
 	if !ok || !isLowerHex64(keyID) {
@@ -236,11 +344,70 @@ func decodeAnchorRecord(raw []byte) (Anchor, error) {
 	if !ok {
 		return invalid("record revoked is not a boolean")
 	}
-	return Anchor{
+	// Optional amendment E window fields. Absent means merged
+	// semantics (active, no window).
+	anchor := Anchor{
 		Role:              role,
 		KeyID:             keyID,
 		PublicKey:         pub,
 		ProvisionedAtText: provisionedText,
 		Revoked:           revoked,
-	}, nil
+	}
+	optionalTime := func(name string) (time.Time, string, bool, bool) {
+		rawField, present := fields[name]
+		if !present {
+			return time.Time{}, "", false, true
+		}
+		text, ok := strictStringField(rawField)
+		if !ok {
+			return time.Time{}, "", true, false
+		}
+		parsed, ok := parseStrictUTC(text)
+		return parsed, text, true, ok
+	}
+	var notBefore, notAfter time.Time
+	var hasNotBefore, hasNotAfter bool
+	if parsed, text, present, ok := optionalTime("not_before"); !ok {
+		return invalid("record not_before is not RFC 3339 UTC")
+	} else if present {
+		anchor.NotBeforeText = text
+		notBefore, hasNotBefore = parsed, true
+	}
+	if parsed, text, present, ok := optionalTime("not_after"); !ok {
+		return invalid("record not_after is not RFC 3339 UTC")
+	} else if present {
+		anchor.NotAfterText = text
+		notAfter, hasNotAfter = parsed, true
+	}
+	if hasNotBefore && hasNotAfter && !notBefore.Before(notAfter) {
+		return invalid("record not_before is not before not_after")
+	}
+	if rawStatus, present := fields["status"]; present {
+		status, ok := strictStringField(rawStatus)
+		if !ok || (status != "active" && status != "retiring") {
+			return invalid("record status is not active or retiring")
+		}
+		anchor.Status = status
+	}
+	_, hasRetireAfter := fields["retire_after"]
+	switch anchor.Status {
+	case "retiring":
+		if !hasRetireAfter {
+			return invalid("record retiring requires retire_after")
+		}
+	case "active":
+		if hasRetireAfter {
+			return invalid("record active forbids retire_after")
+		}
+	default: // absent status = merged active semantics
+		if hasRetireAfter {
+			return invalid("record retire_after requires status retiring")
+		}
+	}
+	if _, text, present, ok := optionalTime("retire_after"); !ok {
+		return invalid("record retire_after is not RFC 3339 UTC")
+	} else if present {
+		anchor.RetireAfterText = text
+	}
+	return anchor, nil
 }

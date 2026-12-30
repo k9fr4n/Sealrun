@@ -70,6 +70,7 @@ stage_payload() {
     install -D -m 0644 "$SRC_ROOT/packaging/linux/examples/config.yaml.example" "$1/etc/sealrun/config.yaml.example"
     install -D -m 0644 "$SRC_ROOT/packaging/linux/examples/policy.yaml.example" "$1/etc/sealrun/policy.yaml.example"
     install -D -m 0644 "$SRC_ROOT/packaging/linux/examples/operator-trust.json.example" "$1/etc/sealrun/operator-trust.json.example"
+    install -D -m 0644 "$SRC_ROOT/packaging/linux/examples/update-trust.json.example" "$1/etc/sealrun/update-trust.json.example"
     install -D -m 0644 "$SRC_ROOT/packaging/linux/examples/helper/allowlist.json.example" "$1/etc/sealrun-helper/allowlist.json.example"
     install -D -m 0644 "$SRC_ROOT/packaging/linux/examples/helper/operator-trust.json.example" "$1/etc/sealrun-helper/operator-trust.json.example"
     install -D -m 0644 "$SRC_ROOT/LICENSE" "$1/usr/share/doc/sealrun/LICENSE"

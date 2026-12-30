@@ -9,9 +9,13 @@
 // hint exactly when the status provider reports operator
 // authorisation is advertised (a non-revoked operator anchor is
 // provisioned and local policy mode is operate; see the jobs
-// package). The capability is a hint only and authorises nothing;
-// survey data is never announced beyond liveness (threat model
-// §5 metadata minimisation).
+// package), plus "renewal.v1" and "trust-rotation.v1"
+// unconditionally (issue #44 amendment H). The capability is a
+// hint only and authorises nothing; survey data is never
+// announced beyond liveness (threat model §5 metadata
+// minimisation). The trust_bundle_versions object (amendment H)
+// carries accepted bundle versions per role, 0 while only
+// bootstrap trust exists.
 package transport
 
 import (
@@ -45,16 +49,55 @@ const (
 )
 
 // heartbeatRequestBody is the pinned POST /v1/heartbeat request:
-// exactly these fields, in this order, all required.
+// exactly these fields, in this order, all required. The
+// trust_bundle_versions field is issue #44 amendment H.
 type heartbeatRequestBody struct {
-	ProtocolVersion  string        `json:"protocol_version"`
-	MachineID        string        `json:"machine_id"`
-	AgentVersion     string        `json:"agent_version"`
-	CatalogueVersion uint64        `json:"catalogue_version"`
-	UptimeSeconds    int64         `json:"uptime_seconds"`
-	Jobs             heartbeatJobs `json:"jobs"`
-	Capabilities     []string      `json:"capabilities"`
-	SentAt           string        `json:"sent_at"`
+	ProtocolVersion     string                  `json:"protocol_version"`
+	MachineID           string                  `json:"machine_id"`
+	AgentVersion        string                  `json:"agent_version"`
+	CatalogueVersion    uint64                  `json:"catalogue_version"`
+	UptimeSeconds       int64                   `json:"uptime_seconds"`
+	Jobs                heartbeatJobs           `json:"jobs"`
+	Capabilities        []string                `json:"capabilities"`
+	TrustBundleVersions trustBundleVersionsBody `json:"trust_bundle_versions"`
+	SentAt              string                  `json:"sent_at"`
+}
+
+// TrustBundleVersions is the amendment H per-role accepted
+// bundle_version map (0 while only bootstrap trust exists
+// for a role), carried in heartbeat requests and advertised
+// as hints in responses. A hint is never trusted.
+type TrustBundleVersions struct {
+	Catalogue  uint64
+	JobSigning uint64
+	Operator   uint64
+	Update     uint64
+	CA         uint64
+}
+
+type trustBundleVersionsBody struct {
+	Catalogue  uint64 `json:"catalogue"`
+	JobSigning uint64 `json:"job_signing"`
+	Operator   uint64 `json:"operator"`
+	Update     uint64 `json:"update"`
+	CA         uint64 `json:"ca"`
+}
+
+func (v TrustBundleVersions) body() trustBundleVersionsBody {
+	return trustBundleVersionsBody{
+		Catalogue:  v.Catalogue,
+		JobSigning: v.JobSigning,
+		Operator:   v.Operator,
+		Update:     v.Update,
+		CA:         v.CA,
+	}
+}
+
+// trustBundleVersionProvider is the optional StatusProvider
+// extension supplying accepted bundle versions (amendment
+// H), mirroring OperatorAuthorisationAdvertised.
+type trustBundleVersionProvider interface {
+	TrustBundleVersions() TrustBundleVersions
 }
 
 type heartbeatJobs struct {
@@ -75,6 +118,10 @@ type HeartbeatResponse struct {
 	NextHeartbeatSeconds *int64
 	CatalogueVersion     *uint64
 	JobsAvailable        bool
+	// TrustBundleVersions, when the server advertises it,
+	// is a hint only (amendment H): higher per-role versions
+	// trigger a clamped bundle fetch, never trust.
+	TrustBundleVersions *TrustBundleVersions
 }
 
 // HeartbeatResult is one successful exchange: the validated
@@ -119,6 +166,13 @@ func (c *Client) Heartbeat(ctx context.Context, provider StatusProvider, started
 	if advertised, ok := provider.(interface{ OperatorAuthorisationAdvertised() bool }); ok && advertised.OperatorAuthorisationAdvertised() {
 		capabilities = append(capabilities, "operator-authorisation.v1")
 	}
+	// Amendment H: renewal.v1 and trust-rotation.v1 are
+	// advertised unconditionally once this issue ships.
+	capabilities = append(capabilities, "renewal.v1", "trust-rotation.v1")
+	var bundleVersions TrustBundleVersions
+	if versions, ok := provider.(trustBundleVersionProvider); ok {
+		bundleVersions = versions.TrustBundleVersions()
+	}
 	body, err := json.Marshal(heartbeatRequestBody{
 		ProtocolVersion:  "1",
 		MachineID:        c.machineID,
@@ -130,8 +184,9 @@ func (c *Client) Heartbeat(ctx context.Context, provider StatusProvider, started
 			RejectedTotal:  rejected,
 			FailedTotal:    failed,
 		},
-		Capabilities: capabilities,
-		SentAt:       now.UTC().Truncate(time.Second).Format(time.RFC3339),
+		Capabilities:        capabilities,
+		TrustBundleVersions: bundleVersions.body(),
+		SentAt:              now.UTC().Truncate(time.Second).Format(time.RFC3339),
 	})
 	if err != nil || len(body) > maxHeartbeatRequestBytes {
 		return HeartbeatResult{}, transportError("request-marshal", 0, 0, errors.New("transport: heartbeat request cannot be built"))
@@ -188,6 +243,15 @@ var heartbeatResponseFields = map[string]bool{
 	"next_heartbeat_seconds": true,
 	"catalogue_version":      true,
 	"jobs_available":         true,
+	"trust_bundle_versions":  true,
+}
+
+var trustBundleVersionsFields = map[string]bool{
+	"catalogue":   true,
+	"job_signing": true,
+	"operator":    true,
+	"update":      true,
+	"ca":          true,
 }
 
 // parseHeartbeatResponse strictly decodes a heartbeat response:
@@ -244,7 +308,46 @@ func parseHeartbeatResponse(data []byte) (HeartbeatResponse, error) {
 		}
 		out.JobsAvailable = available
 	}
+	if raw, present := fields["trust_bundle_versions"]; present {
+		versions, ok := parseTrustBundleVersions(raw)
+		if !ok {
+			return HeartbeatResponse{}, violation("trust-bundle-versions")
+		}
+		out.TrustBundleVersions = &versions
+	}
 	return out, nil
+}
+
+// parseTrustBundleVersions strictly decodes the amendment H
+// hint object: exact field set, unsigned integers, no
+// nulls. Any defect is a whole-response protocol violation
+// in the caller, never a partial acceptance.
+func parseTrustBundleVersions(raw json.RawMessage) (TrustBundleVersions, bool) {
+	fields, ok := strictObject(raw, trustBundleVersionsFields)
+	if !ok || len(fields) != len(trustBundleVersionsFields) {
+		return TrustBundleVersions{}, false
+	}
+	get := func(name string) (uint64, bool) {
+		return strictUint64Field(fields[name])
+	}
+	var out TrustBundleVersions
+	var ok1 bool
+	if out.Catalogue, ok1 = get("catalogue"); !ok1 {
+		return TrustBundleVersions{}, false
+	}
+	if out.JobSigning, ok1 = get("job_signing"); !ok1 {
+		return TrustBundleVersions{}, false
+	}
+	if out.Operator, ok1 = get("operator"); !ok1 {
+		return TrustBundleVersions{}, false
+	}
+	if out.Update, ok1 = get("update"); !ok1 {
+		return TrustBundleVersions{}, false
+	}
+	if out.CA, ok1 = get("ca"); !ok1 {
+		return TrustBundleVersions{}, false
+	}
+	return out, true
 }
 
 // strictObject decodes data as one JSON object with duplicate-key

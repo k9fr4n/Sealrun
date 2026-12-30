@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "required": ["protocol_version", "bundles"],
+  "properties": {
+    "protocol_version": {"const": "1"},
+    "bundles": {
+      "type": "object",
+      "properties": {
+        "catalogue": {"$ref": "dsse-envelope.json"},
+        "job-signing": {"$ref": "dsse-envelope.json"},
+        "operator": {"$ref": "dsse-envelope.json"},
+        "update": {"$ref": "dsse-envelope.json"},
+        "ca": {"$ref": "dsse-envelope.json"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

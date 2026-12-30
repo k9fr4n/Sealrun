@@ -6,7 +6,19 @@
     "server_time": {"type": "string", "format": "date-time"},
     "next_heartbeat_seconds": {"type": "integer", "minimum": 0},
     "catalogue_version": {"type": "integer", "minimum": 0},
-    "jobs_available": {"type": "boolean"}
+    "jobs_available": {"type": "boolean"},
+    "trust_bundle_versions": {
+      "type": "object",
+      "required": ["catalogue", "job_signing", "operator", "update", "ca"],
+      "properties": {
+        "catalogue": {"type": "integer", "minimum": 0},
+        "job_signing": {"type": "integer", "minimum": 0},
+        "operator": {"type": "integer", "minimum": 0},
+        "update": {"type": "integer", "minimum": 0},
+        "ca": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    }
   },
   "additionalProperties": false
 }

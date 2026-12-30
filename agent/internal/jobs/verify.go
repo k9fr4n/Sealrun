@@ -67,6 +67,9 @@ type batchState struct {
 	snapshot   *cataloguesync.Snapshot
 	seenJobs   map[string]struct{}
 	seenNonces map[string]struct{}
+	// jobKeys is the effective job-signing set captured
+	// once per batch (issue #44 amendment I).
+	jobKeys []JobSigningKey
 
 	policyLoaded bool
 	policy       *policy.Policy
@@ -126,6 +129,7 @@ type verdict struct {
 	detail   string // stderr-only distinction (steps 6/19), never a new code
 	step     int
 	payload  *jobPayload
+	jobKey   JobSigningKey // effective signing key that verified (steps 2-3)
 	// sensitive marks a verified sensitive job (steps 13-21
 	// passed); verifiedSensitive is its step-21 hand-over.
 	sensitive         bool
@@ -194,6 +198,7 @@ func (p *Poller) processBatch(ctx context.Context, envelopes [][]byte) batchOutc
 		snapshot:   p.holder.Current(),
 		seenJobs:   map[string]struct{}{},
 		seenNonces: map[string]struct{}{},
+		jobKeys:    p.currentJobKeys(),
 	}
 	for i, raw := range envelopes {
 		if ctx.Err() != nil {
@@ -348,14 +353,25 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 	if !ok {
 		return reject(rejection.CodeJobInvalid, 1)
 	}
-	// Step 2: pinned key only. Any other key — catalogue, CA,
-	// identity, operator, unknown — is job_unknown_key however
-	// valid its signature.
-	if env.keyID != p.jobKeyID {
+	// Step 2: effective pinned keys only (issue #44
+	// amendments F/I: the per-batch set from the rotation
+	// store, else the static enrolment pin). Any other key —
+	// catalogue, CA, identity, operator, unknown, removed,
+	// or a key past its step-2 usability bound — is
+	// job_unknown_key however valid its signature.
+	var jobKey *JobSigningKey
+	stepNow := p.nowFn().UTC()
+	for i := range bs.jobKeys {
+		if bs.jobKeys[i].KeyID == env.keyID {
+			jobKey = &bs.jobKeys[i]
+			break
+		}
+	}
+	if jobKey == nil || !jobKeyUsableAtStep2(*jobKey, stepNow) {
 		return reject(rejection.CodeJobUnknownKey, 2)
 	}
 	// Step 3: Ed25519 over the PAE of the exact decoded payload.
-	if !ed25519.Verify(p.jobPub, pae(env.payloadType, env.payload), env.signature) {
+	if !ed25519.Verify(jobKey.PublicKey, pae(env.payloadType, env.payload), env.signature) {
 		return reject(rejection.CodeJobSignatureInvalid, 3)
 	}
 	// Step 4: payload strict decoding and field rules. The
@@ -364,11 +380,12 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 	payload, ok := decodePayload(env.payload)
 	if !ok {
 		v := reject(rejection.CodeJobInvalid, 4)
-		v.job.SignerKeyID = p.jobKeyID
+		v.job.SignerKeyID = jobKey.KeyID
+		v.jobKey = *jobKey
 		return v
 	}
-	v := verdict{payload: payload}
-	v.job.SignerKeyID = p.jobKeyID
+	v := verdict{payload: payload, jobKey: *jobKey}
+	v.job.SignerKeyID = jobKey.KeyID
 	v.job.PayloadSHA256 = payloadSHA256Hex(env.payload)
 	// Step 5: target.
 	if payload.MachineID != p.machine {
@@ -434,6 +451,52 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		r := reject(rejection.CodeCommandNotInCatalogue, 8)
 		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 		return r
+	}
+	// Issue #44 amendment F grace bounds, evaluated once the
+	// catalogue risk is known. They exist only for
+	// bundle-issued anchors carrying not_after (bootstrap
+	// anchors never enter grace): sensitive work is refused
+	// the moment an anchor expires (zero grace); new
+	// read-only jobs run only inside the 72-hour grace,
+	// only against a catalogue accepted before expiry, and
+	// only when the job's own expiry falls inside grace.
+	if p.catalogueAnchorWindow != nil {
+		if window, known := p.catalogueAnchorWindow(snap.SignerKeyID); known && window.HasWindow && !now.Before(window.NotAfter) {
+			graceEnd := window.NotAfter.Add(72 * time.Hour)
+			var detail string
+			switch {
+			case catCmd.Risk == "sensitive":
+				detail = "catalogue anchor expired"
+			case now.After(graceEnd):
+				detail = "catalogue grace expired"
+			case snap.AcceptedAt.After(window.NotAfter):
+				detail = "catalogue accepted after anchor expiry"
+			case payload.ExpiresAt.After(graceEnd):
+				detail = "job expiry beyond catalogue grace"
+			}
+			if detail != "" {
+				r := reject(rejection.CodeCatalogueUnknownKey, 8)
+				r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+				r.detail = detail
+				return r
+			}
+		}
+	}
+	if jobKey.HasWindow && !now.Before(jobKey.NotAfter) {
+		graceEnd := jobKey.NotAfter.Add(72 * time.Hour)
+		var detail string
+		switch {
+		case catCmd.Risk == "sensitive":
+			detail = "job-signing anchor expired"
+		case payload.ExpiresAt.After(graceEnd):
+			detail = "job expiry beyond job-signing grace"
+		}
+		if detail != "" {
+			r := reject(rejection.CodeJobUnknownKey, 8)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			r.detail = detail
+			return r
+		}
 	}
 	// Issue #41 defence in depth: a service.restart declaration
 	// that diverges from the compiled-in contract (accepted
@@ -637,7 +700,7 @@ func (p *Poller) verifiedSensitive(payload *jobPayload, env *envelope, snap *cat
 		AuthorisationExpiresAt: ap.ExpiresAt,
 		JobIssuedAt:            payload.IssuedAt,
 		JobExpiresAt:           payload.ExpiresAt,
-		SignerKeyID:            p.jobKeyID,
+		SignerKeyID:            env.keyID,
 		PayloadSHA256:          vj.PayloadSHA256,
 		EffectiveTimeout:       vj.EffectiveTimeout,
 		ReceivedAt:             now,
@@ -663,7 +726,7 @@ func (p *Poller) verifiedJob(payload *jobPayload, env *envelope, snap *catalogue
 		IssuedAt:            payload.IssuedAt,
 		ExpiresAt:           payload.ExpiresAt,
 		Nonce:               payload.Nonce,
-		SignerKeyID:         p.jobKeyID,
+		SignerKeyID:         env.keyID,
 		PayloadSHA256:       hex.EncodeToString(sum[:]),
 		CatalogueVersion:    snap.Version,
 		CatalogueVersionMin: payload.CatalogueVersion,

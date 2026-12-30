@@ -48,7 +48,9 @@ func TestHeartbeatPayloadGoldenFields(t *testing.T) {
 	if err := json.Unmarshal(body, &fields); err != nil {
 		t.Fatal(err)
 	}
-	wantKeys := []string{"protocol_version", "machine_id", "agent_version", "catalogue_version", "uptime_seconds", "jobs", "capabilities", "sent_at"}
+	// Amendment H (issue #44): the request gains exactly
+	// trust_bundle_versions.
+	wantKeys := []string{"protocol_version", "machine_id", "agent_version", "catalogue_version", "uptime_seconds", "jobs", "capabilities", "trust_bundle_versions", "sent_at"}
 	if len(fields) != len(wantKeys) {
 		t.Fatalf("heartbeat request has %d fields %v, want exactly %v", len(fields), keysOf(fields), wantKeys)
 	}
@@ -81,8 +83,19 @@ func TestHeartbeatPayloadGoldenFields(t *testing.T) {
 		t.Errorf("jobs = %v, want completed 1 rejected 2 failed 3", jobs)
 	}
 	caps, ok := fields["capabilities"].([]any)
-	if !ok || len(caps) != 1 || caps[0] != "heartbeat.v1" {
-		t.Errorf("capabilities = %v, want exactly [heartbeat.v1]", fields["capabilities"])
+	// Amendment H: renewal.v1 and trust-rotation.v1 are
+	// advertised unconditionally, heartbeat.v1 first.
+	if !ok || len(caps) != 3 || caps[0] != "heartbeat.v1" || caps[1] != "renewal.v1" || caps[2] != "trust-rotation.v1" {
+		t.Errorf("capabilities = %v, want exactly [heartbeat.v1 renewal.v1 trust-rotation.v1]", fields["capabilities"])
+	}
+	tbv, ok := fields["trust_bundle_versions"].(map[string]any)
+	if !ok || len(tbv) != 5 {
+		t.Fatalf("trust_bundle_versions = %v, want exact five-role object", fields["trust_bundle_versions"])
+	}
+	for _, role := range []string{"catalogue", "job_signing", "operator", "update", "ca"} {
+		if tbv[role] != float64(0) {
+			t.Errorf("trust_bundle_versions[%s] = %v, want 0 (bootstrap only)", role, tbv[role])
+		}
 	}
 	sentAt, ok := fields["sent_at"].(string)
 	if !ok || !strings.HasSuffix(sentAt, "Z") {

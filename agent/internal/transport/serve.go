@@ -81,6 +81,9 @@ type StatusSnapshot struct {
 	NextDelay           time.Duration
 	CatalogueVersion    *uint64 // server hint from the last valid response
 	JobsAvailable       bool
+	// TrustBundleVersions is the last valid response's
+	// amendment H bundle-version hint (nil when absent).
+	TrustBundleVersions *TrustBundleVersions
 }
 
 // Status is the mutex-guarded in-memory status.
@@ -116,6 +119,10 @@ func (s *Status) recordSuccess(at time.Time, result HeartbeatResult, nextDelay t
 		s.snap.CatalogueVersion = &v
 	}
 	s.snap.JobsAvailable = result.Response.JobsAvailable
+	if result.Response.TrustBundleVersions != nil {
+		v := *result.Response.TrustBundleVersions
+		s.snap.TrustBundleVersions = &v
+	}
 }
 
 func (s *Status) recordFailure(failures int, nextDelay time.Duration) {
@@ -142,6 +149,18 @@ type LoopOptions struct {
 	// applies its own clamping; the heartbeat loop itself never
 	// acts on the hint beyond reporting it.
 	OnCatalogueHint func(hint uint64)
+	// OnTrustBundleHints, when set, is called with each
+	// successful heartbeat response's trust_bundle_versions
+	// hint (when present, amendment H). Serve wiring connects
+	// it to the trust-anchor fetch loop, which clamps and
+	// never trusts the hint; the heartbeat loop itself never
+	// acts on it beyond reporting.
+	OnTrustBundleHints func(hints TrustBundleVersions)
+	// BeforeHeartbeat, when set, runs before every heartbeat
+	// attempt (including the first, at serve startup). Serve
+	// wiring connects it to certificate renewal (issue #44:
+	// renewal is checked before any heartbeat once due).
+	BeforeHeartbeat func(ctx context.Context)
 
 	nowFn func() time.Time
 }
@@ -168,7 +187,7 @@ func (o LoopOptions) withDefaults() LoopOptions {
 // Loop is the heartbeat scheduling loop. Construct with NewLoop;
 // Run it under a shutdown context (the CLI wires signals).
 type Loop struct {
-	client   *Client
+	client   ClientOps
 	provider StatusProvider
 	audit    AuditWriter
 	stderr   io.Writer
@@ -182,7 +201,7 @@ type Loop struct {
 // NewLoop builds a loop. A nil client, provider or audit writer is
 // refused with an error — never a panic. A nil stderr discards
 // lifecycle lines (production wiring passes the process stderr).
-func NewLoop(client *Client, provider StatusProvider, auditWriter AuditWriter, stderr io.Writer, opts LoopOptions) (*Loop, error) {
+func NewLoop(client ClientOps, provider StatusProvider, auditWriter AuditWriter, stderr io.Writer, opts LoopOptions) (*Loop, error) {
 	if client == nil {
 		return nil, errors.New("transport: heartbeat client is nil")
 	}
@@ -244,6 +263,21 @@ func (l *Loop) Run(ctx context.Context) int {
 			}
 			return ExitRefused
 		}
+		// Amendment I/renewal: once renewal is due it is
+		// checked before any heartbeat. The hook is
+		// single-flight inside the renewal manager and a
+		// no-op while not due; a holder swap it performs is
+		// visible to the attempt below via the holder.
+		if l.opts.BeforeHeartbeat != nil {
+			l.opts.BeforeHeartbeat(ctx)
+			if !l.client.ClientCertificateValidAt(l.opts.nowFn()) {
+				l.logLine("identity_invalid (client certificate expired or not yet valid)")
+				if werr := l.writeRejectionDuration(rejection.CodeIdentityInvalid, time.Since(attemptStart).Milliseconds()); werr != nil {
+					l.logLine("audit_unavailable (rejection could not be audited)")
+				}
+				return ExitRefused
+			}
+		}
 
 		result, err := l.attempt(ctx)
 		durationMs := time.Since(attemptStart).Milliseconds()
@@ -262,6 +296,9 @@ func (l *Loop) Run(ctx context.Context) int {
 			l.status.recordSuccess(l.opts.nowFn(), result, delay)
 			if l.opts.OnCatalogueHint != nil && result.Response.CatalogueVersion != nil {
 				l.opts.OnCatalogueHint(*result.Response.CatalogueVersion)
+			}
+			if l.opts.OnTrustBundleHints != nil && result.Response.TrustBundleVersions != nil {
+				l.opts.OnTrustBundleHints(*result.Response.TrustBundleVersions)
 			}
 			if result.SkewDegraded && !skewDegraded {
 				l.logLine("clock skew beyond 300s (degraded)")
@@ -428,7 +465,11 @@ type CatalogueLoop interface {
 // GracePeriod are nil/zero in production wiring (crypto/rand and
 // the pinned 5-second grace apply); tests inject them.
 type ServeDeps struct {
-	Client      *Client
+	// Client is the atomic holder (amendment I): loops take
+	// the current snapshot per operation through it.
+	Client      ClientOps
+	Holder      *Holder
+	Material    Material
 	Audit       AuditWriter
 	Config      config.Config
 	StateDir    string
@@ -460,6 +501,12 @@ type ServeOptions struct {
 	Provider         StatusProvider
 	CatalogueFactory CatalogueLoopFactory
 	Stderr           io.Writer
+	// BeforeHeartbeat and OnTrustBundleHints wire the
+	// certificate-renewal check and the trust-bundle hint
+	// trigger (issue #44) into the heartbeat loop; nil keeps
+	// the merged behaviour.
+	BeforeHeartbeat    func(ctx context.Context)
+	OnTrustBundleHints func(hints TrustBundleVersions)
 	// OnReady, when non-nil, is called exactly once when the
 	// startup sequence has succeeded and the loops are about
 	// to start (never on a refusal path). The Windows
@@ -517,6 +564,10 @@ func Serve(ctx context.Context, opts ServeOptions) int {
 	}
 
 	// Step 2: identity and enrolment material, before audit open.
+	// Amendment C: migrate the legacy identity layout to
+	// generation 0 on first serve start after upgrade
+	// (idempotent; Load surfaces any pinned refusal).
+	_, _ = identity.MigrateLegacy(stateDir)
 	id := opts.Identity
 	if id == nil {
 		loaded, err := identity.Load(stateDir)
@@ -561,6 +612,14 @@ func Serve(ctx context.Context, opts ServeOptions) int {
 		return ExitRefused
 	}
 	client.nowFn = opts.now
+	// Amendment I: every loop consumes this holder, never
+	// the startup client directly.
+	holder := NewHolder(Snapshot{
+		Client:      client,
+		Material:    material,
+		SigningKey:  material.Identity.PrivateKey,
+		SignerKeyID: material.Identity.Fingerprint,
+	})
 
 	// Catalogue sync (when wired): build the loop now that the
 	// audit log and client exist. Its holder supplies the
@@ -581,7 +640,9 @@ func Serve(ctx context.Context, opts ServeOptions) int {
 			configDir = resolved
 		}
 		deps := ServeDeps{
-			Client:      client,
+			Client:      holder,
+			Holder:      holder,
+			Material:    material,
 			Audit:       auditLog,
 			Config:      opts.Config,
 			StateDir:    stateDir,
@@ -616,7 +677,9 @@ func Serve(ctx context.Context, opts ServeOptions) int {
 	if catalogueLoop != nil {
 		loopOpts.OnCatalogueHint = catalogueLoop.OnCatalogueHint
 	}
-	loop, err := NewLoop(client, provider, auditLog, stderr, loopOpts)
+	loopOpts.BeforeHeartbeat = opts.BeforeHeartbeat
+	loopOpts.OnTrustBundleHints = opts.OnTrustBundleHints
+	loop, err := NewLoop(holder, provider, auditLog, stderr, loopOpts)
 	if err != nil {
 		serveRefusalLine(stderr, rejection.CodeIdentityInvalid, "internal error: heartbeat loop cannot be built")
 		return ExitInternal

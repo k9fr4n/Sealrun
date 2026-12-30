@@ -93,6 +93,15 @@ func TestPackagingExamplesValidate(t *testing.T) {
 	if string(agentBytes) != string(helperBytes) {
 		t.Fatal("the two operator-trust examples must be byte-identical copies")
 	}
+	// Issue #44 amendment A: the update example loads through
+	// the same record format with role exactly "update".
+	updateAnchors, err := operatorauth.LoadAnchorsForRole(pkgPath(t, "examples", "update-trust.json.example"), operatorauth.RoleUpdate)
+	if err != nil {
+		t.Fatalf("update-trust example does not load: %v", err)
+	}
+	if updateAnchors.Invalid() || updateAnchors.NonRevokedCount() < 1 {
+		t.Fatal("update-trust example must load with a non-revoked anchor")
+	}
 }
 
 func TestPolkitRuleExact(t *testing.T) {

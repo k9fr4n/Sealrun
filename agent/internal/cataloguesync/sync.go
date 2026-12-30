@@ -203,7 +203,18 @@ func (s *Syncer) attempt(parent context.Context) attemptOutcome {
 	// fetch — exactly as the pinned verification order states:
 	// trust lookup and signature verification precede any payload
 	// parsing, inside VerifyAndAccept.
-	trustStore, terr := catalogue.LoadTrustStore(s.trustDir)
+	var trustStore *catalogue.TrustStore
+	var terr error
+	if s.trustStoreFunc != nil {
+		// Amendment I: the effective set (bootstrap or
+		// bundle) is consulted per attempt, never captured
+		// at startup. Expired bundle anchors are excluded
+		// by the provider, so no new catalogue is accepted
+		// under an expired catalogue key.
+		trustStore, terr = s.trustStoreFunc()
+	} else {
+		trustStore, terr = catalogue.LoadTrustStore(s.trustDir)
+	}
 	if terr != nil {
 		removeTemp()
 		code := rejection.CodeOf(terr)

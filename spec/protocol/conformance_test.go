@@ -29,7 +29,7 @@ import (
 	"unicode/utf8"
 )
 
-// pinnedSchemaFiles is the exact schema tree of protocol v1 (thirteen files).
+// pinnedSchemaFiles is the exact schema tree of protocol v1 (eighteen files).
 var pinnedSchemaFiles = []string{
 	"catalogue-response.json",
 	"dsse-envelope.json",
@@ -38,12 +38,17 @@ var pinnedSchemaFiles = []string{
 	"error.json",
 	"heartbeat-request.json",
 	"heartbeat-response.json",
+	"identity-rotation-proof.json",
 	"job-payload.json",
 	"jobs-response.json",
 	"operator-authorisation-envelope.json",
 	"operator-authorisation-payload.json",
+	"renewal-request.json",
+	"renewal-response.json",
 	"result-ack.json",
 	"result-payload.json",
+	"trust-anchors-response.json",
+	"trust-bundle-payload.json",
 }
 
 // schemasWithoutProtocolVersion keep the v0.1 catalogue envelope shape or
@@ -1355,6 +1360,8 @@ var pinnedPaths = map[string]string{
 	"/v1/catalogue":            "get",
 	"/v1/jobs":                 "get",
 	"/v1/jobs/{job_id}/result": "post",
+	"/v1/renew":                "post",
+	"/v1/trust-anchors":        "get",
 }
 
 func collectRefs(v any, refs map[string]bool) {
@@ -1526,13 +1533,74 @@ func TestHeartbeatVectors(t *testing.T) {
 	requireVectorNames(t, "heartbeat-vectors.json", vecs,
 		"valid-request", "valid-response", "unknown-field-pushed-config-response",
 		"implemented-commands-unknown-field-request", "oversized-capabilities-request",
-		"negative-catalogue-version-request", "negative-next-heartbeat-hint-response")
-	if len(vecs) != 7 {
-		t.Fatalf("heartbeat vectors = %d, want 7", len(vecs))
+		"negative-catalogue-version-request", "negative-next-heartbeat-hint-response",
+		"valid-response-with-trust-hint", "malformed-trust-hint-response",
+		"negative-trust-hint-response")
+	if len(vecs) != 10 {
+		t.Fatalf("heartbeat vectors = %d, want 10", len(vecs))
 	}
 	for _, v := range vecs {
 		got, err := processHeartbeat(schemas, v)
 		checkVerdict(t, "heartbeat-vectors.json", v, got, err)
+	}
+}
+
+// processRenewal validates renewal request/response and
+// proof payload vectors against their schemas; schema
+// failures verdict identity_invalid.
+func processRenewal(schemas map[string]any, v vector) (verdict, error) {
+	msg, err := decodeMessage(v)
+	if err != nil {
+		return verdict{}, err
+	}
+	if err := validateAgainst(schemas, v.Schema, msg); err != nil {
+		return verdict{Code: "identity_invalid"}, nil
+	}
+	return verdict{}, nil
+}
+
+func TestRenewalVectors(t *testing.T) {
+	schemas := loadSchemas(t)
+	vecs := loadVectorFile(t, "renewal-vectors.json")
+	requireVectorNames(t, "renewal-vectors.json", vecs,
+		"valid-request", "unknown-field-request", "valid-response",
+		"bad-uuid-response", "valid-proof-payload", "proof-unknown-field")
+	if len(vecs) != 6 {
+		t.Fatalf("renewal vectors = %d, want 6", len(vecs))
+	}
+	for _, v := range vecs {
+		got, err := processRenewal(schemas, v)
+		checkVerdict(t, "renewal-vectors.json", v, got, err)
+	}
+}
+
+// processTrustAnchors validates trust-anchor fetch
+// responses and bundle payloads; schema failures verdict
+// server_untrusted (the ca-role surface code).
+func processTrustAnchors(schemas map[string]any, v vector) (verdict, error) {
+	msg, err := decodeMessage(v)
+	if err != nil {
+		return verdict{}, err
+	}
+	if err := validateAgainst(schemas, v.Schema, msg); err != nil {
+		return verdict{Code: "server_untrusted"}, nil
+	}
+	return verdict{}, nil
+}
+
+func TestTrustBundleVectors(t *testing.T) {
+	schemas := loadSchemas(t)
+	vecs := loadVectorFile(t, "trust-bundle-vectors.json")
+	requireVectorNames(t, "trust-bundle-vectors.json", vecs,
+		"valid-trust-anchors-response", "unknown-role-bundles",
+		"valid-bundle-payload", "bundle-payload-three-keys",
+		"bundle-payload-bad-role")
+	if len(vecs) != 5 {
+		t.Fatalf("trust-bundle vectors = %d, want 5", len(vecs))
+	}
+	for _, v := range vecs {
+		got, err := processTrustAnchors(schemas, v)
+		checkVerdict(t, "trust-bundle-vectors.json", v, got, err)
 	}
 }
 

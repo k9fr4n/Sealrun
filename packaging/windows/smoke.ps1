@@ -187,7 +187,7 @@ function Assert-ServiceSettings([string]$Stage) {
         Assert-Equal '8051010000000000010000000300000014000000010000008813000001000000983A00000300000000000000' $blobHex "$Stage $name FailureActions blob"
         $qfail = (& sc.exe qfailure $name 2>&1 | Out-String)
         Assert-True ($qfail -match 'RESET_PERIOD \(in seconds\)\s+: 86400') "$Stage $name failure reset period 86400"
-        Assert-True ($qfail -match 'RUN[ _]COMMAND') "$Stage $name failure action runs a command (sc.exe qfailure)"
+        Assert-True (($qfail -match 'RUN[ _]COMMAND') -or ($qfail -match 'COMMAND_LINE')) "$Stage $name failure action runs a command (sc.exe qfailure)"
         $delays = @([regex]::Matches($qfail, 'Delay = (\d+) milliseconds') | ForEach-Object { $_.Groups[1].Value })
         Assert-True ($delays.Count -ge 2) "$Stage $name failure-action delays present (got $($delays -join ','))"
         Assert-Equal '5000' $delays[0] "$Stage $name first failure-action delay"

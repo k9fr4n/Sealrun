@@ -140,9 +140,7 @@ func setupUpdateFixture(t *testing.T, cfg *Config, clock *fakeClock, mode string
 		writeUpdateMirror(t, filepath.Join(dir, "revocations-update.json"), priv, pub, keyID, 1, clock.At().Add(24*time.Hour), `[]`)
 	}
 	allow := fmt.Sprintf(`{"version":1,"machine_id":%q,"allowed_operations":["restart_service","apply_update"],"allowed_services":["svc1"],"update_mode":%q}`, testMachineID, mode)
-	if err := os.WriteFile(cfg.AllowlistPath, []byte(allow), 0o640); err != nil {
-		t.Fatal(err)
-	}
+	writeAllowlistFile(t, cfg.AllowlistPath, allow)
 	cfg.UpdateTrustPath = filepath.Join(dir, "update-trust.json")
 	cfg.UpdateMirrorPath = filepath.Join(dir, "revocations-update.json")
 	cfg.UpdateStatePath = filepath.Join(filepath.Dir(cfg.StatePath), "update-state.json")

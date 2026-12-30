@@ -305,15 +305,9 @@ func (c *Coordinator) OnHeartbeatSuccess() {
 	if c.ownBuild != wantBuild {
 		return
 	}
-	// Catalogue must have verified at least once before the
-	// marker claims health.
-	if c.deps.CatalogueVer != nil && c.deps.CatalogueVer() == 0 {
-		if st, _ := c.store.snapshot(); st.InstalledBuild == wantBuild && mirror.Phase == "agent_health" {
-			// A catalogue at version 0 with a fresh install
-			// is legitimate pre-sync; the heartbeat already
-			// succeeded, so do not block the marker forever.
-		}
-	}
+	// A catalogue at version 0 with a fresh install is
+	// legitimate pre-sync; the heartbeat already succeeded,
+	// so catalogue state does not block the marker.
 	markerPath := filepath.Join(c.deps.HandoffDir, paths.HealthMarkerFileName)
 	if existing, err := readMarker(markerPath); err == nil && existing.BuildNumber == wantBuild && existing.ManifestPayloadSHA256 == mirror.ManifestSHA256 {
 		if t, perr := time.Parse(time.RFC3339, existing.WrittenAt); perr == nil && c.now().Sub(t) < time.Minute {

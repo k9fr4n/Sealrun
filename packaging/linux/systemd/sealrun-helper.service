@@ -1,0 +1,65 @@
+[Unit]
+Description=Sealrun privileged helper
+Documentation=https://github.com/k9fr4n/Sealrun/blob/main/docs/linux-packaging.md
+Before=sealrun.service
+
+[Service]
+Type=simple
+User=sealrun-helper
+Group=sealrun-helper
+SupplementaryGroups=sealrun
+ExecStart=/usr/bin/sealrun-helper
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+RuntimeDirectory=sealrun-helper
+RuntimeDirectoryMode=0710
+StateDirectory=sealrun-helper
+StateDirectoryMode=0700
+
+# Enumerated hardening set (see docs/linux-packaging.md),
+# stricter than the agent's: the helper has no network
+# purpose at all (system bus and IPC are filesystem Unix
+# sockets and stay reachable), so its network namespace is
+# private and only AF_UNIX is allowed. Its sole privilege is
+# the sealrun-helper identity plus one polkit verb grant; no
+# capability, no ambient capability, never root.
+#
+# PrivateUsers is deliberately absent here (do not "fix"):
+# user-namespace remapping would change the UID that polkit
+# and the system D-Bus see for this process, breaking the
+# pinned RestartUnit grant. A unit-file test asserts the
+# absence.
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RemoveIPC=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+KeyringMode=private
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+PrivateNetwork=true
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/var/lib/sealrun-helper /run/sealrun-helper
+ReadOnlyPaths=/etc/sealrun-helper
+
+[Install]
+WantedBy=multi-user.target

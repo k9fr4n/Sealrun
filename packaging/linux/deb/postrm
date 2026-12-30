@@ -1,0 +1,33 @@
+#!/bin/sh
+# Sealrun postrm: remove preserves configuration, state,
+# audit data, and accounts. Purge is the single explicit
+# deletion path and destroys exactly the pinned set below:
+# both configuration trees and both state directories
+# (identity, replay stores, and audit history included).
+# The system accounts remain after purge.
+set -e
+
+case "$1" in
+    remove)
+        if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+            systemctl daemon-reload || true
+        fi
+        ;;
+    purge)
+        rm -rf /etc/sealrun
+        rm -rf /etc/sealrun-helper
+        rm -rf /var/lib/sealrun
+        rm -rf /var/lib/sealrun-helper
+        if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+            systemctl daemon-reload || true
+        fi
+        ;;
+    upgrade|abort-install|abort-upgrade|disappear)
+        ;;
+    *)
+        echo "postrm called with unknown argument \`$1'" >&2
+        exit 1
+        ;;
+esac
+
+exit 0

@@ -1,0 +1,162 @@
+#!/bin/sh
+# Sealrun Linux package builder (invoked by CI).
+#
+# Usage:
+#   build-packages.sh <version> <bindir> <outdir> [arch ...]
+#
+# <bindir> contains <arch>/sealrun and <arch>/sealrun-helper
+# for each requested architecture (amd64, arm64). The script
+# packages exactly those prebuilt binaries with dpkg-deb,
+# rpmbuild, and tar only. It never compiles, never installs
+# tools, and never touches the network: missing tools or
+# binaries are a loud failure.
+set -eu
+
+if [ "$#" -lt 3 ]; then
+    echo "usage: build-packages.sh <version> <bindir> <outdir> [arch ...]" >&2
+    exit 2
+fi
+
+VERSION=$1
+BINDIR=$2
+OUTDIR=$3
+shift 3
+if [ "$#" -gt 0 ]; then
+    ARCHES=$*
+else
+    ARCHES="amd64 arm64"
+fi
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" >/dev/null && pwd)
+SRC_ROOT=$(cd -- "$SCRIPT_DIR/../.." >/dev/null && pwd)
+
+case "$VERSION" in
+    ''|*[!0-9A-Za-z.+_~]*)
+        echo "build-packages.sh: invalid version: $VERSION" >&2
+        exit 1
+        ;;
+esac
+case "$(printf '%s' "$VERSION" | cut -c 1)" in
+    [0-9]) ;;
+    *)
+        echo "build-packages.sh: version must start with a digit: $VERSION" >&2
+        exit 1
+        ;;
+esac
+
+for tool in dpkg-deb rpmbuild tar sha256sum install awk sed du sort; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        echo "build-packages.sh: required tool missing: $tool" >&2
+        exit 1
+    fi
+done
+
+mkdir -p "$OUTDIR"
+WORKDIR=$(mktemp -d)
+trap 'rm -rf "$WORKDIR"' EXIT INT TERM
+PRODUCED=$WORKDIR/produced.txt
+: > "$PRODUCED"
+
+# Populate a payload tree mirroring the installed layout.
+# $1 = payload root, $2 = directory holding the binaries.
+stage_payload() {
+    install -D -m 0755 "$2/sealrun" "$1/usr/bin/sealrun"
+    install -D -m 0755 "$2/sealrun-helper" "$1/usr/bin/sealrun-helper"
+    install -D -m 0644 "$SRC_ROOT/packaging/linux/systemd/sealrun.service" "$1/lib/systemd/system/sealrun.service"
+    install -D -m 0644 "$SRC_ROOT/packaging/linux/systemd/sealrun-helper.service" "$1/lib/systemd/system/sealrun-helper.service"
+    install -D -m 0644 "$SRC_ROOT/packaging/linux/sysusers.d/sealrun.conf" "$1/usr/lib/sysusers.d/sealrun.conf"
+    install -D -m 0644 "$SRC_ROOT/packaging/linux/tmpfiles.d/sealrun.conf" "$1/usr/lib/tmpfiles.d/sealrun.conf"
+    install -D -m 0644 "$SRC_ROOT/packaging/linux/polkit/50-sealrun-helper.rules" "$1/usr/share/polkit-1/rules.d/50-sealrun-helper.rules"
+    install -D -m 0644 "$SRC_ROOT/packaging/linux/examples/config.yaml.example" "$1/etc/sealrun/config.yaml.example"
+    install -D -m 0644 "$SRC_ROOT/packaging/linux/examples/policy.yaml.example" "$1/etc/sealrun/policy.yaml.example"
+    install -D -m 0644 "$SRC_ROOT/packaging/linux/examples/operator-trust.json.example" "$1/etc/sealrun/operator-trust.json.example"
+    install -D -m 0644 "$SRC_ROOT/packaging/linux/examples/helper/allowlist.json.example" "$1/etc/sealrun-helper/allowlist.json.example"
+    install -D -m 0644 "$SRC_ROOT/packaging/linux/examples/helper/operator-trust.json.example" "$1/etc/sealrun-helper/operator-trust.json.example"
+    install -D -m 0644 "$SRC_ROOT/LICENSE" "$1/usr/share/doc/sealrun/LICENSE"
+    install -D -m 0644 "$SRC_ROOT/docs/linux-packaging.md" "$1/usr/share/doc/sealrun/linux-packaging.md"
+    install -d -m 0750 "$1/etc/sealrun" "$1/etc/sealrun/trust" "$1/etc/sealrun-helper"
+    install -d -m 0700 "$1/var/lib/sealrun" "$1/var/lib/sealrun-helper"
+}
+
+record() {
+    printf '%s\n' "$1" >> "$PRODUCED"
+}
+
+for arch in $ARCHES; do
+    case "$arch" in
+        amd64)
+            rpmarch=x86_64
+            ;;
+        arm64)
+            rpmarch=aarch64
+            ;;
+        *)
+            echo "build-packages.sh: unsupported architecture: $arch (want amd64 or arm64)" >&2
+            exit 1
+            ;;
+    esac
+
+    archbin=$BINDIR/$arch
+    for bin in sealrun sealrun-helper; do
+        if [ ! -x "$archbin/$bin" ]; then
+            echo "build-packages.sh: missing executable binary: $archbin/$bin" >&2
+            exit 1
+        fi
+    done
+
+    # --- Debian package ---
+    debroot=$WORKDIR/deb-$arch
+    mkdir -p "$debroot"
+    stage_payload "$debroot" "$archbin"
+    mkdir -p "$debroot/DEBIAN"
+    for script in preinst postinst prerm postrm; do
+        sed "s/@SEALRUN_VERSION@/$VERSION/g" \
+            "$SRC_ROOT/packaging/linux/deb/$script" > "$debroot/DEBIAN/$script"
+        chmod 0755 "$debroot/DEBIAN/$script"
+    done
+    size=$(du -sk --apparent-size "$debroot/etc" "$debroot/var" "$debroot/lib" "$debroot/usr" | awk '{ total += $1 } END { print total }')
+    sed -e "s/@SEALRUN_VERSION@/$VERSION/g" -e "s/@SEALRUN_ARCH@/$arch/g" \
+        "$SRC_ROOT/packaging/linux/deb/control.in" |
+        awk -v size="$size" '/^Architecture:/ { print; print "Installed-Size: " size; next } { print }' \
+        > "$debroot/DEBIAN/control"
+    debname=sealrun_${VERSION}_${arch}.deb
+    dpkg-deb --build --root-owner-group "$debroot" "$OUTDIR/$debname"
+    record "$debname"
+
+    # --- RPM package ---
+    payload=$WORKDIR/payload-$arch
+    mkdir -p "$payload"
+    stage_payload "$payload" "$archbin"
+    rpmroot=$WORKDIR/rpm-$arch
+    mkdir -p "$rpmroot/BUILD" "$rpmroot/RPMS" "$rpmroot/SOURCES/payload" "$rpmroot/SPECS" "$rpmroot/SRPMS"
+    cp -a "$payload/." "$rpmroot/SOURCES/payload/"
+    rpmbuild -bb \
+        --define "_topdir $rpmroot" \
+        --define "sealrun_version $VERSION" \
+        --target "$rpmarch" \
+        "$SRC_ROOT/packaging/linux/rpm/sealrun.spec"
+    rpmname=sealrun-$VERSION-1.$rpmarch.rpm
+    cp "$rpmroot/RPMS/$rpmarch/$rpmname" "$OUTDIR/$rpmname"
+    record "$rpmname"
+
+    # --- Tarball ---
+    topname=sealrun-$VERSION-linux-$arch
+    tarroot=$WORKDIR/tar-$arch
+    mkdir -p "$tarroot/$topname"
+    stage_payload "$tarroot/$topname" "$archbin"
+    install -m 0644 "$SRC_ROOT/packaging/linux/INSTALL.md" "$tarroot/$topname/INSTALL.md"
+    tarname=$topname.tar.gz
+    tar -czf "$OUTDIR/$tarname" \
+        --sort=name --owner=0 --group=0 --numeric-owner \
+        -C "$tarroot" "$topname"
+    record "$tarname"
+done
+
+sort -o "$PRODUCED" "$PRODUCED"
+: > "$OUTDIR/SHA256SUMS"
+while IFS= read -r f; do
+    (cd -- "$OUTDIR" >/dev/null && sha256sum "$f")
+done < "$PRODUCED" >> "$OUTDIR/SHA256SUMS"
+
+echo "build-packages.sh: built $VERSION artefacts in $OUTDIR"
+cat "$OUTDIR/SHA256SUMS"

@@ -1,0 +1,190 @@
+#!/bin/sh
+# Sealrun postinst: provision accounts and directories, seed
+# the helper state file when absent, enable the units, and
+# start or try-restart them per the pinned lifecycle. It
+# never enrols, never generates keys, never writes real
+# configuration, and never deletes state.
+set -e
+
+ensure_group() {
+    if ! getent group "$1" >/dev/null 2>&1; then
+        groupadd --system "$1"
+    fi
+}
+
+ensure_user() {
+    if ! id "$1" >/dev/null 2>&1; then
+        useradd --system --gid "$4" --home-dir "$2" --no-create-home --shell "$3" "$1"
+    fi
+}
+
+ensure_membership() {
+    case " $(id -nG "$1") " in
+        *" $2 "*) ;;
+        *) usermod -aG "$2" "$1" ;;
+    esac
+}
+
+# Sysusers is the normal path. The fallback below exists only
+# for distributions without sysusers support and performs the
+# same idempotent account creation with account tools.
+run_sysusers() {
+    if command -v systemd-sysusers >/dev/null 2>&1; then
+        systemd-sysusers /usr/lib/sysusers.d/sealrun.conf
+    else
+        ensure_group sealrun
+        ensure_group sealrun-helper
+        ensure_user sealrun /var/lib/sealrun /usr/sbin/nologin sealrun
+        ensure_user sealrun-helper /var/lib/sealrun-helper /usr/sbin/nologin sealrun-helper
+        ensure_membership sealrun-helper sealrun
+    fi
+}
+
+ensure_dir() {
+    if [ ! -d "$1" ]; then
+        mkdir -p "$1"
+    fi
+    chown "$2:$3" "$1"
+    chmod "$4" "$1"
+}
+
+octal_value() {
+    printf '%s' "$1" | awk '{ v = 0; for (i = 1; i <= length($0); i++) v = v * 8 + substr($0, i, 1); print v }'
+}
+
+# Restore a mode tightened below the pinned value. The
+# snapshot argument is the mode before tmpfiles ran (empty
+# when the directory was absent). Modes loosened above the
+# pin stay at the pin tmpfiles or the fallback applied.
+restore_tightened() {
+    if [ -z "$3" ]; then
+        return 0
+    fi
+    _cur=$(octal_value "$3")
+    _pin=$(octal_value "$2")
+    if [ "$((_cur & ~_pin))" -eq 0 ]; then
+        chmod "$3" "$1"
+    fi
+}
+
+# tmpfiles normally creates the pinned directories. Its
+# create mode also resets existing directory modes, so modes
+# an administrator tightened are snapshotted first and
+# restored after; loosened modes stay restored to the pin.
+# dpkg does not reset modes of existing directories during
+# unpack, so this snapshot (taken in postinst) still holds
+# the pre-upgrade modes; the RPM scriptlets need an earlier
+# %pre snapshot because RPM reapplies payload %dir modes.
+run_tmpfiles() {
+    _snap_etc_sealrun=$(stat -c %a /etc/sealrun 2>/dev/null || true)
+    _snap_etc_sealrun_trust=$(stat -c %a /etc/sealrun/trust 2>/dev/null || true)
+    _snap_etc_helper=$(stat -c %a /etc/sealrun-helper 2>/dev/null || true)
+    _snap_var_sealrun=$(stat -c %a /var/lib/sealrun 2>/dev/null || true)
+    _snap_var_helper=$(stat -c %a /var/lib/sealrun-helper 2>/dev/null || true)
+    _snap_run_helper=$(stat -c %a /run/sealrun-helper 2>/dev/null || true)
+    if command -v systemd-tmpfiles >/dev/null 2>&1; then
+        systemd-tmpfiles --create /usr/lib/tmpfiles.d/sealrun.conf
+    else
+        ensure_dir /etc/sealrun root sealrun 0750
+        ensure_dir /etc/sealrun/trust root sealrun 0750
+        ensure_dir /etc/sealrun-helper root sealrun-helper 0750
+        ensure_dir /var/lib/sealrun sealrun sealrun 0700
+        ensure_dir /var/lib/sealrun-helper sealrun-helper sealrun-helper 0700
+        ensure_dir /run/sealrun-helper sealrun-helper sealrun 0710
+    fi
+    restore_tightened /etc/sealrun 0750 "$_snap_etc_sealrun"
+    restore_tightened /etc/sealrun/trust 0750 "$_snap_etc_sealrun_trust"
+    restore_tightened /etc/sealrun-helper 0750 "$_snap_etc_helper"
+    restore_tightened /var/lib/sealrun 0700 "$_snap_var_sealrun"
+    restore_tightened /var/lib/sealrun-helper 0700 "$_snap_var_helper"
+    restore_tightened /run/sealrun-helper 0710 "$_snap_run_helper"
+}
+
+# Seed the exact empty helper state only when the file is
+# absent. An existing file (valid, corrupt, or anything
+# else) is preserved byte-for-byte and never repaired.
+seed_helper_state() {
+    _state=/var/lib/sealrun-helper/state.json
+    if [ ! -e "$_state" ]; then
+        _tmp=$(mktemp /var/lib/sealrun-helper/.state.json.tmp.XXXXXX)
+        printf '%s\n' '{"version":1,"replay_records":[],"idempotency_records":[]}' > "$_tmp"
+        chown sealrun-helper:sealrun-helper "$_tmp"
+        chmod 0600 "$_tmp"
+        mv "$_tmp" "$_state"
+    fi
+}
+
+systemd_running() {
+    [ -d /run/systemd/system ]
+}
+
+provisioned() {
+    [ -f /etc/sealrun/config.yaml ] &&
+        [ -f /etc/sealrun-helper/allowlist.json ] &&
+        [ -f /etc/sealrun-helper/operator-trust.json ]
+}
+
+print_next_steps() {
+    cat <<'EOF'
+Sealrun is installed and enabled, but not started: it is not
+provisioned yet.
+Next steps:
+  1. Copy /etc/sealrun/config.yaml.example to
+     /etc/sealrun/config.yaml and
+     /etc/sealrun/policy.yaml.example to
+     /etc/sealrun/policy.yaml, edit both, and protect them
+     root:sealrun 0640.
+  2. Provision trust anchors out of band: the catalogue and
+     job anchors under /etc/sealrun/trust/ and the operator
+     anchors in /etc/sealrun/operator-trust.json
+     (root:sealrun 0640), plus the enrolment token.
+  3. Copy /etc/sealrun-helper/allowlist.json.example to
+     /etc/sealrun-helper/allowlist.json and
+     /etc/sealrun-helper/operator-trust.json.example to
+     /etc/sealrun-helper/operator-trust.json, edit them
+     (root:sealrun-helper 0640), and set the real machine_id
+     and allowed_services in the allowlist.
+  4. Start with: systemctl start sealrun
+See docs/linux-packaging.md.
+EOF
+}
+
+case "$1" in
+    configure)
+        run_sysusers
+        run_tmpfiles
+        seed_helper_state
+        if systemd_running; then
+            systemctl daemon-reload
+        fi
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl enable sealrun-helper.service sealrun.service
+        fi
+        if [ -z "$2" ]; then
+            # Fresh install: start only when provisioned.
+            if provisioned; then
+                if systemd_running; then
+                    systemctl start sealrun-helper.service
+                    systemctl start sealrun.service
+                fi
+            else
+                print_next_steps
+            fi
+        else
+            # Upgrade: try-restart semantics — only units
+            # that were running are restarted, helper first.
+            if systemd_running; then
+                systemctl try-restart sealrun-helper.service || true
+                systemctl try-restart sealrun.service || true
+            fi
+        fi
+        ;;
+    abort-upgrade|abort-remove|abort-deconfigure)
+        ;;
+    *)
+        echo "postinst called with unknown argument \`$1'" >&2
+        exit 1
+        ;;
+esac
+
+exit 0

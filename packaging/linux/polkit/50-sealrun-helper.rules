@@ -1,0 +1,8 @@
+// /usr/share/polkit-1/rules.d/50-sealrun-helper.rules
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        subject.user == "sealrun-helper" &&
+        action.lookup("verb") == "restart") {
+        return polkit.Result.YES;
+    }
+});

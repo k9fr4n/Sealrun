@@ -18,10 +18,12 @@ fake SCM API) in unit, pipeline and integration tests on both
 operating systems. The production backends are real code
 (stdlib-only D-Bus wire client on Linux, stdlib syscall SCM
 bindings on Windows), but the operating-system grants they need
-— the polkit rule and the helper service identity/SCM rights —
-are installed by the packaging siblings (#42 Linux, #43
-Windows). Until then an ungranted production helper fails
-closed. Nothing here is production-ready, and restart of a real
+— the polkit rule (Linux) and the helper service
+identity/SCM rights (Windows) — are installed by the
+packaging siblings (Linux packaging has landed; see
+[`docs/linux-packaging.md`](linux-packaging.md)). Until a
+grant is installed on a machine, an ungranted production
+helper fails closed there. Nothing here is production-ready, and restart of a real
 service under installed grants is deferred proof (see
 *Deferred proof* below). This is not a production release.
 

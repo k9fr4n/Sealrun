@@ -12,7 +12,8 @@ Request — liveness and minimal state only; no inventory, no secrets:
     "heartbeat.v1",
     "renewal.v1",
     "trust-rotation.v1",
-    "revocation.v1"
+    "revocation.v1",
+    "signed-update.v1"
   ],
   "catalogue_version": 2,
   "jobs": {
@@ -29,6 +30,8 @@ Request — liveness and minimal state only; no inventory, no secrets:
     "operator": 0,
     "update": 0
   },
+  "agent_build_number": 1000,
+  "update_outcome": "none",
   "sent_at": "2026-12-29T10:00:00Z",
   "trust_bundle_versions": {
     "ca": 0,
@@ -51,6 +54,10 @@ or policy:
   "catalogue_version": 2,
   "jobs_available": false,
   "next_heartbeat_seconds": 60,
+  "update_hint": {
+    "build_number": 1001,
+    "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
   "protocol_version": "1",
   "server_time": "2026-12-29T10:00:01Z"
 }

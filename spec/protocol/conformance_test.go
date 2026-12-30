@@ -1358,14 +1358,16 @@ func TestOperatorAuthorisationVectors(t *testing.T) {
 // --- OpenAPI check -------------------------------------------------------------
 
 var pinnedPaths = map[string]string{
-	"/v1/enrol":                "post",
-	"/v1/heartbeat":            "post",
-	"/v1/catalogue":            "get",
-	"/v1/jobs":                 "get",
-	"/v1/jobs/{job_id}/result": "post",
-	"/v1/renew":                "post",
-	"/v1/trust-anchors":        "get",
-	"/v1/revocations":          "get",
+	"/v1/enrol":                  "post",
+	"/v1/heartbeat":              "post",
+	"/v1/catalogue":              "get",
+	"/v1/jobs":                   "get",
+	"/v1/jobs/{job_id}/result":   "post",
+	"/v1/renew":                  "post",
+	"/v1/trust-anchors":          "get",
+	"/v1/revocations":            "get",
+	"/v1/update/manifest.json":   "get",
+	"/v1/update/{artefact_path}": "get",
 }
 
 func collectRefs(v any, refs map[string]bool) {
@@ -1540,9 +1542,12 @@ func TestHeartbeatVectors(t *testing.T) {
 		"implemented-commands-unknown-field-request", "oversized-capabilities-request",
 		"negative-catalogue-version-request", "negative-next-heartbeat-hint-response",
 		"valid-response-with-trust-hint", "malformed-trust-hint-response",
-		"negative-trust-hint-response", "malformed-revocation-hint-response")
-	if len(vecs) != 12 {
-		t.Fatalf("heartbeat vectors = %d, want 12", len(vecs))
+		"negative-trust-hint-response", "malformed-revocation-hint-response",
+		"valid-response-update-hint", "invalid-update-hint-url-field",
+		"invalid-update-hint-build-zero", "invalid-request-missing-agent-build-number",
+		"invalid-request-bad-update-outcome")
+	if len(vecs) != 17 {
+		t.Fatalf("heartbeat vectors = %d, want 17", len(vecs))
 	}
 	for _, v := range vecs {
 		got, err := processHeartbeat(schemas, v)

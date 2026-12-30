@@ -89,6 +89,8 @@ limits against saturation (threat model §5), not hints.
 | `POST /v1/jobs/{job_id}/result` request | agent → server | 1 MiB |
 | result DSSE payload (decoded) | inside envelope | 768 KiB |
 | result acknowledgement | server → agent | 4 KiB |
+| update manifest envelope | server → agent | 256 KiB, streamed |
+| update artefact binary | server → agent | declared `size_bytes`, at most 128 MiB, streamed (never buffered) |
 | error body | server → agent | 4 KiB |
 
 The result caps are consistent with the v0.1 policy default
@@ -100,7 +102,7 @@ forbidden.
 
 ## 3. Endpoints
 
-Exactly seven endpoints exist in v1; there are no others.
+Exactly ten endpoints exist in v1; there are no others.
 
 | Method | Path | Auth | Success | Purpose |
 |---|---|---|---|---|
@@ -112,6 +114,8 @@ Exactly seven endpoints exist in v1; there are no others.
 | POST | `/v1/renew` | mTLS client certificate | `200` | certificate renewal with identity-key rotation (issue #44) |
 | GET | `/v1/trust-anchors` | mTLS | `200` / `304` | rotated trust-anchor bundles per role; the server is courier only (issue #44) |
 | GET | `/v1/revocations` | mTLS | `200` | signed revocation lists per role; the server is courier only (issue #45) |
+| GET | `/v1/update/manifest.json` | mTLS | `200` | signed update manifest DSSE envelope; the server is courier only (signed update) |
+| GET | `/v1/update/{artefact_path}` | mTLS | `200` | one raw update artefact binary named by the verified manifest; streaming, exact size bound (signed update) |
 
 - **Polling only.** No WebSocket upgrade, no long-poll hold, no
   `Prefer: wait` semantics, and no field reserved for push.
@@ -239,8 +243,11 @@ Exactly these fields:
   "catalogue_version": 0,
   "uptime_seconds": 0,
   "jobs": { "completed_total": 0, "rejected_total": 0, "failed_total": 0 },
-  "capabilities": ["heartbeat.v1", "renewal.v1", "trust-rotation.v1"],
+  "capabilities": ["heartbeat.v1", "renewal.v1", "trust-rotation.v1", "revocation.v1", "signed-update.v1"],
   "trust_bundle_versions": { "catalogue": 0, "job_signing": 0, "operator": 0, "update": 0, "ca": 0 },
+  "revocation_versions": { "catalogue": 0, "job_signing": 0, "operator": 0, "update": 0, "ca": 0 },
+  "agent_build_number": 0,
+  "update_outcome": "none",
   "sent_at": "<RFC3339 UTC>"
 }
 ```
@@ -263,7 +270,18 @@ Exactly these fields:
   issue #44 amendment H) is an object with exactly `catalogue`,
   `job_signing`, `operator`, `update`, `ca`, each an unsigned
   integer: the agent's accepted `bundle_version` per role, `0`
-  while only bootstrap trust exists. There
+  while only bootstrap trust exists. `revocation_versions`
+  (required, signed-update companion amendment) mirrors the same
+  five-role object with accepted revocation `list_version` values.
+  `agent_build_number` (required, signed-update amendment F) is the
+  monotonic release build counter encoded from `agent_version`
+  (`MAJOR*1000000 + MINOR*1000 + PATCH`), `0` for development builds.
+  `update_outcome` (required, amendment F) is exactly one of `none`,
+  `staged`, `held`, `installing`, `committed`, `rolled_back`,
+  `failed`, `rejected` — the last signed-update outcome, `none`
+  before any attempt. The capability `signed-update.v1` is
+  advertised unconditionally, like `renewal.v1`. No staging paths,
+  approval state or URLs are ever reported. There
   is no other list field in this message. No hostname, platform
   inventory, command list, parameters, policy or secrets in the heartbeat
   (threat model §5, metadata minimisation).
@@ -291,6 +309,16 @@ Exactly these fields:
   no nulls) or the whole response is a protocol violation. A hint
   above the accepted version triggers a clamped bundle fetch; it can
   never lower, replace or validate trust.
+- `update_hint` (optional, amendment F): an object with exactly
+  `build_number` (integer `1..999999999`) and `manifest_sha256`
+  (64 lowercase hex, the SHA-256 of the manifest DSSE payload
+  bytes). It is advisory data: it can cause at most one clamped
+  fetch-and-verify attempt (at most one per 300 s, only above the
+  local high-water mark), and a fetched manifest whose payload hash
+  differs is rejected. A hint never carries a URL and never changes
+  local update mode, pin or approval state. Unknown fields, wrong
+  types, a null hint or out-of-bounds values reject the whole
+  response as a protocol violation.
 - `server_time` skew is recorded; the agent never steps its clock and
   never uses `server_time` for certificate or job-expiry decisions.
 
@@ -378,7 +406,9 @@ envelope shape (`schemas/dsse-envelope.json`):
   job `application/vnd.sealrun.job.v1+json` (35 bytes), result
   `application/vnd.sealrun.result.v1+json`, operator authorisation
   `application/vnd.sealrun.operator-authorisation.v1+json` (54 bytes,
-  phase 3, §7).
+  phase 3, §7), signed update
+  `application/vnd.sealrun.update.v1+json` (signed update; the
+  manifest format is specified in `docs/update-manifest.md`).
 
 ## 7. Jobs
 
@@ -685,7 +715,7 @@ otherwise).
 | `trust_anchor_revoked` | Operator anchor named by the authorisation is locally revoked (phase 3) | agent | — | no | rejection |
 | `certificate_revoked` | Machine certificate is revoked (phase 3; first produced by the revocation sibling) | agent | — | no | rejection |
 | `update_invalid` | Signed update package is malformed or does not verify (phase 3; first produced by the signed-update sibling) | agent | — | no | rejection |
-| `update_rollback` | Signed update would downgrade the agent (phase 3; first produced by the signed-update sibling) | agent | — | no | rejection |
+| `update_rollback` | Signed update health check failed and the retained previously approved pair was restored (phase 3; first produced by the signed-update sibling) | agent | — | no | rejection |
 | `audit_chain_invalid` | Audit hash chain verification failed (phase 3; first produced by the audit-chain sibling) | agent | — | no | rejection |
 
 Pinned wire mappings (the server-writable subset):

@@ -159,6 +159,33 @@
           "default": {"description": "Server fault", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}}
         }
       }
+    },
+    "/v1/update/manifest.json": {
+      "get": {
+        "operationId": "updateManifest",
+        "summary": "Signed update manifest (DSSE envelope, courier only)",
+        "description": "Returns the current signed update manifest envelope. The agent treats every byte as untrusted until the update-root signature, hashes and monotonic build verify locally; the server is a courier only. No redirect is followed by the agent in this mode.",
+        "security": [{"machineCertificate": []}],
+        "responses": {
+          "200": {"description": "Signed update manifest envelope", "content": {"application/json": {"schema": {"$ref": "./schemas/dsse-envelope.json"}}}},
+          "400": {"description": "Malformed request", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}},
+          "default": {"description": "Server fault", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}}
+        }
+      }
+    },
+    "/v1/update/{artefact_path}": {
+      "get": {
+        "operationId": "updateArtefact",
+        "summary": "Signed update artefact binary (courier only)",
+        "description": "Returns one raw artefact binary named by a verified manifest relative URL. The agent streams it to staging under exact size and hash bounds and never executes it from staging; the server is a courier only.",
+        "security": [{"machineCertificate": []}],
+        "parameters": [{"name": "artefact_path", "in": "path", "required": true, "schema": {"type": "string"}, "description": "The manifest-relative artefact path below /v1/update/."}],
+        "responses": {
+          "200": {"description": "Artefact binary", "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}},
+          "400": {"description": "Malformed request", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}},
+          "default": {"description": "Server fault", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}}
+        }
+      }
     }
   },
   "components": {

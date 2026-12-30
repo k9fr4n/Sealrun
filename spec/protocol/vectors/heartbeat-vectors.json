@@ -9,12 +9,14 @@
    "kind": "valid",
    "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
    "message": {
+    "agent_build_number": 1000,
     "agent_version": "0.1.0-test",
     "capabilities": [
      "heartbeat.v1",
      "renewal.v1",
      "trust-rotation.v1",
-     "revocation.v1"
+     "revocation.v1",
+     "signed-update.v1"
     ],
     "catalogue_version": 2,
     "jobs": {
@@ -39,6 +41,7 @@
      "operator": 0,
      "update": 0
     },
+    "update_outcome": "none",
     "uptime_seconds": 3600
    },
    "name": "valid-request",
@@ -110,9 +113,11 @@
    "kind": "invalid",
    "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
    "message": {
+    "agent_build_number": 1000,
     "agent_version": "0.1.0-test",
     "capabilities": [
-     "heartbeat.v1"
+     "heartbeat.v1",
+     "signed-update.v1"
     ],
     "catalogue_version": 2,
     "implemented_commands": [
@@ -140,6 +145,7 @@
      "operator": 0,
      "update": 0
     },
+    "update_outcome": "none",
     "uptime_seconds": 3600
    },
    "name": "implemented-commands-unknown-field-request",
@@ -154,6 +160,7 @@
    "kind": "invalid",
    "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
    "message": {
+    "agent_build_number": 1000,
     "agent_version": "0.1.0-test",
     "capabilities": [
      "cap01",
@@ -188,7 +195,8 @@
      "cap30",
      "cap31",
      "cap32",
-     "cap33"
+     "cap33",
+     "signed-update.v1"
     ],
     "catalogue_version": 2,
     "jobs": {
@@ -213,6 +221,7 @@
      "operator": 0,
      "update": 0
     },
+    "update_outcome": "none",
     "uptime_seconds": 3600
    },
    "name": "oversized-capabilities-request",
@@ -227,9 +236,11 @@
    "kind": "invalid",
    "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
    "message": {
+    "agent_build_number": 1000,
     "agent_version": "0.1.0-test",
     "capabilities": [
-     "heartbeat.v1"
+     "heartbeat.v1",
+     "signed-update.v1"
     ],
     "catalogue_version": -1,
     "jobs": {
@@ -254,6 +265,7 @@
      "operator": 0,
      "update": 0
     },
+    "update_outcome": "none",
     "uptime_seconds": 3600
    },
    "name": "negative-catalogue-version-request",
@@ -356,6 +368,162 @@
    },
    "name": "malformed-revocation-hint-response",
    "schema": "heartbeat-response.json"
+  },
+  {
+   "description": "Valid heartbeat response carrying a signed-update hint (advisory only, no URL).",
+   "expected": {
+    "outcome": "accept"
+   },
+   "kind": "valid",
+   "message": {
+    "catalogue_version": 2,
+    "jobs_available": false,
+    "next_heartbeat_seconds": 60,
+    "protocol_version": "1",
+    "server_time": "2026-12-29T10:00:01Z",
+    "update_hint": {
+     "build_number": 1001,
+     "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   },
+   "name": "valid-response-update-hint",
+   "schema": "heartbeat-response.json"
+  },
+  {
+   "description": "Update hint carrying a url field is a protocol violation (hints never carry URLs).",
+   "expected": {
+    "code": "job_invalid",
+    "outcome": "reject"
+   },
+   "kind": "invalid",
+   "message": {
+    "catalogue_version": 2,
+    "jobs_available": false,
+    "next_heartbeat_seconds": 60,
+    "protocol_version": "1",
+    "server_time": "2026-12-29T10:00:01Z",
+    "update_hint": {
+     "build_number": 1001,
+     "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "url": "https://example.invalid/x"
+    }
+   },
+   "name": "invalid-update-hint-url-field",
+   "schema": "heartbeat-response.json"
+  },
+  {
+   "description": "Update hint build_number 0 is below the pinned 1..999999999 range.",
+   "expected": {
+    "code": "job_invalid",
+    "outcome": "reject"
+   },
+   "kind": "invalid",
+   "message": {
+    "catalogue_version": 2,
+    "jobs_available": false,
+    "next_heartbeat_seconds": 60,
+    "protocol_version": "1",
+    "server_time": "2026-12-29T10:00:01Z",
+    "update_hint": {
+     "build_number": 0,
+     "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   },
+   "name": "invalid-update-hint-build-zero",
+   "schema": "heartbeat-response.json"
+  },
+  {
+   "description": "Heartbeat request without agent_build_number (signed-update amendment) is a protocol violation.",
+   "expected": {
+    "code": "job_invalid",
+    "outcome": "reject"
+   },
+   "kind": "invalid",
+   "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+   "message": {
+    "agent_version": "0.1.0-test",
+    "capabilities": [
+     "heartbeat.v1",
+     "renewal.v1",
+     "trust-rotation.v1",
+     "revocation.v1",
+     "signed-update.v1"
+    ],
+    "catalogue_version": 2,
+    "jobs": {
+     "completed_total": 3,
+     "failed_total": 0,
+     "rejected_total": 1
+    },
+    "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+    "protocol_version": "1",
+    "revocation_versions": {
+     "ca": 0,
+     "catalogue": 0,
+     "job_signing": 0,
+     "operator": 0,
+     "update": 0
+    },
+    "sent_at": "2026-12-29T10:00:00Z",
+    "trust_bundle_versions": {
+     "ca": 0,
+     "catalogue": 0,
+     "job_signing": 0,
+     "operator": 0,
+     "update": 0
+    },
+    "update_outcome": "none",
+    "uptime_seconds": 3600
+   },
+   "name": "invalid-request-missing-agent-build-number",
+   "schema": "heartbeat-request.json"
+  },
+  {
+   "description": "Heartbeat request with an update_outcome outside the pinned enum is a protocol violation.",
+   "expected": {
+    "code": "job_invalid",
+    "outcome": "reject"
+   },
+   "kind": "invalid",
+   "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+   "message": {
+    "agent_build_number": 1000,
+    "agent_version": "0.1.0-test",
+    "capabilities": [
+     "heartbeat.v1",
+     "renewal.v1",
+     "trust-rotation.v1",
+     "revocation.v1",
+     "signed-update.v1"
+    ],
+    "catalogue_version": 2,
+    "jobs": {
+     "completed_total": 3,
+     "failed_total": 0,
+     "rejected_total": 1
+    },
+    "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+    "protocol_version": "1",
+    "revocation_versions": {
+     "ca": 0,
+     "catalogue": 0,
+     "job_signing": 0,
+     "operator": 0,
+     "update": 0
+    },
+    "sent_at": "2026-12-29T10:00:00Z",
+    "trust_bundle_versions": {
+     "ca": 0,
+     "catalogue": 0,
+     "job_signing": 0,
+     "operator": 0,
+     "update": 0
+    },
+    "update_outcome": "bogus",
+    "uptime_seconds": 3600
+   },
+   "name": "invalid-request-bad-update-outcome",
+   "schema": "heartbeat-request.json"
   }
  ]
 }

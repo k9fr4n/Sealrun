@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sealrun per-machine MSI (phase 3, issue #43).
+
+  Pinned identity: a single UpgradeCode (generated once for
+  this issue and committed here; never change it afterwards),
+  ProductCode auto-generated per build, Product
+  "Sealrun", Manufacturer "Sealrun", per-machine,
+  InstallerVersion 500. Artefacts are UNSIGNED (amendment
+  G'): no signing identity exists yet and none is invented
+  here; artefact names, CI output and docs/windows-packaging.md say so.
+
+  Native WiX elements only: no custom-action DLL or script
+  anywhere. Services, ACLs (core PermissionEx with full
+  SDDL including owner), failure actions, required
+  privileges, delayed auto-start and Event Log registration
+  are expressed in services.wxs / acls.wxs / eventlog.wxs.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      ProductCode="*"
+      Name="Sealrun"
+      Manufacturer="Sealrun"
+      Version="$(var.ProductVersion)"
+      UpgradeCode="{A8B3DF44-CC7B-4B74-92B5-410946E7E1F2}"
+      Scope="perMachine"
+      InstallerVersion="500"
+      Compressed="yes">
+
+    <!-- Major upgrades only; downgrades refused by the
+         installer with this message. Same-version rerun is
+         a repair (maintenance mode). -->
+    <MajorUpgrade
+        Schedule="afterInstallInitialize"
+        DowngradeErrorMessage="A newer version of Sealrun is already installed. Uninstall it before installing this version." />
+
+    <!-- No installer wizard is authored: silent install
+         is the supported path (see docs/windows-packaging.md). -->
+    <Media Id="1" Cabinet="sealrun.cab" EmbedCab="yes" />
+
+    <!-- Launch condition: Windows 10 / Server 2019 or
+         later, i.e. OS build 17763+. VersionNT64 cannot
+         express this: the installer reports 603 on
+         Windows 10 and later for packages without a
+         compatibility manifest, so the build number is
+         read from the registry instead. WiX 5 authors
+         this as a Launch element, not a Condition. -->
+    <Property Id="SEALRUNWINBUILD">
+      <RegistrySearch Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" />
+    </Property>
+    <Launch Condition="Installed OR SEALRUNWINBUILD &gt;= 17763" Message="Sealrun requires Windows 10 or Windows Server 2019 or later." />
+
+    <Feature Id="Main" Title="Sealrun" Level="1">
+      <ComponentRef Id="CmpAclInstallFolder" />
+      <ComponentRef Id="CmpAclProgramDataSealrun" />
+      <ComponentRef Id="CmpAclProgramDataTrust" />
+      <ComponentRef Id="CmpAclProgramDataState" />
+      <ComponentRef Id="CmpAclProgramDataHelper" />
+      <ComponentRef Id="CmpAclProgramDataHelperState" />
+      <ComponentRef Id="CmpSealrunExe" />
+      <ComponentRef Id="CmpSealrunHelperExe" />
+      <ComponentRef Id="CmpConfigExample" />
+      <ComponentRef Id="CmpPolicyExample" />
+      <ComponentRef Id="CmpOperatorTrustExample" />
+      <ComponentRef Id="CmpHelperAllowlistExample" />
+      <ComponentRef Id="CmpHelperOperatorTrustExample" />
+      <ComponentRef Id="CmpHelperSeedState" />
+      <ComponentRef Id="CmpEventLogSealrun" />
+      <ComponentRef Id="CmpEventLogSealrunHelper" />
+    </Feature>
+
+    <!-- Installed binaries: %ProgramFiles%\Sealrun via
+         ProgramFiles64Folder (never a hardcoded path). The
+         ACL component for this directory lives in acls.wxs. -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Sealrun" />
+    </StandardDirectory>
+
+    <!-- %ProgramData%\Sealrun tree (CommonAppDataFolder is
+         the Windows Installer special-folder property for
+         %ProgramData%). Reserved subtrees ship as empty
+         skeletons with pinned ACLs; runtime content is
+         created by the binaries inside them. -->
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="PDSealrun" Name="Sealrun">
+        <Directory Id="PDTrust" Name="trust" />
+        <Directory Id="PDState" Name="state" />
+        <Directory Id="PDHelper" Name="helper">
+          <Directory Id="PDHelperState" Name="state" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+  </Package>
+</Wix>

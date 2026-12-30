@@ -28,6 +28,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
+	"github.com/k9fr4n/sealrun/agent/internal/winservice"
 )
 
 // serveRunner runs the transport serve sequence under a shutdown
@@ -61,7 +62,25 @@ func catalogueSyncFactory(deps transport.ServeDeps) (transport.CatalogueLoop, er
 	return cataloguesync.New(deps)
 }
 
+// runServe wraps the serve body in the Windows service
+// host (amendment F'): when the service control manager
+// launched this process, SCM stop/shutdown cancels the body
+// context through the same drain path a foreground signal
+// uses, and readiness is reported at the honest startup
+// point. When not SCM-launched the body runs in the
+// foreground exactly as before, parented on an empty
+// context.
 func runServe(rest []string, stdout, stderr io.Writer, seams phase2Seams, register func(*commands.Registry) error) int {
+	handled, code := winservice.Main("Sealrun", func(ctx context.Context, markRunning func()) int {
+		return runServeBody(ctx, rest, stdout, stderr, seams, register, markRunning)
+	})
+	if handled {
+		return code
+	}
+	return runServeBody(context.Background(), rest, stdout, stderr, seams, register, func() {})
+}
+
+func runServeBody(parentCtx context.Context, rest []string, stdout, stderr io.Writer, seams phase2Seams, register func(*commands.Registry) error, markRunning func()) int {
 	if handled, code := helpHandled(rest, stdout, stderr); handled {
 		return code
 	}
@@ -133,18 +152,39 @@ func runServe(rest []string, stdout, stderr io.Writer, seams phase2Seams, regist
 		ConfigDir:        configDir,
 		CatalogueFactory: factory,
 		Stderr:           stderr,
+		// Startup succeeded inside Serve: report the service
+		// running (no-op in the foreground) and emit the
+		// started event (1000).
+		OnReady: func() {
+			markRunning()
+			winservice.LogEvent("Sealrun", 1000, winservice.EventInfo, "started")
+		},
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(parentCtx)
 	defer cancel()
 	sigCh, stop := seams.serveSignals()
 	defer stop()
+
+	// finish emits the terminal lifecycle event: 1001 on a
+	// clean stop; refusals (3) already emitted 1002 at their
+	// refusal site; anything else is degraded (1003).
+	finish := func(code int) int {
+		switch code {
+		case 0:
+			winservice.LogEvent("Sealrun", 1001, winservice.EventInfo, "stopped")
+		case 3:
+		default:
+			winservice.LogEvent("Sealrun", 1003, winservice.EventWarning, "degraded")
+		}
+		return code
+	}
 
 	done := make(chan int, 1)
 	go func() { done <- seams.serveRun(ctx, opts) }()
 	select {
 	case code := <-done:
-		return code
+		return finish(code)
 	case <-sigCh:
 		// First signal: cancel the loop context. The loop
 		// bounds in-flight work by its grace period and exits
@@ -152,9 +192,9 @@ func runServe(rest []string, stdout, stderr io.Writer, seams phase2Seams, regist
 		cancel()
 		select {
 		case code := <-done:
-			return code
+			return finish(code)
 		case <-sigCh:
-			return 1
+			return finish(1)
 		}
 	}
 }
@@ -177,5 +217,8 @@ func serveRefusal(stderr io.Writer, err error, fallbackCode, fallbackMessage str
 	// Messages name the rule only; they never carry file content.
 	message = strings.TrimSpace(message)
 	fmt.Fprintf(stderr, "sealrun serve: %s: %s\n", code, message)
+	// Event Log 1002 (fail-closed refusal) with the reason
+	// code as the only insertion string.
+	winservice.LogEvent("Sealrun", 1002, winservice.EventError, code)
 	return 3
 }

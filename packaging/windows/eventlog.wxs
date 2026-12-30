@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Event Log sources (phase 3, issue #43 amendment I'):
+  Sealrun and SealrunHelper under the Application log.
+  TypesSupported 7 (error, warning, information). No
+  message file is registered: reporting uses the pinned
+  event IDs with insertion strings only (agent
+  1000-1004, helper 2000-2003), and Event Viewer may show
+  the generic wrapper around the insertion strings. The
+  registry components are versioned, so uninstall removes
+  the sources while existing log entries remain. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <Component Id="CmpEventLogSealrun" Directory="PDSealrun">
+      <RegistryKey Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\EventLog\Application\Sealrun">
+        <RegistryValue Name="TypesSupported" Type="integer" Value="7" KeyPath="yes" />
+      </RegistryKey>
+    </Component>
+    <Component Id="CmpEventLogSealrunHelper" Directory="PDSealrun">
+      <RegistryKey Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\EventLog\Application\SealrunHelper">
+        <RegistryValue Name="TypesSupported" Type="integer" Value="7" KeyPath="yes" />
+      </RegistryKey>
+    </Component>
+  </Fragment>
+</Wix>

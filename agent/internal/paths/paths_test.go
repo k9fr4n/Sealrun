@@ -101,6 +101,64 @@ func TestPhase2PathHelpers(t *testing.T) {
 	}
 }
 
+// TestMigrateLegacyCatalogue pins amendment J': a legacy
+// config-directory catalogue is copied into state only when
+// the state catalogue is absent; it never overwrites an
+// existing state catalogue and never deletes the legacy file.
+func TestMigrateLegacyCatalogue(t *testing.T) {
+	configDir := t.TempDir()
+	stateDir := t.TempDir()
+	legacyPath := filepath.Join(configDir, CatalogueFileName)
+	statePath := filepath.Join(stateDir, CatalogueFileName)
+	legacy := []byte(`{"legacy":true}` + "\n")
+	if err := os.WriteFile(legacyPath, legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !MigrateLegacyCatalogue(configDir, stateDir) {
+		t.Fatal("migration = false, want copy installed")
+	}
+	got, err := os.ReadFile(statePath)
+	if err != nil || string(got) != string(legacy) {
+		t.Fatalf("state catalogue = %q (err %v), want legacy bytes", got, err)
+	}
+	if _, err := os.Stat(legacyPath); err != nil {
+		t.Fatalf("legacy catalogue removed by migration: %v", err)
+	}
+	// Second run: state exists, nothing changes.
+	if MigrateLegacyCatalogue(configDir, stateDir) {
+		t.Fatal("second migration = true, want no-op")
+	}
+	// Never overwrite: a different state catalogue + legacy
+	// content leaves both byte-identical.
+	stateBytes := []byte(`{"state":true}` + "\n")
+	if err := os.WriteFile(statePath, stateBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if MigrateLegacyCatalogue(configDir, stateDir) {
+		t.Fatal("migration over existing state = true, want no-op")
+	}
+	got, _ = os.ReadFile(statePath)
+	if string(got) != string(stateBytes) {
+		t.Fatalf("state catalogue overwritten: %q", got)
+	}
+	// Absent legacy: no-op, no state file created.
+	config2, state2 := t.TempDir(), t.TempDir()
+	if MigrateLegacyCatalogue(config2, state2) {
+		t.Fatal("migration without legacy = true, want no-op")
+	}
+	if _, err := os.Stat(filepath.Join(state2, CatalogueFileName)); !os.IsNotExist(err) {
+		t.Fatalf("state catalogue created without legacy (err %v)", err)
+	}
+	// Oversize legacy (over the 1 MiB cap) is not copied.
+	big := make([]byte, (1<<20)+1)
+	if err := os.WriteFile(filepath.Join(config2, CatalogueFileName), big, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if MigrateLegacyCatalogue(config2, state2) {
+		t.Fatal("oversize legacy migration = true, want no-op")
+	}
+}
+
 func TestExportedDefaultsMatchDecide(t *testing.T) {
 	wantConfig, wantState, wantErr := decide(runtime.GOOS, os.Getenv("ProgramData"))
 	configDir, err := DefaultConfigDir()

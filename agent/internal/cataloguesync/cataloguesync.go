@@ -152,10 +152,15 @@ type Syncer struct {
 	grace  time.Duration
 	holder *Holder
 
-	configDir     string
-	stateDir      string
-	cataloguePath string
-	trustDir      string
+	configDir string
+	stateDir  string
+	// cataloguePath is the state-directory catalogue location
+	// (amendment J'); legacyCataloguePath is the pre-move
+	// config-directory location, read only by the one-time
+	// startup migration. Trust anchors stay in configDir.
+	cataloguePath       string
+	legacyCataloguePath string
+	trustDir            string
 
 	interval   time.Duration
 	minTrigger time.Duration
@@ -217,22 +222,23 @@ func New(deps transport.ServeDeps) (*Syncer, error) {
 		return nil, err
 	}
 	s := &Syncer{
-		client:        deps.Client,
-		audit:         deps.Audit,
-		stderr:        stderr,
-		config:        deps.Config,
-		nowFn:         nowFn,
-		grace:         grace,
-		holder:        NewHolder(),
-		configDir:     deps.ConfigDir,
-		stateDir:      stateDir,
-		cataloguePath: configPath(deps.ConfigDir, paths.CatalogueFileName),
-		trustDir:      configPath(deps.ConfigDir, paths.TrustDirName),
-		interval:      syncInterval(deps.Config),
-		minTrigger:    defaultMinTriggerInterval,
-		backoff:       backoff,
-		jitterRand:    deps.JitterRand,
-		triggerCh:     make(chan struct{}, 1),
+		client:              deps.Client,
+		audit:               deps.Audit,
+		stderr:              stderr,
+		config:              deps.Config,
+		nowFn:               nowFn,
+		grace:               grace,
+		holder:              NewHolder(),
+		configDir:           deps.ConfigDir,
+		stateDir:            stateDir,
+		cataloguePath:       configPath(stateDir, paths.CatalogueFileName),
+		legacyCataloguePath: configPath(deps.ConfigDir, paths.CatalogueFileName),
+		trustDir:            configPath(deps.ConfigDir, paths.TrustDirName),
+		interval:            syncInterval(deps.Config),
+		minTrigger:          defaultMinTriggerInterval,
+		backoff:             backoff,
+		jitterRand:          deps.JitterRand,
+		triggerCh:           make(chan struct{}, 1),
 	}
 	return s, nil
 }

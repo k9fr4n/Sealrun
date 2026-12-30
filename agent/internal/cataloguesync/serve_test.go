@@ -117,7 +117,7 @@ func TestServeIntegrationHeartbeatAndCatalogueSync(t *testing.T) {
 
 	// The catalogue lands on disk with the exact served bytes.
 	waitFor(t, "catalogue synced during serve", func() bool {
-		data, err := os.ReadFile(filepath.Join(configDir, paths.CatalogueFileName))
+		data, err := os.ReadFile(filepath.Join(stateDir, paths.CatalogueFileName))
 		return err == nil && bytes.Equal(data, envV3)
 	})
 	// A later heartbeat reports catalogue_version 3 from the holder.

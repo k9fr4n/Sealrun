@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Filesystem ACLs (phase 3, issue #43): the pinned table
+  expressed as core PermissionEx full SDDL (owner included)
+  under MsiLockPermissionsEx. Every object has owner
+  Administrators (S-1-5-32-544), group Administrators, and
+  a protected DACL (D:P) with exactly the listed allow
+  ACEs: no inheritance from the parent, no Everyone, no
+  Authenticated Users, no extra ACEs.
+
+  Principals: SY = S-1-5-18 (LocalSystem),
+  BA = S-1-5-32-544 (Administrators),
+  BU = S-1-5-32-545 (Users),
+  agent = S-1-5-80-787705517-2111034572-353041054-934407914-43127423
+  (NT SERVICE\Sealrun).
+
+  Masks: FA = 0x001F01FF (full), RX (ReadAndExecute) =
+  0x001200A9, M (Modify) = 0x001301BF, R (generic read) =
+  0x00120089, traverse-only = 0x001000A0.
+
+  Provisioned files (config.yaml and friends) are NOT
+  shipped: the administrator creates them after install
+  and applies the documented icacls steps (amendment K'),
+  because the root DACL below deliberately grants the
+  agent traverse-only with no inheritance. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+
+    <!-- %ProgramFiles%\Sealrun: SYSTEM and Administrators
+         full (OI)(CI), Users and agent ReadAndExecute
+         (OI)(CI). sealrun.exe inherits this (no explicit
+         DACL on the file); sealrun-helper.exe carries its
+         own protected DACL in services.wxs. -->
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="CmpAclInstallFolder" Guid="{5CC85A18-514F-432C-A6B3-698660BEB86C}">
+        <CreateFolder Directory="INSTALLFOLDER">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;OICI;0x001F01FF;;;S-1-5-18)(A;OICI;0x001F01FF;;;S-1-5-32-544)(A;OICI;0x001200A9;;;S-1-5-32-545)(A;OICI;0x001200A9;;;S-1-5-80-787705517-2111034572-353041054-934407914-43127423)" />
+        </CreateFolder>
+      </Component>
+    </DirectoryRef>
+
+    <!-- %ProgramData%\Sealrun root: SYSTEM and
+         Administrators full (OI)(CI); agent traverse-only
+         on this folder only (no inheritance flags), so
+         nothing provisioned under it is readable until
+         the documented icacls steps grant it. -->
+    <DirectoryRef Id="PDSealrun">
+      <Component Id="CmpAclProgramDataSealrun" Guid="{A2E0B639-FF64-4FAF-BF20-F7EB8EA36FBD}">
+        <CreateFolder Directory="PDSealrun">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;OICI;0x001F01FF;;;S-1-5-18)(A;OICI;0x001F01FF;;;S-1-5-32-544)(A;;0x001000A0;;;S-1-5-80-787705517-2111034572-353041054-934407914-43127423)" />
+        </CreateFolder>
+      </Component>
+
+      <!-- Shipped examples at the root: administrator
+           owned, agent generic-read only, no Users ACE.
+           Refreshed on upgrade like the Linux examples. -->
+      <Component Id="CmpConfigExample">
+        <File Id="ConfigYamlExample" Source="$(var.StageDir)\examples\config.yaml.example">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)(A;;0x00120089;;;S-1-5-80-787705517-2111034572-353041054-934407914-43127423)" />
+        </File>
+      </Component>
+      <Component Id="CmpPolicyExample">
+        <File Id="PolicyYamlExample" Source="$(var.StageDir)\examples\policy.yaml.example">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)(A;;0x00120089;;;S-1-5-80-787705517-2111034572-353041054-934407914-43127423)" />
+        </File>
+      </Component>
+      <Component Id="CmpOperatorTrustExample">
+        <File Id="OperatorTrustJsonExample" Source="$(var.StageDir)\examples\operator-trust.json.example">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)(A;;0x00120089;;;S-1-5-80-787705517-2111034572-353041054-934407914-43127423)" />
+        </File>
+      </Component>
+    </DirectoryRef>
+
+    <!-- trust\: bootstrap anchors, administrator owned,
+         agent ReadAndExecute (OI)(CI). -->
+    <DirectoryRef Id="PDTrust">
+      <Component Id="CmpAclProgramDataTrust" Guid="{5FE7A14C-5171-4638-A515-097C88F2ADDD}">
+        <CreateFolder Directory="PDTrust">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;OICI;0x001F01FF;;;S-1-5-18)(A;OICI;0x001F01FF;;;S-1-5-32-544)(A;OICI;0x001200A9;;;S-1-5-80-787705517-2111034572-353041054-934407914-43127423)" />
+        </CreateFolder>
+      </Component>
+    </DirectoryRef>
+
+    <!-- state\: agent state, agent Modify (OI)(CI) =
+         0x001301BF (read, write, execute, delete; no
+         change-permissions, no take-ownership). Files the
+         agent creates here (identity, catalogue.json,
+         audit.log, enrolment) inherit exactly this. -->
+    <DirectoryRef Id="PDState">
+      <Component Id="CmpAclProgramDataState" Guid="{68DC561D-6E1E-4DAB-9695-3411CCAC7EB5}">
+        <CreateFolder Directory="PDState">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;OICI;0x001F01FF;;;S-1-5-18)(A;OICI;0x001F01FF;;;S-1-5-32-544)(A;OICI;0x001301BF;;;S-1-5-80-787705517-2111034572-353041054-934407914-43127423)" />
+        </CreateFolder>
+      </Component>
+    </DirectoryRef>
+
+    <!-- helper\: helper-only tree. SYSTEM and
+         Administrators full (OI)(CI); the agent and Users
+         have no ACE at all. -->
+    <DirectoryRef Id="PDHelper">
+      <Component Id="CmpAclProgramDataHelper" Guid="{CE8874A5-0DC1-433C-AE0E-211CC94E59A8}">
+        <CreateFolder Directory="PDHelper">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;OICI;0x001F01FF;;;S-1-5-18)(A;OICI;0x001F01FF;;;S-1-5-32-544)" />
+        </CreateFolder>
+      </Component>
+
+      <Component Id="CmpHelperAllowlistExample">
+        <File Id="HelperAllowlistJsonExample" Source="$(var.StageDir)\examples\helper\allowlist.json.example">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)" />
+        </File>
+      </Component>
+      <Component Id="CmpHelperOperatorTrustExample">
+        <File Id="HelperOperatorTrustJsonExample" Source="$(var.StageDir)\examples\helper\operator-trust.json.example">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)" />
+        </File>
+      </Component>
+    </DirectoryRef>
+
+    <!-- helper\state\: same helper-only DACL. The seed
+         state.json is Permanent + NeverOverwrite
+         (amendment B'): written only when absent, never
+         overwritten or repaired over, never removed by
+         upgrade or uninstall. Exact seeded bytes live in
+         packaging/windows/seed/state.json. -->
+    <DirectoryRef Id="PDHelperState">
+      <Component Id="CmpAclProgramDataHelperState" Guid="{7165925D-C3C4-45C4-B09E-C30874E1E8A0}">
+        <CreateFolder Directory="PDHelperState">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;OICI;0x001F01FF;;;S-1-5-18)(A;OICI;0x001F01FF;;;S-1-5-32-544)" />
+        </CreateFolder>
+      </Component>
+
+      <Component Id="CmpHelperSeedState" Permanent="yes" NeverOverwrite="yes">
+        <File Id="HelperStateJsonSeed" Source="$(var.StageDir)\seed\state.json">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)" />
+        </File>
+      </Component>
+    </DirectoryRef>
+
+  </Fragment>
+</Wix>

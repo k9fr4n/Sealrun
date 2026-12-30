@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
+	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 )
 
@@ -27,6 +28,14 @@ import (
 // first sync attempt follows immediately in Run.
 func (s *Syncer) StartupLoad() {
 	realStart := time.Now()
+	// Amendment J' one-time migration, before any verification
+	// reads the state location: a legacy config-directory
+	// catalogue is copied atomically into state only when no
+	// state catalogue exists, never overwriting and never
+	// deleting the legacy file. The copy is then verified
+	// below exactly like a synced catalogue, so migration
+	// grants no trust.
+	_ = paths.MigrateLegacyCatalogue(s.configDir, s.stateDir)
 	data, err := catalogue.ReadEnvelopeFile(s.cataloguePath)
 	if err != nil {
 		if rejection.CodeOf(err) == rejection.CodeCatalogueMissing {

@@ -116,7 +116,7 @@ func TestManagedCrashHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	runnerInst := runner.New(runner.Config{
-		CataloguePath: filepath.Join(configDir, paths.CatalogueFileName),
+		CataloguePath: filepath.Join(stateDir, paths.CatalogueFileName),
 		TrustDir:      filepath.Join(configDir, paths.TrustDirName),
 		PolicyPath:    filepath.Join(configDir, paths.PolicyFileName),
 		StateDir:      stateDir,
@@ -220,7 +220,7 @@ func TestManagedSubprocessKillRestart(t *testing.T) {
 	}
 	commandsRaw := "[" + managedCommandRaw("system.info", `["linux","windows"]`, "read-only", 30) + "]"
 	catEnv := signDSSE(t, catPriv, catalogue.PayloadType, managedCataloguePayload(1, commandsRaw))
-	if err := os.WriteFile(filepath.Join(configDir, paths.CatalogueFileName), catEnv, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(stateDir, paths.CatalogueFileName), catEnv, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	policyPath := filepath.Join(configDir, paths.PolicyFileName)

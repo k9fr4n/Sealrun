@@ -331,3 +331,22 @@ func TestDecodeResponseInvariants(t *testing.T) {
 		})
 	}
 }
+
+// TestWindowsPipeAccessMaskPinned pins amendment D' on the
+// shared-contract side: the agent mask is exactly 0x00100183
+// (read/write data, read/write attributes, synchronize) with
+// no create-instance bit, and the SDDL the helper builds from
+// it is byte-exact.
+func TestWindowsPipeAccessMaskPinned(t *testing.T) {
+	if helperipc.WindowsPipeAgentAccessMask != 0x00100183 {
+		t.Fatalf("WindowsPipeAgentAccessMask = %#08x, want 0x00100183", helperipc.WindowsPipeAgentAccessMask)
+	}
+	if helperipc.WindowsPipeAgentAccessMask&0x0004 != 0 {
+		t.Fatalf("agent mask %#08x carries FILE_CREATE_PIPE_INSTANCE", helperipc.WindowsPipeAgentAccessMask)
+	}
+	const agentSID = "S-1-5-80-787705517-2111034572-353041054-934407914-43127423"
+	want := "O:SYG:SYD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x00100183;;;" + agentSID + ")"
+	if got := helperipc.WindowsPipeSDDL(agentSID); got != want {
+		t.Fatalf("WindowsPipeSDDL = %q, want %q", got, want)
+	}
+}

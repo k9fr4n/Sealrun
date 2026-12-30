@@ -25,13 +25,14 @@
 //     heartbeat loop applies, written by this calling loop.
 //
 // Installation order is pinned: write the exact received bytes to a
-// 0600 temporary file in the config directory (fsync, close), run
+// 0600 temporary file in the state directory (fsync, close), run
 // verification-and-acceptance on the in-memory bytes (acceptance
 // persists anti-rollback state before the catalogue file changes),
-// rename over catalogue.json, fsync the directory where supported,
-// and only then swap the snapshot and update status. Every failure
-// removes the temporary file and keeps the last-good catalogue
-// byte-identical.
+// rename over catalogue.json inside the state directory (the
+// agent-writable location since amendment J'), fsync the directory
+// where supported, and only then swap the snapshot and update
+// status. Every failure removes the temporary file and keeps the
+// last-good catalogue byte-identical.
 
 package cataloguesync
 
@@ -54,6 +55,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
+	"github.com/k9fr4n/sealrun/agent/internal/winservice"
 )
 
 type attemptKind int
@@ -179,9 +181,12 @@ func (s *Syncer) attempt(parent context.Context) attemptOutcome {
 	}
 
 	// Step 1: write the exact received bytes to a temporary file in
-	// the config directory. Any failure removes it; the existing
-	// catalogue.json is untouched.
-	tmpPath, err := writeTempCatalogue(s.configDir, res.Body)
+	// the state directory (amendment J': the same directory as
+	// the destination, so the rename is atomic and needs no
+	// write access to the read-only config directory). Any
+	// failure removes it; the existing catalogue.json is
+	// untouched.
+	tmpPath, err := writeTempCatalogue(s.stateDir, res.Body)
 	if err != nil {
 		return reject(rejection.CodeCatalogueStateInvalid, 0, "")
 	}
@@ -239,7 +244,7 @@ func (s *Syncer) attempt(parent context.Context) attemptOutcome {
 		removeTemp()
 		return reject(rejection.CodeCatalogueStateInvalid, cat.Version, cat.SignerKeyID)
 	}
-	syncConfigDir(s.configDir)
+	syncStateDir(s.stateDir)
 
 	// Step 4: swap the snapshot and update status — only now does
 	// the new catalogue become visible.
@@ -269,16 +274,19 @@ func (s *Syncer) logOutcome(out attemptOutcome, prevFailures int) {
 	case kindAccepted, kindNotModified:
 		if prevFailures > 0 {
 			s.logLine("catalogue sync recovered")
+			winservice.LogEvent("Sealrun", 1004, winservice.EventInfo, "recovered")
 		}
 	case kindRejected:
 		s.logLine(fmt.Sprintf("catalogue sync rejected (%s)", out.reasonCode))
 	case kindTransport:
 		if prevFailures == 0 {
 			s.logLine("catalogue sync degraded (transport failure)")
+			winservice.LogEvent("Sealrun", 1003, winservice.EventWarning, "degraded")
 		}
 	case kindProtocol:
 		if prevFailures == 0 {
 			s.logLine("catalogue sync degraded (protocol violation)")
+			winservice.LogEvent("Sealrun", 1003, winservice.EventWarning, "degraded")
 		}
 	}
 }
@@ -392,10 +400,10 @@ func writeTempCatalogue(dir string, body []byte) (string, error) {
 	return name, nil
 }
 
-// syncConfigDir fsyncs the config directory where supported
+// syncStateDir fsyncs the state directory where supported
 // (Linux), as in v0.1 state persistence. Errors are deliberately
 // ignored: the rename has already happened.
-func syncConfigDir(dir string) {
+func syncStateDir(dir string) {
 	if runtime.GOOS != "linux" {
 		return
 	}

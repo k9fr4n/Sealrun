@@ -35,7 +35,21 @@ func TestNoShellImports(t *testing.T) {
 		if walkErr != nil {
 			return walkErr
 		}
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".go" {
+		if entry.IsDir() {
+			// The packaging smoke tool (agent/cmd/
+			// sealrun-smokeprovision) is a TEST-ONLY fixture
+			// built for the Windows packaging smoke and
+			// never installed (the MSI ships sealrun.exe
+			// and sealrun-helper.exe only); its standard-
+			// user probe legitimately shells out to sc.exe.
+			// The shipped binaries' graphs stay covered by
+			// this walk and by cli purity tests.
+			if path == filepath.Join(agentRoot, "cmd", "sealrun-smokeprovision") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if filepath.Ext(entry.Name()) != ".go" {
 			return nil
 		}
 		files++

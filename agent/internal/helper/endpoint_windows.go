@@ -119,7 +119,24 @@ func (s *Server) listenEndpoint() (endpointListener, error) {
 	if s.cfg.AgentSID == "" {
 		return nil, fmt.Errorf("agent service SID is unresolved")
 	}
-	sddl := fmt.Sprintf("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;%s)", s.cfg.AgentSID)
+	// Amendment D': the agent ACE mask is exactly
+	// 0x00100183 (never GA), matching the client open mask.
+	sddl := helperipc.WindowsPipeSDDL(s.cfg.AgentSID)
+	// The pinned descriptor names SYSTEM as owner/group.
+	// Only a SYSTEM process may create an object with that
+	// owner (production helper); a non-SYSTEM process
+	// (unit tests with injected identities) gets the same
+	// DACL with the creator-default owner instead of
+	// failing pipe creation with ERROR_INVALID_OWNER.
+	selfSID := s.cfg.SelfSID
+	if selfSID == "" {
+		if resolved, rerr := currentProcessSIDString(); rerr == nil {
+			selfSID = resolved
+		}
+	}
+	if !strings.EqualFold(selfSID, "S-1-5-18") {
+		sddl = strings.TrimPrefix(sddl, "O:SYG:SY")
+	}
 	sdPtr, err := stringSecurityDescriptor(sddl)
 	if err != nil {
 		return nil, fmt.Errorf("cannot build pipe security descriptor")
@@ -622,15 +639,32 @@ func lookupAccountSIDString(name string) (string, error) {
 	}
 	var sidLen uint32
 	var use uint32
-	_ = syscall.LookupAccountName(nil, namePtr, nil, &sidLen, nil, nil, &use)
+	// The referenced-domain buffer must be non-NULL on
+	// both calls: LookupAccountNameW documents NULL domain
+	// arguments as legal, but on current Windows builds
+	// (Server 2025 in the packaging smoke) a NULL domain
+	// pair crashes the call with an access violation
+	// inside advapi32 instead of returning. A 256-wide
+	// buffer covers every built-in domain name this
+	// resolves ("NT SERVICE" and well-known groups); an
+	// undersized domain fails the call cleanly rather
+	// than crashing.
+	domainBuf := make([]uint16, 256)
+	var domainLen uint32 = 256
+	_ = syscall.LookupAccountName(nil, namePtr, nil, &sidLen, &domainBuf[0], &domainLen, &use)
+	runtime.KeepAlive(namePtr)
 	if sidLen == 0 {
 		return "", fmt.Errorf("endpoint: cannot size account SID")
 	}
 	buf := make([]byte, sidLen)
 	sid := (*syscall.SID)(unsafe.Pointer(&buf[0]))
-	if err := syscall.LookupAccountName(nil, namePtr, sid, &sidLen, nil, nil, &use); err != nil {
+	domainLen = 256
+	if err := syscall.LookupAccountName(nil, namePtr, sid, &sidLen, &domainBuf[0], &domainLen, &use); err != nil {
 		return "", fmt.Errorf("endpoint: cannot resolve account SID")
 	}
+	runtime.KeepAlive(namePtr)
+	runtime.KeepAlive(buf)
+	runtime.KeepAlive(domainBuf)
 	var strPtr *uint16
 	if err := syscall.ConvertSidToStringSid(sid, &strPtr); err != nil {
 		return "", fmt.Errorf("endpoint: cannot render account SID")

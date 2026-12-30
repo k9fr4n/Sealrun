@@ -42,6 +42,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/runner"
 	"github.com/k9fr4n/sealrun/agent/internal/servicerestart"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
+	"github.com/k9fr4n/sealrun/agent/internal/winservice"
 )
 
 // managedPreflight holds the lock and recovered store acquired
@@ -148,11 +149,13 @@ func runManagedPreflight(cfg config.Config, configDir string, seams phase2Seams,
 	alog, err := audit.Open(auditPath, audit.DefaultConfig())
 	if err != nil {
 		fmt.Fprintf(stderr, "sealrun serve: %s: audit log is unavailable\n", rejection.CodeAuditUnavailable)
+		winservice.LogEvent("Sealrun", 1002, winservice.EventError, rejection.CodeAuditUnavailable)
 		return releaseOnFailure(3)
 	}
 	if err := alog.Check(); err != nil {
 		_ = alog.Close()
 		fmt.Fprintf(stderr, "sealrun serve: %s: audit log is unavailable\n", rejection.CodeAuditUnavailable)
+		winservice.LogEvent("Sealrun", 1002, winservice.EventError, rejection.CodeAuditUnavailable)
 		return releaseOnFailure(3)
 	}
 	rerr := store.Recover(jobstate.RecoveryConfig{
@@ -818,7 +821,10 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 	}
 	policyPath := filepath.Join(deps.ConfigDir, paths.PolicyFileName)
 	runnerInst := runner.New(runner.Config{
-		CataloguePath: filepath.Join(deps.ConfigDir, paths.CatalogueFileName),
+		// Amendment J': the catalogue lives in the state
+		// directory (agent-writable); trust and policy stay
+		// in the administrator-owned config directory.
+		CataloguePath: filepath.Join(deps.StateDir, paths.CatalogueFileName),
 		TrustDir:      filepath.Join(deps.ConfigDir, paths.TrustDirName),
 		PolicyPath:    policyPath,
 		StateDir:      deps.StateDir,

@@ -185,7 +185,7 @@ func newManagedEnv(t *testing.T, storeCfg jobstate.Config) *managedEnv {
 		managedCommandRaw("test.block", `["linux","windows"]`, "read-only", 30) + "," +
 		managedCommandRaw("test.sensitive", `["linux","windows"]`, "sensitive", 30) + "]"
 	catEnv := signDSSE(t, catPriv, catalogue.PayloadType, managedCataloguePayload(1, commandsRaw))
-	if err := os.WriteFile(filepath.Join(configDir, paths.CatalogueFileName), catEnv, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(stateDir, paths.CatalogueFileName), catEnv, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	e.writePolicy(t, managedPolicyYAML("operate", []string{"system.info", "test.block", "test.sensitive"}, 1))
@@ -226,7 +226,7 @@ func newManagedEnv(t *testing.T, storeCfg jobstate.Config) *managedEnv {
 	e.store = store
 	// Runner job mode + adapter (the production mediator).
 	runnerInst := runner.New(runner.Config{
-		CataloguePath: filepath.Join(configDir, paths.CatalogueFileName),
+		CataloguePath: filepath.Join(stateDir, paths.CatalogueFileName),
 		TrustDir:      trustDir,
 		PolicyPath:    e.policyPath,
 		StateDir:      stateDir,

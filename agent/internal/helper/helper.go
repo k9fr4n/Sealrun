@@ -35,6 +35,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
 	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
+	"github.com/k9fr4n/sealrun/agent/internal/winservice"
 )
 
 // Config carries every helper dependency. Production wiring
@@ -327,18 +328,41 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sealrun-helper: usage error: expected no arguments or \"version\" (see sealrun-helper --help)\n")
 		return 2
 	}
+	// Amendment F': SCM service mode with foreground
+	// fallback. When the service control manager launched
+	// this bare binary, SCM stop/shutdown cancels the serve
+	// context (draining the in-flight request); otherwise
+	// the helper runs in the foreground exactly as before
+	// (the documented debugging path — no refusal outside a
+	// service context).
+	handled, code := winservice.Main("SealrunHelper", func(ctx context.Context, markRunning func()) int {
+		return runHelper(ctx, stdout, stderr, markRunning)
+	})
+	if handled {
+		return code
+	}
+	return runHelper(context.Background(), stdout, stderr, func() {})
+}
+
+// runHelper is the production helper body: pinned startup
+// self-checks (fail-closed exit 3, Event Log 2002, no pipe
+// created), then the sequential serve loop until ctx is
+// cancelled, with lifecycle events 2000/2001/2003.
+func runHelper(parentCtx context.Context, stdout, stderr io.Writer, markRunning func()) int {
 	cfg, err := ProductionConfig()
 	if err != nil {
+		winservice.LogEvent("SealrunHelper", 2002, winservice.EventError, "startup_refusal")
 		fmt.Fprintf(stderr, "sealrun-helper: startup check failed (configuration): %v\n", err)
 		return 3
 	}
 	cfg.Stderr = stderr
 	server, err := NewServer(*cfg)
 	if err != nil {
+		winservice.LogEvent("SealrunHelper", 2002, winservice.EventError, "startup_refusal")
 		fmt.Fprintf(stderr, "sealrun-helper: %v\n", err)
 		return 3
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(parentCtx)
 	defer cancel()
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
@@ -347,10 +371,16 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		<-sigCh
 		cancel()
 	}()
+	// Startup self-checks passed and the endpoint exists:
+	// report running at this honest point.
+	markRunning()
+	winservice.LogEvent("SealrunHelper", 2000, winservice.EventInfo, "started")
 	if err := server.Serve(ctx); err != nil {
+		winservice.LogEvent("SealrunHelper", 2003, winservice.EventWarning, "degraded")
 		fmt.Fprintf(stderr, "sealrun-helper: %v\n", err)
 		return 1
 	}
+	winservice.LogEvent("SealrunHelper", 2001, winservice.EventInfo, "stopped")
 	return 0
 }
 

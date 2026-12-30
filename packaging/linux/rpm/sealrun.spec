@@ -350,8 +350,10 @@ exit 0
 %attr(0644,root,root) /etc/sealrun/policy.yaml.example
 %attr(0644,root,root) /etc/sealrun/operator-trust.json.example
 %attr(0644,root,root) /etc/sealrun/update-trust.json.example
+%attr(0644,root,root) /etc/sealrun/revocations-emergency.json.example
 %attr(0644,root,root) /etc/sealrun-helper/allowlist.json.example
 %attr(0644,root,root) /etc/sealrun-helper/operator-trust.json.example
+%attr(0644,root,root) /etc/sealrun-helper/revocations-emergency.json.example
 %attr(0644,root,root) /usr/share/doc/sealrun/LICENSE
 %attr(0644,root,root) /usr/share/doc/sealrun/linux-packaging.md
 %attr(0750,root,sealrun) %dir /etc/sealrun

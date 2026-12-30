@@ -33,13 +33,15 @@ func ProductionConfig() (*Config, error) {
 		return nil, fmt.Errorf("agent service account NT SERVICE\\Sealrun cannot be resolved")
 	}
 	return &Config{
-		AnchorsPath:       filepath.Join(configDir, paths.HelperAnchorsFileName),
-		AllowlistPath:     filepath.Join(configDir, paths.HelperAllowlistFileName),
-		StatePath:         filepath.Join(stateDir, paths.HelperStateFileName),
-		AuditPath:         filepath.Join(stateDir, paths.HelperAuditFileName),
-		PipeName:          helperipc.WindowsPipePath,
-		AgentSID:          agentSID,
-		ExpectedImageName: "sealrun.exe",
-		Controller:        newSCMController(),
+		AnchorsPath:             filepath.Join(configDir, paths.HelperAnchorsFileName),
+		MirrorPath:              filepath.Join(configDir, paths.HelperMirrorFileName),
+		RevocationEmergencyPath: filepath.Join(configDir, paths.RevocationsEmergencyFileName),
+		AllowlistPath:           filepath.Join(configDir, paths.HelperAllowlistFileName),
+		StatePath:               filepath.Join(stateDir, paths.HelperStateFileName),
+		AuditPath:               filepath.Join(stateDir, paths.HelperAuditFileName),
+		PipeName:                helperipc.WindowsPipePath,
+		AgentSID:                agentSID,
+		ExpectedImageName:       "sealrun.exe",
+		Controller:              newSCMController(),
 	}, nil
 }

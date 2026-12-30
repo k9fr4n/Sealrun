@@ -1,0 +1,141 @@
+{
+ "description": "Sealrun protocol v1 revocation conformance vectors (issue #45). TEST-ONLY data; schema-level vectors for the courier wrapper and the signed list payload. No key material is needed for this family.",
+ "vectors": [
+  {
+   "description": "Valid courier response carrying one DSSE envelope in lists.",
+   "expected": {
+    "outcome": "accept"
+   },
+   "kind": "valid",
+   "message": {
+    "lists": [
+     {
+      "payload": "e30=",
+      "payloadType": "application/vnd.sealrun.revocations.v1+json",
+      "signatures": [
+       {
+        "keyid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+       }
+      ]
+     }
+    ],
+    "protocol_version": "1"
+   },
+   "name": "valid-revocations-response",
+   "schema": "revocations-response.json"
+  },
+  {
+   "description": "Valid revocation list payload with an empty entries array (routine freshness heartbeat).",
+   "expected": {
+    "outcome": "accept"
+   },
+   "kind": "valid",
+   "message": {
+    "entries": [],
+    "format_version": 1,
+    "issued_at": "2026-12-29T10:00:00Z",
+    "list_version": 3,
+    "next_update": "2026-12-30T10:00:00Z",
+    "root_role": "catalogue",
+    "signer_key_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "name": "valid-list-payload",
+   "schema": "revocation-list-payload.json"
+  },
+  {
+   "description": "Revocation list payload with an unknown root_role.",
+   "expected": {
+    "code": "trust_store_invalid",
+    "outcome": "reject"
+   },
+   "kind": "invalid",
+   "message": {
+    "entries": [],
+    "format_version": 1,
+    "issued_at": "2026-12-29T10:00:00Z",
+    "list_version": 3,
+    "next_update": "2026-12-30T10:00:00Z",
+    "root_role": "bogus",
+    "signer_key_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "name": "list-payload-bad-role",
+   "schema": "revocation-list-payload.json"
+  },
+  {
+   "description": "Courier response with six envelopes exceeds the five-envelope cap.",
+   "expected": {
+    "code": "trust_store_invalid",
+    "outcome": "reject"
+   },
+   "kind": "invalid",
+   "message": {
+    "lists": [
+     {
+      "payload": "e30=",
+      "payloadType": "application/vnd.sealrun.revocations.v1+json",
+      "signatures": [
+       {
+        "keyid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+       }
+      ]
+     },
+     {
+      "payload": "e30=",
+      "payloadType": "application/vnd.sealrun.revocations.v1+json",
+      "signatures": [
+       {
+        "keyid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+       }
+      ]
+     },
+     {
+      "payload": "e30=",
+      "payloadType": "application/vnd.sealrun.revocations.v1+json",
+      "signatures": [
+       {
+        "keyid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+       }
+      ]
+     },
+     {
+      "payload": "e30=",
+      "payloadType": "application/vnd.sealrun.revocations.v1+json",
+      "signatures": [
+       {
+        "keyid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+       }
+      ]
+     },
+     {
+      "payload": "e30=",
+      "payloadType": "application/vnd.sealrun.revocations.v1+json",
+      "signatures": [
+       {
+        "keyid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+       }
+      ]
+     },
+     {
+      "payload": "e30=",
+      "payloadType": "application/vnd.sealrun.revocations.v1+json",
+      "signatures": [
+       {
+        "keyid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+       }
+      ]
+     }
+    ],
+    "protocol_version": "1"
+   },
+   "name": "six-envelopes-response",
+   "schema": "revocations-response.json"
+  }
+ ]
+}

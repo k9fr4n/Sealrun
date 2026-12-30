@@ -68,7 +68,7 @@ jobs:
 
       - name: Race tests (rotation packages, issue #44)
         if: runner.os == 'Linux'
-        run: go test -race -count=1 ./agent/internal/renewal/ ./agent/internal/trustsync/ ./agent/internal/trustanchor/ ./agent/internal/transport/ ./agent/internal/cli/
+        run: go test -race -count=1 ./agent/internal/renewal/ ./agent/internal/trustsync/ ./agent/internal/trustanchor/ ./agent/internal/transport/ ./agent/internal/cli/ ./agent/internal/revocation/...
 
       - name: Smoke test binary
         shell: bash

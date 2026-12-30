@@ -76,6 +76,16 @@ const (
 	EventTrustRotationOperator   = "trust_rotation_operator"
 	EventTrustRotationUpdate     = "trust_rotation_update"
 	EventTrustRotationCA         = "trust_rotation_ca"
+	// Revocation events (phase 3, issue #45 amendment I):
+	// exactly these six values are added to the closed enum.
+	// Like rotation events they require empty job_id/command_id
+	// and catalogue_version 0 (never a list version).
+	EventRevocationCatalogue  = "revocation_catalogue"
+	EventRevocationJobSigning = "revocation_job_signing"
+	EventRevocationOperator   = "revocation_operator"
+	EventRevocationUpdate     = "revocation_update"
+	EventRevocationCA         = "revocation_ca"
+	EventRevocationEmergency  = "revocation_emergency"
 )
 
 // Config carries the rotation limits for a Log.
@@ -218,6 +228,17 @@ func validateEvent(ev Event) error {
 		}
 		if ev.CommandID != "" {
 			return errors.New("audit: command_id must be empty for rotation events")
+		}
+	case EventRevocationCatalogue, EventRevocationJobSigning,
+		EventRevocationOperator, EventRevocationUpdate,
+		EventRevocationCA, EventRevocationEmergency:
+		// Revocation entries carry empty job_id/command_id by
+		// the pinned audit extension (issue #45 amendment I).
+		if ev.JobID != "" {
+			return errors.New("audit: job_id must be empty for revocation events")
+		}
+		if ev.CommandID != "" {
+			return errors.New("audit: command_id must be empty for revocation events")
 		}
 	default:
 		return errors.New("audit: event is not a known value")

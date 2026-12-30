@@ -386,9 +386,12 @@ func TestVerifyLifetime900ValidAndTemporalBoundaries(t *testing.T) {
 }
 
 func TestVerifyRevokedBeforeSignature(t *testing.T) {
-	// Revoked anchor with a deliberately broken signature still
-	// reports trust_anchor_revoked (checked before signature
-	// verification).
+	// Amendment J (issue #45): signature-invalid beats revoked.
+	// A revoked anchor with a deliberately broken signature
+	// reports operator_authorisation_invalid; with a valid
+	// signature it reports trust_anchor_revoked (covered by
+	// TestVerifyHelperCodeParity and the valid-signature path
+	// in TestVerifyRevokedAfterSignature).
 	replay := openTestReplay(t)
 	raw := signEnvelope(t, revokedTestKey(), PayloadType, payloadBytes(t, func(m map[string]any) {
 		m["operator_key_id"] = keyIDOf(revokedTestKey())
@@ -404,6 +407,23 @@ func TestVerifyRevokedBeforeSignature(t *testing.T) {
 	s0["sig"] = base64.StdEncoding.EncodeToString(sig)
 	out, _ := json.Marshal(env)
 	_, failure := VerifyAndReserve(out, testAnchors(), replay, testBinding(), testNow)
+	expectFailure(t, failure, rejection.CodeOperatorAuthorisationInvalid)
+}
+
+func TestVerifyRevokedAfterSignature(t *testing.T) {
+	// Amendment J: a revoked anchor with a valid signature
+	// reports trust_anchor_revoked (flag or checker).
+	replay := openTestReplay(t)
+	raw := signEnvelope(t, revokedTestKey(), PayloadType, payloadBytes(t, func(m map[string]any) {
+		m["operator_key_id"] = keyIDOf(revokedTestKey())
+	}))
+	_, failure := VerifyAndReserve(raw, testAnchors(), replay, testBinding(), testNow)
+	expectFailure(t, failure, rejection.CodeTrustAnchorRevoked)
+	// Checker-revoked (list) key with valid signature.
+	raw2 := validEnvelope(t)
+	_, failure = VerifyWithRevocation(raw2, testAnchors(), testBinding(), testNow, func(keyID string) bool {
+		return keyID == keyIDOf(operatorTestKey())
+	})
 	expectFailure(t, failure, rejection.CodeTrustAnchorRevoked)
 }
 

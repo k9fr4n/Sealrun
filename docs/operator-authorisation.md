@@ -319,7 +319,9 @@ read-only machine refuses without parsing an authorisation);
 parameters before binding (the digest is over validated effective
 parameters); envelope shell, known key, signature, then payload
 semantics (unauthenticated content gets no parser beyond the shell;
-revoked before signature); binding before temporal before replay
+signature before revoked, issue #45 amendment J: unknown key and
+signature-invalid beat revoked, revoked beats expiry/mismatch/replay);
+binding before temporal before replay
 (deterministic codes for multi-fault jobs — e.g. expired *and*
 mismatched reports `…_mismatch`, bad parameters *and* bad digest
 reports `parameters_invalid`).

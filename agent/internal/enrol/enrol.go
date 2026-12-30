@@ -21,8 +21,10 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -100,6 +102,12 @@ type Options struct {
 	TokenFilePath string
 	// ForceReenrol permits replacing an existing enrolment.
 	ForceReenrol bool
+	// FreshIdentityKey, with an existing enrolment, generates
+	// a fresh identity key pair for the re-enrolment instead
+	// of reusing the enrolled key (issue #45 amendment F
+	// terminal-state recovery). Ignored with no existing
+	// enrolment (Ensure already created a fresh identity).
+	FreshIdentityKey bool
 	// AgentVersion is the buildinfo version sent in the request
 	// and the audit log, supplied by the CLI (the import
 	// direction enrol -> buildinfo is deliberately not used).
@@ -352,7 +360,25 @@ func Run(ctx context.Context, opts Options) Result {
 		return finishFailure(failedFailure(rejection.CodeEnrolmentRejected, msgLocalPrepare))
 	}
 
-	csrPEM, err := buildCSR(id)
+	// Fresh identity key for terminal-state recovery
+	// (amendment F): same machine_id, brand-new keypair; the
+	// quarantined key is destroyed at commit (persist.go).
+	inputID := id
+	var freshPriv ed25519.PrivateKey
+	if opts.FreshIdentityKey && existingExists {
+		pub, priv, gerr := ed25519.GenerateKey(rand.Reader)
+		if gerr != nil {
+			return finishFailure(failedFailure(rejection.CodeEnrolmentRejected, msgLocalPrepare))
+		}
+		freshPriv = priv
+		inputID = identity.Identity{
+			MachineID:   id.MachineID,
+			PrivateKey:  append(ed25519.PrivateKey(nil), priv...),
+			PublicKey:   append(ed25519.PublicKey(nil), pub...),
+			Fingerprint: sha256Hex(pub),
+		}
+	}
+	csrPEM, err := buildCSR(inputID)
 	if err != nil {
 		return finishFailure(failedFailure(rejection.CodeEnrolmentRejected, msgLocalPrepare))
 	}
@@ -362,7 +388,8 @@ func Run(ctx context.Context, opts Options) Result {
 	// function wires them in pinned order.
 	return runExchangeAndPersist(ctx, opts, exchangeInput{
 		stateDir:       stateDir,
-		id:             id,
+		id:             inputID,
+		freshPriv:      freshPriv,
 		token:          token,
 		csrPEM:         csrPEM,
 		platform:       platform,
@@ -379,6 +406,11 @@ func rejectionMessage(err error) string {
 		return rej.Message
 	}
 	return ""
+}
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 func zeroBytes(b []byte) {

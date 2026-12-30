@@ -632,6 +632,22 @@ func NewClient(cfg config.Config, mat Material) (*Client, error) {
 	}, nil
 }
 
+// NewClientWithGate is NewClient with the shared
+// serial-revocation gate installed in the peer verifier
+// (amendment E). Production wiring passes the one gate
+// whose transition state survives holder swaps; a nil gate
+// is exactly NewClient.
+func NewClientWithGate(cfg config.Config, mat Material, gate *SerialRevocationGate) (*Client, error) {
+	c, err := NewClient(cfg, mat)
+	if err != nil {
+		return nil, err
+	}
+	if gate != nil {
+		c.verifier.gate = gate
+	}
+	return c, nil
+}
+
 // peerVerifier is the VerifyConnection hook. Standard verification
 // stays on (InsecureSkipVerify is false); this hook additionally
 // enforces the exact-SAN, validity-window and EKU rules and fails
@@ -642,6 +658,9 @@ type peerVerifier struct {
 	serverName string
 	roots      *x509.CertPool
 	nowFn      func() time.Time
+	// gate, when set, refuses serial-revoked server
+	// certificates after chain/SAN validation (amendment E).
+	gate *SerialRevocationGate
 
 	mu         sync.Mutex
 	generation uint64
@@ -713,6 +732,14 @@ func (v *peerVerifier) verifyConnection(cs tls.ConnectionState) error {
 	}); err != nil {
 		return fail(chainDetail(err), err)
 	}
+	// Amendment E: serial revocation is judged only after
+	// standard chain and SAN validation succeeded, inside
+	// this shared verifier, so every loop and every swapped
+	// client enforces it identically.
+	if v.gate != nil && v.gate.Revoked(canonicalSerial(leaf.SerialNumber)) {
+		return fail(CertificateRevokedDetail, nil)
+	}
+	v.gate.Clear()
 	return nil
 }
 

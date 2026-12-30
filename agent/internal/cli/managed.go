@@ -40,12 +40,20 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 	"github.com/k9fr4n/sealrun/agent/internal/renewal"
 	"github.com/k9fr4n/sealrun/agent/internal/results"
+	"github.com/k9fr4n/sealrun/agent/internal/revocation"
 	"github.com/k9fr4n/sealrun/agent/internal/runner"
 	"github.com/k9fr4n/sealrun/agent/internal/servicerestart"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
 	"github.com/k9fr4n/sealrun/agent/internal/trustsync"
 	"github.com/k9fr4n/sealrun/agent/internal/winservice"
 )
+
+func nowOf(nowFn func() time.Time) time.Time {
+	if nowFn != nil {
+		return nowFn()
+	}
+	return time.Now()
+}
 
 // managedPreflight holds the lock and recovered store acquired
 // before transport.Serve starts any loop.
@@ -483,6 +491,7 @@ func (m *managedStore) worker(job jobs.VerifiedJob) {
 	outcome := m.runner.RunJob(ctx, runner.JobRequest{
 		JobID:          job.JobID,
 		CommandID:      job.CommandID,
+		SignerKeyID:    job.SignerKeyID,
 		Parameters:     append(json.RawMessage(nil), job.Parameters...),
 		TimeoutCap:     job.EffectiveTimeout,
 		BeforeExecute:  func() error { return m.store.MarkRunning(job.JobID) },
@@ -645,6 +654,9 @@ type managedLoop struct {
 	renewal *renewal.Manager
 	trust   *trustsync.Loop
 	wiring  *rotationWiring
+	// Issue #45 revocation loop/store (nil likewise).
+	revLoop  *revocation.Loop
+	revStore *revocation.Store
 
 	// fetchPaused is driven by the transmitter (queue full,
 	// authentication pause, invalid queue state, audit-append
@@ -683,6 +695,15 @@ func (l *managedLoop) JobCounters() (completed, rejected, failed uint64) {
 
 func (l *managedLoop) OnCatalogueHint(hint uint64) { l.syncer.OnCatalogueHint(hint) }
 
+// RevocationVersions supplies accepted revocation list
+// versions for the heartbeat request (issue #45 amendment H).
+func (l *managedLoop) RevocationVersions() transport.RevocationVersions {
+	if l.wiring == nil {
+		return transport.RevocationVersions{}
+	}
+	return l.wiring.revocationVersions()
+}
+
 // TrustBundleVersions supplies accepted bundle versions
 // for the heartbeat request (amendment H).
 func (l *managedLoop) TrustBundleVersions() transport.TrustBundleVersions {
@@ -711,6 +732,22 @@ func (l *managedLoop) OperatorAuthorisationAdvertised() bool {
 func (l *managedLoop) Run(ctx context.Context) {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	// Child context so the own-certificate terminal
+	// transition (issue #45) can stop every managed loop
+	// without reaching the transport heartbeat loop, whose
+	// exit code the CLI then maps to 3.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if l.wiring != nil {
+		l.wiring.revCancel = cancel
+	}
+	if l.revStore != nil && l.revStore.OwnFlagged() {
+		// Terminal state persisted from an earlier run:
+		// re-enter with no network access (amendment C/F).
+		revocationTerminal.Store(true)
+		fmt.Fprintf(l.adapter.stderr, "sealrun serve: own machine certificate revoked (certificate_revoked); serve stopping\n")
+		return
 	}
 	l.adapter.Start(ctx)
 	// Startup reconciliation (after job-state recovery in
@@ -769,6 +806,40 @@ func (l *managedLoop) Run(ctx context.Context) {
 			l.trust.Run(ctx)
 		}()
 	}
+	// Issue #45: idle emergency observation (≤60s, amendment
+	// K) bounds how fast an administrator edit — including
+	// an own-certificate entry — takes effect on an idle
+	// machine.
+	var emergencyDone chan struct{}
+	if l.revStore != nil {
+		emergencyDone = make(chan struct{})
+		go func() {
+			defer close(emergencyDone)
+			ticker := time.NewTicker(30 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					l.revStore.ReloadEmergency()
+				}
+			}
+		}()
+	}
+
+	// Issue #45: the revocation loop runs beside the
+	// others; its first fetch is forced before the first
+	// job poll below (pinned startup order).
+	var revDone chan struct{}
+	if l.revLoop != nil {
+		l.revLoop.AttemptOnce(ctx)
+		revDone = make(chan struct{})
+		go func() {
+			defer close(revDone)
+			l.revLoop.Run(ctx)
+		}()
+	}
 	supervisorDone := make(chan struct{})
 	go func() {
 		defer close(supervisorDone)
@@ -785,6 +856,14 @@ func (l *managedLoop) Run(ctx context.Context) {
 	}
 	if trustDone != nil {
 		<-trustDone
+	}
+	if revDone != nil {
+		<-revDone
+	}
+	if emergencyDone != nil {
+		// ctx is already done here (syncer returned on
+		// cancellation), so the watcher exits promptly.
+		<-emergencyDone
 	}
 	<-pruneDone
 }
@@ -875,12 +954,21 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 		// Amendment J': the catalogue lives in the state
 		// directory (agent-writable); trust and policy stay
 		// in the administrator-owned config directory.
-		CataloguePath: filepath.Join(deps.StateDir, paths.CatalogueFileName),
-		TrustDir:      filepath.Join(deps.ConfigDir, paths.TrustDirName),
-		PolicyPath:    policyPath,
-		StateDir:      deps.StateDir,
-		Registry:      registry,
-		AgentVersion:  buildinfo.Version,
+		CataloguePath:     filepath.Join(deps.StateDir, paths.CatalogueFileName),
+		TrustDir:          filepath.Join(deps.ConfigDir, paths.TrustDirName),
+		PolicyPath:        policyPath,
+		StateDir:          deps.StateDir,
+		Registry:          registry,
+		AgentVersion:      buildinfo.Version,
+		RevocationRevoked: revocationRevokedFn,
+		ReadOnlyOK: func() bool {
+			st := activeRevStore.Load()
+			if st == nil {
+				return true
+			}
+			(*st).MaybeReloadEmergency()
+			return (*st).ReadOnlyAllowed([]string{"catalogue", "job-signing", "ca"}, nowOf(deps.Now))
+		},
 	})
 	adapter := newManagedStore(pre.store, runnerInst, deps.Audit, policyPath, deps.Stderr)
 	// Phase-3 operator authorisation (local files only): anchors
@@ -939,6 +1027,23 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 		OperatorAnchorLoader:  anchorLoader,
 		OperatorReplay:        operatorReplay,
 		SensitiveNext:         sensitiveExec,
+		RevocationRevoked:     revocationRevokedFn,
+		SensitiveFresh: func() bool {
+			st := activeRevStore.Load()
+			if st == nil {
+				return true
+			}
+			(*st).MaybeReloadEmergency()
+			return (*st).SensitiveAllowed([]string{"operator", "catalogue", "job-signing", "ca"}, nowOf(deps.Now))
+		},
+		ReadOnlyFresh: func() bool {
+			st := activeRevStore.Load()
+			if st == nil {
+				return true
+			}
+			(*st).MaybeReloadEmergency()
+			return (*st).ReadOnlyAllowed([]string{"catalogue", "job-signing", "ca"}, nowOf(deps.Now))
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -951,12 +1056,14 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 		fetchWake: make(chan struct{}, 1),
 		wiring:    wiring,
 	}
-	renewalMgr, trustLoop, rerr := wiring.startLoops(loop)
+	renewalMgr, trustLoop, revLoop, rerr := wiring.startLoops(loop)
 	if rerr != nil {
 		return nil, rerr
 	}
 	loop.renewal = renewalMgr
 	loop.trust = trustLoop
+	loop.revLoop = revLoop
+	loop.revStore = wiring.revStore
 	transmitter, err := buildTransmitter(deps, pre, loop.setFetchPaused)
 	if err != nil {
 		return nil, err

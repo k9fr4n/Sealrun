@@ -62,8 +62,10 @@
       <ComponentRef Id="CmpPolicyExample" />
       <ComponentRef Id="CmpOperatorTrustExample" />
       <ComponentRef Id="CmpUpdateTrustExample" />
+      <ComponentRef Id="CmpRevocationsEmergencyExample" />
       <ComponentRef Id="CmpHelperAllowlistExample" />
       <ComponentRef Id="CmpHelperOperatorTrustExample" />
+      <ComponentRef Id="CmpHelperRevocationsEmergencyExample" />
       <ComponentRef Id="CmpHelperSeedState" />
       <ComponentRef Id="CmpEventLogSealrun" />
       <ComponentRef Id="CmpEventLogSealrunHelper" />

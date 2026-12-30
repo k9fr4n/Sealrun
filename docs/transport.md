@@ -93,7 +93,7 @@ configuration field at all).
 | `Certificates` | exactly one: the enrolment client certificate + local identity key |
 | `NextProtos` | `["http/1.1"]` only (no HTTP/2, no WebSocket) |
 | `ClientSessionCache` / `SessionTicketsDisabled` | `nil` / `true` — no resumption; every connection revalidates fully |
-| `VerifyConnection` | additional hook enforcing exact SAN, validity window and EKU (below) on top of standard verification |
+| `VerifyConnection` | additional hook enforcing exact SAN, validity window and EKU (below) on top of standard verification; after chain/SAN pass, the shared serial-revocation gate (issue #45 amendment E) refuses a revoked server serial as `certificate_revoked`, audited once per transition |
 
 Server validation — any failure is `server_untrusted`:
 

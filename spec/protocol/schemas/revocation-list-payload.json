@@ -1,0 +1,29 @@
+{
+  "type": "object",
+  "required": ["format_version", "root_role", "signer_key_id", "list_version", "issued_at", "next_update", "entries"],
+  "properties": {
+    "format_version": {"type": "integer", "minimum": 1, "maximum": 1},
+    "root_role": {"enum": ["catalogue", "job-signing", "operator", "update", "ca"]},
+    "signer_key_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "list_version": {"type": "integer", "minimum": 1},
+    "issued_at": {"type": "string", "format": "date-time"},
+    "next_update": {"type": "string", "format": "date-time"},
+    "entries": {
+      "type": "array",
+      "maxItems": 512,
+      "items": {
+        "type": "object",
+        "required": ["key_id", "certificate_serial", "machine_id", "reason", "revoked_at"],
+        "properties": {
+          "key_id": {"type": "string", "pattern": "^([0-9a-f]{64}|)$"},
+          "certificate_serial": {"type": "string", "pattern": "^([0-9a-f]{2,64}|)$"},
+          "machine_id": {"type": "string", "pattern": "^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|)$"},
+          "reason": {"enum": ["key_compromise", "superseded", "cessation_of_operation", "privilege_withdrawn", "unspecified"]},
+          "revoked_at": {"type": "string", "format": "date-time"}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

@@ -60,7 +60,10 @@ type heartbeatRequestBody struct {
 	Jobs                heartbeatJobs           `json:"jobs"`
 	Capabilities        []string                `json:"capabilities"`
 	TrustBundleVersions trustBundleVersionsBody `json:"trust_bundle_versions"`
-	SentAt              string                  `json:"sent_at"`
+	// RevocationVersions is the amendment H field (issue
+	// #45): accepted revocation list_version per role.
+	RevocationVersions revocationVersionsBody `json:"revocation_versions"`
+	SentAt             string                 `json:"sent_at"`
 }
 
 // TrustBundleVersions is the amendment H per-role accepted
@@ -94,6 +97,20 @@ type trustBundleVersionProvider interface {
 	TrustBundleVersions() TrustBundleVersions
 }
 
+// RevocationVersions is the amendment H per-role accepted
+// revocation list_version map (issue #45), carried in
+// heartbeat requests and advertised as hints in responses.
+// The wire shape mirrors TrustBundleVersions exactly.
+type RevocationVersions = TrustBundleVersions
+
+type revocationVersionsBody = trustBundleVersionsBody
+
+// revocationVersionProvider is the optional StatusProvider
+// extension supplying accepted revocation versions.
+type revocationVersionProvider interface {
+	RevocationVersions() RevocationVersions
+}
+
 type heartbeatJobs struct {
 	CompletedTotal uint64 `json:"completed_total"`
 	RejectedTotal  uint64 `json:"rejected_total"`
@@ -116,6 +133,11 @@ type HeartbeatResponse struct {
 	// is a hint only (amendment H): higher per-role versions
 	// trigger a clamped bundle fetch, never trust.
 	TrustBundleVersions *TrustBundleVersions
+	// RevocationVersions, when the server advertises it, is
+	// a hint only (issue #45 amendment H): higher per-role
+	// list versions trigger a clamped revocation fetch,
+	// never trust.
+	RevocationVersions *RevocationVersions
 }
 
 // HeartbeatResult is one successful exchange: the validated
@@ -162,10 +184,15 @@ func (c *Client) Heartbeat(ctx context.Context, provider StatusProvider, started
 	}
 	// Amendment H: renewal.v1 and trust-rotation.v1 are
 	// advertised unconditionally once this issue ships.
-	capabilities = append(capabilities, "renewal.v1", "trust-rotation.v1")
+	// Issue #45 amendment H adds revocation.v1 likewise.
+	capabilities = append(capabilities, "renewal.v1", "trust-rotation.v1", "revocation.v1")
 	var bundleVersions TrustBundleVersions
 	if versions, ok := provider.(trustBundleVersionProvider); ok {
 		bundleVersions = versions.TrustBundleVersions()
+	}
+	var revocationVersions RevocationVersions
+	if versions, ok := provider.(revocationVersionProvider); ok {
+		revocationVersions = versions.RevocationVersions()
 	}
 	body, err := json.Marshal(heartbeatRequestBody{
 		ProtocolVersion:  "1",
@@ -180,6 +207,7 @@ func (c *Client) Heartbeat(ctx context.Context, provider StatusProvider, started
 		},
 		Capabilities:        capabilities,
 		TrustBundleVersions: bundleVersions.body(),
+		RevocationVersions:  revocationVersionsBody(revocationVersions.body()),
 		SentAt:              now.UTC().Truncate(time.Second).Format(time.RFC3339),
 	})
 	if err != nil || len(body) > maxHeartbeatRequestBytes {
@@ -238,6 +266,7 @@ var heartbeatResponseFields = map[string]bool{
 	"catalogue_version":      true,
 	"jobs_available":         true,
 	"trust_bundle_versions":  true,
+	"revocation_versions":    true,
 }
 
 var trustBundleVersionsFields = map[string]bool{
@@ -308,6 +337,14 @@ func parseHeartbeatResponse(data []byte) (HeartbeatResponse, error) {
 			return HeartbeatResponse{}, violation("trust-bundle-versions")
 		}
 		out.TrustBundleVersions = &versions
+	}
+	if raw, present := fields["revocation_versions"]; present {
+		versions, ok := parseTrustBundleVersions(raw)
+		if !ok {
+			return HeartbeatResponse{}, violation("revocation-versions")
+		}
+		rv := RevocationVersions(versions)
+		out.RevocationVersions = &rv
 	}
 	return out, nil
 }

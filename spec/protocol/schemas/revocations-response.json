@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "required": ["protocol_version", "lists"],
+  "properties": {
+    "protocol_version": {"const": "1"},
+    "lists": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {"$ref": "dsse-envelope.json"}
+    }
+  },
+  "additionalProperties": false
+}

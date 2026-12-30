@@ -64,6 +64,11 @@ type stateFile struct {
 	Version            int                   `json:"version"`
 	ReplayRecords      []operatorauth.Record `json:"replay_records"`
 	IdempotencyRecords []IdempotencyRecord   `json:"idempotency_records"`
+	// Revocation mirror high-water (issue #45 amendment D):
+	// optional for backward compatibility with previously
+	// seeded state files; both present or both absent.
+	RevocationMirrorVersion uint64 `json:"revocation_mirror_version,omitempty"`
+	RevocationMirrorHash    string `json:"revocation_mirror_hash,omitempty"`
 }
 
 // stateStore is the in-process, mutex-serialised helper state.
@@ -77,6 +82,33 @@ type stateStore struct {
 	idem    []IdempotencyRecord
 	corrupt bool
 	nowFn   func() time.Time
+	// mirror high-water (issue #45 amendment D)
+	mirrorVersion uint64
+	mirrorHash    string
+}
+
+// MirrorHighwater returns the recorded mirror version/hash.
+func (s *stateStore) MirrorHighwater() (uint64, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.mirrorVersion, s.mirrorHash
+}
+
+// SetMirrorHighwater persists a newer (or first) mirror
+// high-water. Rollback (lower version, or equal version
+// with a different hash) is an error and persists nothing.
+func (s *stateStore) SetMirrorHighwater(version uint64, hash string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if version < s.mirrorVersion || (version == s.mirrorVersion && s.mirrorVersion != 0 && hash != s.mirrorHash) {
+		return fmt.Errorf("state: revocation mirror rollback refused")
+	}
+	if version == s.mirrorVersion && hash == s.mirrorHash {
+		return nil
+	}
+	s.mirrorVersion = version
+	s.mirrorHash = hash
+	return s.persistLocked(s.replay, s.idem, s.nowFn())
 }
 
 // openState loads the state file at path. A missing file is an
@@ -132,12 +164,14 @@ func openState(path string, createMissing bool, now func() time.Time) (*stateSto
 	if len(data) > maxStateBytes {
 		return fail("state file exceeds %d bytes", maxStateBytes)
 	}
-	replay, idem, derr := decodeStateFile(data)
+	replay, idem, mirrorVersion, mirrorHash, derr := decodeStateFile(data)
 	if derr != nil {
 		return fail("%v", derr)
 	}
 	s.replay = replay
 	s.idem = idem
+	s.mirrorVersion = mirrorVersion
+	s.mirrorHash = mirrorHash
 	return s, nil
 }
 
@@ -145,6 +179,9 @@ var stateTopFields = map[string]bool{
 	"version":             true,
 	"replay_records":      true,
 	"idempotency_records": true,
+	// Issue #45 amendment D optional mirror high-water.
+	"revocation_mirror_version": true,
+	"revocation_mirror_hash":    true,
 }
 
 var stateReplayFields = map[string]bool{
@@ -166,21 +203,39 @@ var stateIdemFields = map[string]bool{
 	"completed_at": true,
 }
 
-func decodeStateFile(data []byte) ([]operatorauth.Record, []IdempotencyRecord, error) {
+func decodeStateFile(data []byte) ([]operatorauth.Record, []IdempotencyRecord, uint64, string, error) {
 	if err := scanJSON(data); err != nil {
-		return nil, nil, fmt.Errorf("malformed JSON")
+		return nil, nil, 0, "", fmt.Errorf("malformed JSON")
 	}
 	fields, ok := objectFields(data, stateTopFields)
-	if !ok || len(fields) != len(stateTopFields) {
-		return nil, nil, fmt.Errorf("top level must contain exactly version, replay_records, idempotency_records")
+	if !ok {
+		return nil, nil, 0, "", fmt.Errorf("top level fields invalid")
+	}
+	_, hasVersion := fields["version"]
+	_, hasReplay := fields["replay_records"]
+	_, hasIdem := fields["idempotency_records"]
+	_, hasMirrorV := fields["revocation_mirror_version"]
+	_, hasMirrorH := fields["revocation_mirror_hash"]
+	if !hasVersion || !hasReplay || !hasIdem || hasMirrorV != hasMirrorH {
+		return nil, nil, 0, "", fmt.Errorf("top level must contain version, replay_records, idempotency_records and optionally the mirror high-water pair")
+	}
+	var mirrorVersion uint64
+	var mirrorHash string
+	if hasMirrorV {
+		mv, okv := strictUint64Field(fields["revocation_mirror_version"])
+		mh, okh := strictStringField(fields["revocation_mirror_hash"])
+		if !okv || !okh || !helperipc.IsLowerHex64(mh) {
+			return nil, nil, 0, "", fmt.Errorf("revocation mirror high-water invalid")
+		}
+		mirrorVersion, mirrorHash = mv, mh
 	}
 	version, ok := strictUint64Field(fields["version"])
 	if !ok || version != stateFileVersion {
-		return nil, nil, fmt.Errorf("version is not integer 1")
+		return nil, nil, 0, "", fmt.Errorf("version is not integer 1")
 	}
 	rawReplay, ok := splitRawArray(fields["replay_records"])
 	if !ok {
-		return nil, nil, fmt.Errorf("replay_records is not an array")
+		return nil, nil, 0, "", fmt.Errorf("replay_records is not an array")
 	}
 	replay := make([]operatorauth.Record, 0, len(rawReplay))
 	seenIDs := map[string]struct{}{}
@@ -188,13 +243,13 @@ func decodeStateFile(data []byte) ([]operatorauth.Record, []IdempotencyRecord, e
 	for _, raw := range rawReplay {
 		rec, err := decodeReplayRecord(raw)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, 0, "", err
 		}
 		if _, dup := seenIDs[rec.AuthorisationID]; dup {
-			return nil, nil, fmt.Errorf("duplicate authorisation_id in state")
+			return nil, nil, 0, "", fmt.Errorf("duplicate authorisation_id in state")
 		}
 		if _, dup := seenNonces[rec.Nonce]; dup {
-			return nil, nil, fmt.Errorf("duplicate nonce in state")
+			return nil, nil, 0, "", fmt.Errorf("duplicate nonce in state")
 		}
 		seenIDs[rec.AuthorisationID] = struct{}{}
 		seenNonces[rec.Nonce] = struct{}{}
@@ -202,22 +257,22 @@ func decodeStateFile(data []byte) ([]operatorauth.Record, []IdempotencyRecord, e
 	}
 	rawIdem, ok := splitRawArray(fields["idempotency_records"])
 	if !ok {
-		return nil, nil, fmt.Errorf("idempotency_records is not an array")
+		return nil, nil, 0, "", fmt.Errorf("idempotency_records is not an array")
 	}
 	idem := make([]IdempotencyRecord, 0, len(rawIdem))
 	seenRequests := map[string]struct{}{}
 	for _, raw := range rawIdem {
 		rec, err := decodeIdempotencyRecord(raw)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, 0, "", err
 		}
 		if _, dup := seenRequests[rec.RequestID]; dup {
-			return nil, nil, fmt.Errorf("duplicate request_id in state")
+			return nil, nil, 0, "", fmt.Errorf("duplicate request_id in state")
 		}
 		seenRequests[rec.RequestID] = struct{}{}
 		idem = append(idem, rec)
 	}
-	return replay, idem, nil
+	return replay, idem, mirrorVersion, mirrorHash, nil
 }
 
 func decodeReplayRecord(raw []byte) (operatorauth.Record, error) {
@@ -501,6 +556,7 @@ func (s *stateStore) persistLocked(replay []operatorauth.Record, idem []Idempote
 	}
 	content, err := json.Marshal(stateFile{
 		Version: stateFileVersion, ReplayRecords: replay, IdempotencyRecords: idem,
+		RevocationMirrorVersion: s.mirrorVersion, RevocationMirrorHash: s.mirrorHash,
 	})
 	if err != nil {
 		return fmt.Errorf("state: store could not be persisted")

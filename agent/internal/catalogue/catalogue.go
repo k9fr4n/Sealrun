@@ -34,6 +34,14 @@ import (
 // Verify is pure: no file I/O, no state, no clock. The same inputs always
 // produce the same result. On any error the returned catalogue is nil.
 func Verify(envelopeBytes []byte, trust *TrustStore) (*Catalogue, error) {
+	return VerifyWithRevocation(envelopeBytes, trust, nil)
+}
+
+// VerifyWithRevocation is Verify with the issue #45
+// amendment J revocation insertion point: strict decode →
+// unknown key → signature-invalid → revoked → payload and
+// rollback checks. A nil checker keeps the merged behaviour.
+func VerifyWithRevocation(envelopeBytes []byte, trust *TrustStore, revoked func(keyID string) bool) (*Catalogue, error) {
 	env, err := decodeEnvelope(envelopeBytes)
 	if err != nil {
 		return nil, err
@@ -44,6 +52,9 @@ func Verify(envelopeBytes []byte, trust *TrustStore) (*Catalogue, error) {
 	}
 	if len(pub) != ed25519.PublicKeySize || !ed25519.Verify(pub, pae(env.payloadType, env.payload), env.signature) {
 		return nil, rejection.New(rejection.CodeCatalogueSignatureInvalid, "signature does not verify for keyid %s", env.keyID)
+	}
+	if revoked != nil && revoked(env.keyID) {
+		return nil, rejection.New(rejection.CodeTrustAnchorRevoked, "catalogue signer key is revoked")
 	}
 	cat, err := decodePayload(env.payload, env.keyID)
 	if err != nil {
@@ -74,7 +85,14 @@ func VerifyAndAccept(envelopeBytes []byte, trust *TrustStore, stateDir string) (
 // exactly as in VerifyAndAccept. No format or behaviour changes:
 // VerifyAndAccept discards the catalogue on any error as before.
 func VerifyAndAcceptWithVerified(envelopeBytes []byte, trust *TrustStore, stateDir string) (*Catalogue, error) {
-	return verifyAndAcceptWithVerified(envelopeBytes, trust, stateDir, func() time.Time { return time.Now().UTC() })
+	return VerifyAndAcceptWithVerifiedRevoked(envelopeBytes, trust, stateDir, nil)
+}
+
+// VerifyAndAcceptWithVerifiedRevoked is
+// VerifyAndAcceptWithVerified with the amendment J
+// revocation checker in the catalogue pipeline.
+func VerifyAndAcceptWithVerifiedRevoked(envelopeBytes []byte, trust *TrustStore, stateDir string, revoked func(keyID string) bool) (*Catalogue, error) {
+	return verifyAndAcceptWithVerifiedRevoked(envelopeBytes, trust, stateDir, func() time.Time { return time.Now().UTC() }, revoked)
 }
 
 func verifyAndAccept(envelopeBytes []byte, trust *TrustStore, stateDir string, now func() time.Time) (*Catalogue, error) {
@@ -86,7 +104,11 @@ func verifyAndAccept(envelopeBytes []byte, trust *TrustStore, stateDir string, n
 }
 
 func verifyAndAcceptWithVerified(envelopeBytes []byte, trust *TrustStore, stateDir string, now func() time.Time) (*Catalogue, error) {
-	cat, err := Verify(envelopeBytes, trust)
+	return verifyAndAcceptWithVerifiedRevoked(envelopeBytes, trust, stateDir, now, nil)
+}
+
+func verifyAndAcceptWithVerifiedRevoked(envelopeBytes []byte, trust *TrustStore, stateDir string, now func() time.Time, revoked func(keyID string) bool) (*Catalogue, error) {
+	cat, err := VerifyWithRevocation(envelopeBytes, trust, revoked)
 	if err != nil {
 		return nil, err
 	}

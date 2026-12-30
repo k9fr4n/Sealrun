@@ -66,7 +66,8 @@ func TestVerifyHelperCodeParity(t *testing.T) {
 	if _, f := VerifyHelper(raw, testAnchors(), helperBinding(), testNow); f == nil || f.Code != codeUnknownKey {
 		t.Errorf("unknown key = %+v, want %s", f, codeUnknownKey)
 	}
-	// Revoked anchor: refused before signature work.
+	// Revoked anchor with a valid signature: trust_anchor_revoked
+	// (amendment J: after signature verification).
 	raw = signEnvelope(t, revokedTestKey(), PayloadType, payloadBytes(t, func(m map[string]any) {
 		m["operator_key_id"] = keyIDOf(revokedTestKey())
 	}))

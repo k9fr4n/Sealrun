@@ -117,6 +117,10 @@ func (s *Syncer) attempt(parent context.Context) attemptOutcome {
 		kind, _ := transport.KindOf(err)
 		switch kind {
 		case transport.KindUntrusted:
+			if te, ok := transport.AsError(err); ok && te != nil && transport.IsCertificateRevokedDetail(te.Detail) {
+				// Amendment E: gate audited the transition.
+				return finish(attemptOutcome{kind: kindTransport})
+			}
 			return reject(rejection.CodeServerUntrusted, 0, "")
 		case transport.KindProtocol:
 			return finish(attemptOutcome{kind: kindProtocol})
@@ -223,11 +227,23 @@ func (s *Syncer) attempt(parent context.Context) attemptOutcome {
 		}
 		return reject(code, 0, "")
 	}
-	cat, verr := catalogue.VerifyAndAcceptWithVerified(res.Body, trustStore, s.stateDir)
+	var revokedFn func(keyID string) bool
+	if s.revocationRevoked != nil {
+		revokedFn = func(keyID string) bool { return s.revocationRevoked("catalogue", keyID) }
+	}
+	cat, verr := catalogue.VerifyAndAcceptWithVerifiedRevoked(res.Body, trustStore, s.stateDir, revokedFn)
 	if verr != nil {
 		removeTemp()
 		code := rejection.CodeOf(verr)
 		version, signer := uint64(0), ""
+		if code == rejection.CodeTrustAnchorRevoked {
+			// Amendment J: the signed catalogue's key is
+			// revoked; audit the verified signer like the
+			// rollback exposure (signature verified).
+			if signerID := extractEnvelopeKeyID(res.Body); signerID != "" {
+				signer = signerID
+			}
+		}
 		if code == rejection.CodeCatalogueRollback && cat != nil {
 			// The signature verified; only the version was
 			// refused. Audit the attempted version and the
@@ -319,10 +335,25 @@ func knownCatalogueCode(code string) bool {
 		rejection.CodeCatalogueSignatureInvalid,
 		rejection.CodeCatalogueRollback,
 		rejection.CodeCatalogueStateInvalid,
-		rejection.CodeTrustStoreInvalid:
+		rejection.CodeTrustStoreInvalid,
+		rejection.CodeTrustAnchorRevoked:
 		return true
 	}
 	return false
+}
+
+// extractEnvelopeKeyID pulls the signer keyid from a
+// signature-verified envelope for audit correlation.
+func extractEnvelopeKeyID(envelope []byte) string {
+	var env struct {
+		Signatures []struct {
+			KeyID string `json:"keyid"`
+		} `json:"signatures"`
+	}
+	if err := json.Unmarshal(envelope, &env); err != nil || len(env.Signatures) != 1 {
+		return ""
+	}
+	return env.Signatures[0].KeyID
 }
 
 // auditRejection writes exactly one rejection entry in the pinned

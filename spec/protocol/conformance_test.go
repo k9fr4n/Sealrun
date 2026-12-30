@@ -29,7 +29,7 @@ import (
 	"unicode/utf8"
 )
 
-// pinnedSchemaFiles is the exact schema tree of protocol v1 (eighteen files).
+// pinnedSchemaFiles is the exact schema tree of protocol v1 (twenty files).
 var pinnedSchemaFiles = []string{
 	"catalogue-response.json",
 	"dsse-envelope.json",
@@ -45,6 +45,8 @@ var pinnedSchemaFiles = []string{
 	"operator-authorisation-payload.json",
 	"renewal-request.json",
 	"renewal-response.json",
+	"revocation-list-payload.json",
+	"revocations-response.json",
 	"result-ack.json",
 	"result-payload.json",
 	"trust-anchors-response.json",
@@ -57,6 +59,7 @@ var schemasWithoutProtocolVersion = map[string]bool{
 	"catalogue-response.json":              true,
 	"dsse-envelope.json":                   true,
 	"operator-authorisation-envelope.json": true,
+	"revocation-list-payload.json":         true,
 }
 
 // allowedSchemaKeywords is the pinned JSON Schema keyword subset.
@@ -1362,6 +1365,7 @@ var pinnedPaths = map[string]string{
 	"/v1/jobs/{job_id}/result": "post",
 	"/v1/renew":                "post",
 	"/v1/trust-anchors":        "get",
+	"/v1/revocations":          "get",
 }
 
 func collectRefs(v any, refs map[string]bool) {
@@ -1531,13 +1535,14 @@ func TestHeartbeatVectors(t *testing.T) {
 	schemas := loadSchemas(t)
 	vecs := loadVectorFile(t, "heartbeat-vectors.json")
 	requireVectorNames(t, "heartbeat-vectors.json", vecs,
-		"valid-request", "valid-response", "unknown-field-pushed-config-response",
+		"valid-request", "valid-response", "valid-response-revocation-hint",
+		"unknown-field-pushed-config-response",
 		"implemented-commands-unknown-field-request", "oversized-capabilities-request",
 		"negative-catalogue-version-request", "negative-next-heartbeat-hint-response",
 		"valid-response-with-trust-hint", "malformed-trust-hint-response",
-		"negative-trust-hint-response")
-	if len(vecs) != 10 {
-		t.Fatalf("heartbeat vectors = %d, want 10", len(vecs))
+		"negative-trust-hint-response", "malformed-revocation-hint-response")
+	if len(vecs) != 12 {
+		t.Fatalf("heartbeat vectors = %d, want 12", len(vecs))
 	}
 	for _, v := range vecs {
 		got, err := processHeartbeat(schemas, v)
@@ -1601,6 +1606,32 @@ func TestTrustBundleVectors(t *testing.T) {
 	for _, v := range vecs {
 		got, err := processTrustAnchors(schemas, v)
 		checkVerdict(t, "trust-bundle-vectors.json", v, got, err)
+	}
+}
+
+func processRevocations(schemas map[string]any, v vector) (verdict, error) {
+	msg, err := decodeMessage(v)
+	if err != nil {
+		return verdict{}, err
+	}
+	if err := validateAgainst(schemas, v.Schema, msg); err != nil {
+		return verdict{Code: "trust_store_invalid"}, nil
+	}
+	return verdict{}, nil
+}
+
+func TestRevocationVectors(t *testing.T) {
+	schemas := loadSchemas(t)
+	vecs := loadVectorFile(t, "revocations-vectors.json")
+	requireVectorNames(t, "revocations-vectors.json", vecs,
+		"valid-revocations-response", "valid-list-payload",
+		"list-payload-bad-role", "six-envelopes-response")
+	if len(vecs) != 4 {
+		t.Fatalf("revocation vectors = %d, want 4", len(vecs))
+	}
+	for _, v := range vecs {
+		got, err := processRevocations(schemas, v)
+		checkVerdict(t, "revocations-vectors.json", v, got, err)
 	}
 }
 

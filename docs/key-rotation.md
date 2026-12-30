@@ -237,6 +237,14 @@ compromise. Bootstrap trust replacement by an administrator
 possible at any time and is the ultimate recovery; it is a
 deliberate, audited-by-procedure act, never an agent
 behaviour. The agent never writes bootstrap trust.
+Revocation itself is implemented agent-side (issue #45,
+[`docs/revocation.md`](revocation.md)): per-role signed
+lists with 24 h sensitive freshness and the 7-day read-only
+grace, the emergency files, and the helper mirror. Renewal
+is revocation-guarded (amendment F): a revoked active
+certificate enters the terminal state instead of renewing,
+and a renewed certificate already named by a list is never
+committed.
 
 Accepted residuals, stated plainly: a compromised job-signing
 key can rotate itself (bounded to read-only,

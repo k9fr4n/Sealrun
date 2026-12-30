@@ -156,6 +156,12 @@ type LoopOptions struct {
 	// never trusts the hint; the heartbeat loop itself never
 	// acts on it beyond reporting.
 	OnTrustBundleHints func(hints TrustBundleVersions)
+	// OnRevocationHints, when set, is called with each
+	// successful heartbeat response's revocation_versions
+	// hint (when present, issue #45 amendment H). Serve
+	// wiring connects it to the revocation fetch loop,
+	// which clamps and never trusts the hint.
+	OnRevocationHints func(hints RevocationVersions)
 	// BeforeHeartbeat, when set, runs before every heartbeat
 	// attempt (including the first, at serve startup). Serve
 	// wiring connects it to certificate renewal (issue #44:
@@ -300,6 +306,9 @@ func (l *Loop) Run(ctx context.Context) int {
 			if l.opts.OnTrustBundleHints != nil && result.Response.TrustBundleVersions != nil {
 				l.opts.OnTrustBundleHints(*result.Response.TrustBundleVersions)
 			}
+			if l.opts.OnRevocationHints != nil && result.Response.RevocationVersions != nil {
+				l.opts.OnRevocationHints(*result.Response.RevocationVersions)
+			}
 			if result.SkewDegraded && !skewDegraded {
 				l.logLine("clock skew beyond 300s (degraded)")
 				winservice.LogEvent("Sealrun", 1003, winservice.EventWarning, "degraded")
@@ -337,6 +346,12 @@ func (l *Loop) Run(ctx context.Context) int {
 		}
 		switch kind {
 		case KindUntrusted:
+			if IsCertificateRevokedDetail(detail) {
+				// Amendment E: the gate already audited the
+				// transition once; no per-attempt entry here.
+				l.logLine(fmt.Sprintf("certificate_revoked (server %s)", l.client.ServerName()))
+				break
+			}
 			if werr := l.writeRejectionDuration(rejection.CodeServerUntrusted, durationMs); werr != nil {
 				l.logLine("audit_unavailable (rejection could not be audited)")
 				return ExitRefused
@@ -479,6 +494,14 @@ type ServeDeps struct {
 	BackoffRand io.Reader
 	JitterRand  io.Reader
 	GracePeriod time.Duration
+	// SerialGate is the shared serial-revocation gate
+	// (issue #45 amendment E), threaded into client
+	// rebuilds so its transition state survives swaps.
+	SerialGate *SerialRevocationGate
+	// RevocationRevoked, when set, reports whether a role
+	// anchor key is revoked (catalogue sync wiring, issue
+	// #45). Nil keeps the merged behaviour.
+	RevocationRevoked func(role, keyID string) bool
 }
 
 // CatalogueLoopFactory builds the catalogue sync loop. A nil
@@ -507,6 +530,18 @@ type ServeOptions struct {
 	// the merged behaviour.
 	BeforeHeartbeat    func(ctx context.Context)
 	OnTrustBundleHints func(hints TrustBundleVersions)
+	// OnRevocationHints routes heartbeat revocation-version
+	// hints to the revocation fetch loop (issue #45).
+	OnRevocationHints func(hints RevocationVersions)
+	// SerialRevoked, when set, is the shared server-certificate
+	// serial-revocation checker installed in the peer
+	// verifier gate (issue #45 amendment E), judging the
+	// canonical serial after chain/SAN validation.
+	SerialRevoked func(serialCanon string) bool
+	// RevocationRevoked, when set, is threaded into
+	// ServeDeps for catalogue-sync revocation checks
+	// (issue #45 amendment J).
+	RevocationRevoked func(role, keyID string) bool
 	// OnReady, when non-nil, is called exactly once when the
 	// startup sequence has succeeded and the loops are about
 	// to start (never on a refusal path). The Windows
@@ -605,7 +640,11 @@ func Serve(ctx context.Context, opts ServeOptions) int {
 	defer func() { _ = auditLog.Close() }()
 
 	// Step 4: build the transport client.
-	client, err := NewClient(opts.Config, material)
+	var serialGate *SerialRevocationGate
+	if opts.SerialRevoked != nil {
+		serialGate = NewSerialRevocationGate(opts.SerialRevoked, auditLog.Write)
+	}
+	client, err := NewClientWithGate(opts.Config, material, serialGate)
 	if err != nil {
 		code, message := refusalCodeMessage(err, rejection.CodeConfigInvalid, "config is invalid")
 		serveRefusalLine(stderr, code, message)
@@ -640,18 +679,20 @@ func Serve(ctx context.Context, opts ServeOptions) int {
 			configDir = resolved
 		}
 		deps := ServeDeps{
-			Client:      holder,
-			Holder:      holder,
-			Material:    material,
-			Audit:       auditLog,
-			Config:      opts.Config,
-			StateDir:    stateDir,
-			ConfigDir:   configDir,
-			Stderr:      stderr,
-			Now:         opts.now,
-			BackoffRand: opts.backoffRand,
-			JitterRand:  opts.jitterRand,
-			GracePeriod: opts.gracePeriod,
+			Client:            holder,
+			Holder:            holder,
+			Material:          material,
+			Audit:             auditLog,
+			Config:            opts.Config,
+			StateDir:          stateDir,
+			ConfigDir:         configDir,
+			Stderr:            stderr,
+			Now:               opts.now,
+			BackoffRand:       opts.backoffRand,
+			JitterRand:        opts.jitterRand,
+			GracePeriod:       opts.gracePeriod,
+			SerialGate:        serialGate,
+			RevocationRevoked: opts.RevocationRevoked,
 		}
 		built, ferr := opts.CatalogueFactory(deps)
 		if ferr != nil || built == nil {
@@ -679,6 +720,7 @@ func Serve(ctx context.Context, opts ServeOptions) int {
 	}
 	loopOpts.BeforeHeartbeat = opts.BeforeHeartbeat
 	loopOpts.OnTrustBundleHints = opts.OnTrustBundleHints
+	loopOpts.OnRevocationHints = opts.OnRevocationHints
 	loop, err := NewLoop(holder, provider, auditLog, stderr, loopOpts)
 	if err != nil {
 		serveRefusalLine(stderr, rejection.CodeIdentityInvalid, "internal error: heartbeat loop cannot be built")

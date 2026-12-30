@@ -42,9 +42,8 @@ func TestSerialRevocationGateAuditsOncePerTransition(t *testing.T) {
 	if !gate.Revoked("ab12") {
 		t.Fatal("ab12 should be revoked")
 	}
-	if gate.Revoked("ab12") {
-		// second call still reports revoked but must not re-audit
-	}
+	// Second call still reports revoked but must not re-audit.
+	_ = gate.Revoked("ab12")
 	if rec.count() != 1 {
 		t.Fatalf("audit entries = %d, want 1", rec.count())
 	}
@@ -126,7 +125,7 @@ func TestPeerVerifierSerialRevocationAfterChain(t *testing.T) {
 		t.Fatalf("gate audits = %d, want 1", rec.count())
 	}
 	// Second attempt: still refused, no second audit.
-	gen = v.begin()
+	v.begin()
 	if err := v.verifyConnection(cs); err == nil {
 		t.Fatal("revoked serial accepted on retry")
 	}
@@ -135,12 +134,12 @@ func TestPeerVerifierSerialRevocationAfterChain(t *testing.T) {
 	}
 	// A good certificate succeeds and clears the transition.
 	csOK := tls.ConnectionState{PeerCertificates: []*x509.Certificate{okLeaf}}
-	gen = v.begin()
+	v.begin()
 	if err := v.verifyConnection(csOK); err != nil {
 		t.Fatalf("good leaf refused: %v", err)
 	}
 	// Revoked again after success: audited as a new transition.
-	gen = v.begin()
+	v.begin()
 	_ = v.verifyConnection(cs)
 	if rec.count() != 2 {
 		t.Fatalf("gate audits after success+revoke = %d, want 2", rec.count())

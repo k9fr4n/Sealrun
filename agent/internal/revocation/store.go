@@ -20,7 +20,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -933,14 +932,6 @@ func (s *Store) Status(now time.Time) StatusSnapshot {
 		}
 		out.Roles[role] = row
 	}
-	return out
-}
-
-// sortedRoles is a small deterministic helper for tests and
-// status lines.
-func sortedRoles() []string {
-	out := append([]string(nil), verify.Roles...)
-	sort.Strings(out)
 	return out
 }
 

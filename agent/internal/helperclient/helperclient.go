@@ -206,6 +206,70 @@ func (c *Client) RestartService(ctx context.Context, req helperipc.Request) (Res
 	}, nil
 }
 
+// ApplyUpdate sends exactly one framed apply_update request
+// and reads exactly one framed response. An ok result means
+// the helper accepted the update (re-verified, intent
+// persisted); the swap and restart proceed asynchronously on
+// the helper. It never retries.
+func (c *Client) ApplyUpdate(ctx context.Context, req helperipc.ApplyUpdateRequest) (Result, error) {
+	if c == nil {
+		return Result{}, unavailable("client is nil")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if !req.ValidateSchema() {
+		return Result{}, unavailable("apply_update request is not well-formed: refusing to send")
+	}
+	if err := c.checkEndpointShape(); err != nil {
+		return Result{}, err
+	}
+	conn, err := c.dial()
+	if err != nil {
+		return Result{}, unavailable("cannot connect to helper endpoint")
+	}
+	defer func() { _ = conn.Close() }()
+
+	payload, err := req.Marshal()
+	if err != nil {
+		return Result{}, unavailable("cannot encode request")
+	}
+	if err := writeFrameCtx(ctx, conn, payload, c.ioTimeoutOrDefault()); err != nil {
+		return Result{}, unavailable("cannot send request frame")
+	}
+	frame, err := readFrameCtx(ctx, conn, c.responseWaitApply(req))
+	if err != nil {
+		return Result{}, unavailable("no usable response frame")
+	}
+	resp, err := helperipc.DecodeResponse(frame)
+	if err != nil {
+		return Result{}, unavailable("malformed response frame")
+	}
+	if resp.RequestID != req.RequestID {
+		return Result{}, unavailable("response request_id mismatch")
+	}
+	return Result{
+		Status:      resp.Status,
+		ReasonCode:  resp.ReasonCode,
+		AuditID:     resp.AuditID,
+		CompletedAt: resp.CompletedAt,
+	}, nil
+}
+
+func (c *Client) responseWaitApply(req helperipc.ApplyUpdateRequest) time.Duration {
+	if c.ioTimeout > 0 {
+		return c.ioTimeout
+	}
+	wait := time.Until(req.DeadlineAt) + defaultIOTimeout
+	if wait < time.Second {
+		wait = time.Second
+	}
+	if wait > maxCallWindow {
+		wait = maxCallWindow
+	}
+	return wait
+}
+
 func (c *Client) ioTimeoutOrDefault() time.Duration {
 	if c.ioTimeout > 0 {
 		return c.ioTimeout

@@ -32,6 +32,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
+	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 	"gopkg.in/yaml.v3"
 )
@@ -85,8 +86,13 @@ type Policy struct {
 	mode            Mode
 	allowedCommands []string
 	allowedSet      map[string]struct{}
-	limits          Limits
-	auditLimits     AuditLimits
+	// sensitiveServices is the optional exact-match service
+	// allowlist for service.restart (issue #41). Absent means
+	// empty: no service may be restarted.
+	sensitiveServices []string
+	sensitiveSet      map[string]struct{}
+	limits            Limits
+	auditLimits       AuditLimits
 }
 
 // Decision is the outcome of Authorize. ReasonCode is empty if and
@@ -100,9 +106,10 @@ type Decision struct {
 }
 
 const (
-	maxPolicyBytes     = 65536
-	maxAllowedCommands = 256
-	maxCommandIDLength = 128
+	maxPolicyBytes       = 65536
+	maxAllowedCommands   = 256
+	maxCommandIDLength   = 128
+	maxSensitiveServices = 64
 
 	defaultMaxParallelJobs       = 1
 	defaultDefaultTimeoutSeconds = 30
@@ -216,6 +223,31 @@ func (p *Policy) AllowedCommands() []string {
 	out := make([]string, len(p.allowedCommands))
 	copy(out, p.allowedCommands)
 	return out
+}
+
+// SensitiveServices returns a copy of the exact-match service
+// names the policy allows for service.restart, in file order,
+// or nil for a nil policy (or when the field is absent).
+func (p *Policy) SensitiveServices() []string {
+	if p == nil {
+		return nil
+	}
+	out := make([]string, len(p.sensitiveServices))
+	copy(out, p.sensitiveServices)
+	return out
+}
+
+// SensitiveServiceAllowed reports whether name is exactly
+// listed in sensitive_services (issue #41 pipeline step 12b).
+// The comparison is exact byte equality on both platforms: no
+// normalisation, lower-casing, wildcard, prefix or
+// regular-expression form exists. A nil policy allows nothing.
+func (p *Policy) SensitiveServiceAllowed(name string) bool {
+	if p == nil {
+		return false
+	}
+	_, ok := p.sensitiveSet[name]
+	return ok
 }
 
 // Limits returns a value copy of the validated limits (with defaults
@@ -365,11 +397,12 @@ type rawAudit struct {
 }
 
 type rawPolicy struct {
-	Version         *int       `yaml:"version"`
-	Mode            *string    `yaml:"mode"`
-	AllowedCommands *[]string  `yaml:"allowed_commands"`
-	Limits          *rawLimits `yaml:"limits"`
-	Audit           *rawAudit  `yaml:"audit"`
+	Version           *int       `yaml:"version"`
+	Mode              *string    `yaml:"mode"`
+	AllowedCommands   *[]string  `yaml:"allowed_commands"`
+	SensitiveServices *[]string  `yaml:"sensitive_services"`
+	Limits            *rawLimits `yaml:"limits"`
+	Audit             *rawAudit  `yaml:"audit"`
 }
 
 // structuralPass decodes the bytes into a YAML node tree and rejects
@@ -419,7 +452,11 @@ func structuralPass(data []byte) error {
 				return err
 			}
 		case "allowed_commands":
-			if err := checkStringSequence(value); err != nil {
+			if err := checkStringSequence(value, "allowed_commands"); err != nil {
+				return err
+			}
+		case "sensitive_services":
+			if err := checkStringSequence(value, "sensitive_services"); err != nil {
 				return err
 			}
 		case "limits":
@@ -504,13 +541,13 @@ func checkString(node *yaml.Node, rule string) error {
 	return nil
 }
 
-func checkStringSequence(node *yaml.Node) error {
+func checkStringSequence(node *yaml.Node, field string) error {
 	if node.Kind != yaml.SequenceNode || node.Tag != "!!seq" {
-		return policyInvalid("allowed_commands must be a list")
+		return policyInvalid(field + " must be a list")
 	}
 	for _, entry := range node.Content {
 		if entry.Kind != yaml.ScalarNode || entry.Tag != "!!str" {
-			return policyInvalid("allowed_commands entries must be strings")
+			return policyInvalid(field + " entries must be strings")
 		}
 	}
 	return nil
@@ -639,6 +676,30 @@ func validate(raw *rawPolicy) (*Policy, error) {
 		}
 		allowedSet[id] = struct{}{}
 	}
+	// sensitive_services (issue #41): optional, 0..64 exact
+	// service names in the pinned grammar, no duplicates. Any
+	// defect (wildcard, empty string, duplicate, 65th entry or
+	// non-string entry, already rejected structurally) makes
+	// the whole policy policy_invalid: a malformed allowlist
+	// fails closed as a broken policy, never a partial list.
+	// Absent means empty.
+	var sensitive []string
+	sensitiveSet := make(map[string]struct{})
+	if raw.SensitiveServices != nil {
+		sensitive = *raw.SensitiveServices
+		if len(sensitive) > maxSensitiveServices {
+			return nil, policyInvalid("sensitive_services exceeds 64 entries")
+		}
+		for _, name := range sensitive {
+			if !helperipc.ServiceNameValid(name) {
+				return nil, policyInvalid("sensitive_services contains a name outside the pinned grammar")
+			}
+			if _, dup := sensitiveSet[name]; dup {
+				return nil, policyInvalid("duplicate entry in sensitive_services")
+			}
+			sensitiveSet[name] = struct{}{}
+		}
+	}
 	limits := Limits{
 		MaxParallelJobs:       defaultMaxParallelJobs,
 		DefaultTimeoutSeconds: defaultDefaultTimeoutSeconds,
@@ -700,11 +761,15 @@ func validate(raw *rawPolicy) (*Policy, error) {
 	}
 	copied := make([]string, len(allowed))
 	copy(copied, allowed)
+	copiedSensitive := make([]string, len(sensitive))
+	copy(copiedSensitive, sensitive)
 	return &Policy{
-		mode:            mode,
-		allowedCommands: copied,
-		allowedSet:      allowedSet,
-		limits:          limits,
-		auditLimits:     auditLimits,
+		mode:              mode,
+		allowedCommands:   copied,
+		allowedSet:        allowedSet,
+		sensitiveServices: copiedSensitive,
+		sensitiveSet:      sensitiveSet,
+		limits:            limits,
+		auditLimits:       auditLimits,
 	}, nil
 }

@@ -269,10 +269,10 @@ func (s *Server) handle(acc acceptedConn) {
 	ctx, cancel := context.WithDeadline(context.Background(), opDeadline)
 	outcome := s.controller.RestartService(ctx, req.Parameters.ServiceName)
 	cancel()
-	status, reason := helperipc.StatusFailed, rejection.CodeHelperRejected
-	if outcome == OutcomeRestarted {
-		status, reason = helperipc.StatusOK, ""
-	}
+	// The typed internal outcome (kind/detail/prior state)
+	// maps here to the closed IPC pair; detail never crosses
+	// the wire and is not copied into any audit field.
+	status, reason := outcome.StatusReason()
 	completedAt := s.nowFn()
 	outcomeEntry := actx.entry(base, EventOutcome, status, reason, started)
 	outcomeEntry.AuditID = outcomeAuditID

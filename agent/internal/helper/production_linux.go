@@ -17,9 +17,11 @@ import (
 // state+audit under /var/lib/sealrun-helper, socket at
 // /run/sealrun-helper/helper.sock, agent uid/gid resolved from
 // the pinned sealrun account/group names. The production
-// controller is nil here, which installs the fail-closed
-// controller in NewServer. No environment variable is read
-// for any security decision.
+// controller is the real systemd backend (issue #41): it
+// speaks the system-bus D-Bus protocol with stdlib only and
+// fails closed through typed outcomes until the polkit rule
+// is installed by Linux packaging (#42). No environment
+// variable is read for any security decision.
 func ProductionConfig() (*Config, error) {
 	configDir, err := paths.HelperConfigDir()
 	if err != nil {
@@ -68,5 +70,6 @@ func ProductionConfig() (*Config, error) {
 		AgentGID:      uint32(agentGID),
 		SocketUID:     socketUID,
 		SocketGID:     int64(agentGID),
+		Controller:    newSystemdController(),
 	}, nil
 }

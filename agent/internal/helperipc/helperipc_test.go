@@ -260,7 +260,7 @@ func TestServiceNameGrammar(t *testing.T) {
 			t.Errorf("valid name %q refused", s)
 		}
 	}
-	invalid := []string{"", "-lead", ".lead", "svc/name", `svc\name`, "svc:name", "svc name", "svc;rm", "svc$", "svc*", "svc?", "svc!", "svc%", "svc(", "svc)", "svc+", "svc=", "svc,", "svc'", `svc"`, "svc#", "svc~", "svc`", "é", strings.Repeat("x", 129), "svc\n"}
+	invalid := []string{"", "-lead", ".lead", "svc/name", `svc\name`, "svc:name", "svc name", "svc;rm", "svc$", "svc*", "svc?", "svc!", "svc%", "svc(", "svc)", "svc+", "svc=", "svc,", "svc'", `svc"`, "svc#", "svc~", "svc`", "é", strings.Repeat("x", 129), "svc\n", "sshd.service", "x.service"}
 	for _, s := range invalid {
 		if helperipc.ServiceNameValid(s) {
 			t.Errorf("invalid name %q accepted", s)

@@ -75,7 +75,12 @@ type Failure struct {
 // values paired with it. It carries no job envelope and no job
 // signature.
 type VerifiedSensitive struct {
-	JobID                  string
+	JobID string
+	// JobNonce is the authenticated job payload nonce (64
+	// lowercase hex), carried so the sensitive admission record
+	// can apply the same job-nonce uniqueness index as
+	// read-only jobs (issue #41). It is transport only.
+	JobNonce               string
 	MachineID              string
 	CommandID              string
 	Parameters             json.RawMessage // exact raw object bytes, copied

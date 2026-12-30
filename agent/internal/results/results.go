@@ -332,8 +332,12 @@ func marshalPayload(p Payload) ([]byte, error) {
 }
 
 // validateErrorCode reports whether code is in the closed v0.1 +
-// phase-2 registry (33 codes). Codes are matched against the
-// rejection package constants so a typo cannot widen the set.
+// phase-2 registry, extended by issue #41 with the phase-3 codes
+// a sensitive terminal result can carry (the six
+// operator_authorisation_* codes, trust_anchor_revoked,
+// helper_unavailable and helper_rejected). Codes are matched
+// against the rejection package constants so a typo cannot
+// widen the set.
 func validateErrorCode(code string) error {
 	if !pinnedErrorCodes[code] {
 		return invalidPayload("record result error code is not a pinned code")
@@ -360,6 +364,15 @@ var pinnedErrorCodes = func() map[string]bool {
 		rejection.CodeJobUnknownKey, rejection.CodeJobWrongTarget,
 		rejection.CodeJobExpired, rejection.CodeJobReplay,
 		rejection.CodeJobStateInvalid, rejection.CodeResultQueueFull,
+		rejection.CodeOperatorAuthorisationMissing,
+		rejection.CodeOperatorAuthorisationInvalid,
+		rejection.CodeOperatorAuthorisationUnknownKey,
+		rejection.CodeOperatorAuthorisationExpired,
+		rejection.CodeOperatorAuthorisationMismatch,
+		rejection.CodeOperatorAuthorisationReplayed,
+		rejection.CodeTrustAnchorRevoked,
+		rejection.CodeHelperUnavailable,
+		rejection.CodeHelperRejected,
 	}
 	m := make(map[string]bool, len(codes))
 	for _, c := range codes {

@@ -48,6 +48,10 @@ type Input struct {
 	CatalogueVersion uint64
 	IssuedAt         time.Time
 	ExpiresAt        time.Time
+	// AuthorisationID is the operator authorisation the job
+	// was admitted under (issue #41 sensitive jobs only; ""
+	// for read-only jobs). Recorded on the admission record.
+	AuthorisationID string
 }
 
 // Decision is the outcome of DecideAndPersist. Record is a clone
@@ -436,6 +440,9 @@ func (s *Store) validateInput(in Input) error {
 	if !in.ExpiresAt.After(in.IssuedAt) {
 		return invalid("job expires_at is not after issued_at")
 	}
+	if in.AuthorisationID != "" && !isUUIDv4(in.AuthorisationID) {
+		return invalid("authorisation_id is not a canonical UUIDv4")
+	}
 	return nil
 }
 
@@ -500,6 +507,9 @@ func (s *Store) DecideAndPersist(in Input, maxInFlight int) (Decision, error) {
 		AuditRecorded:    false,
 		UpdatedAt:        nowStr,
 	}
+	if in.AuthorisationID != "" {
+		rec.AuthorisationID = strPtr(in.AuthorisationID)
+	}
 	if verr := validateRecord(rec, rec.JobID, s.machineID); verr != nil {
 		return Decision{}, verr
 	}
@@ -544,6 +554,44 @@ func (s *Store) MarkRunning(jobID string) error {
 		s.reloadLocked(jobID)
 		s.degraded = true
 		return invalid("running record for job %s cannot be persisted", jobID)
+	}
+	s.replaceLocked(clone, size)
+	return nil
+}
+
+// MarkDispatchIntent atomically persists the issue-#41
+// dispatch intent (received -> running with dispatch_intent_at
+// set, fsynced before the caller contacts the helper). It must
+// be called (and succeed) immediately before dispatch: a crash
+// after it leaves a running record whose recovery outcome is
+// outcome_unknown, never a re-dispatch.
+func (s *Store) MarkDispatchIntent(jobID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.byID[jobID]
+	if !ok {
+		return invalid("job %s is not known", jobID)
+	}
+	if rec.State != StateReceived {
+		return invalid("job %s cannot record dispatch intent from %s", jobID, rec.State)
+	}
+	clone := rec.clone()
+	nowStr := formatRecordTime(s.nowTrunc())
+	clone.State = StateRunning
+	clone.StartedAt = strPtr(nowStr)
+	clone.DispatchIntentAt = strPtr(nowStr)
+	clone.UpdatedAt = nowStr
+	if verr := validateRecord(clone, jobID, s.machineID); verr != nil {
+		return verr
+	}
+	size, err := s.persistLocked(clone)
+	if err != nil {
+		if errors.Is(err, errCrashSimulated) {
+			return err
+		}
+		s.reloadLocked(jobID)
+		s.degraded = true
+		return invalid("dispatch intent for job %s cannot be persisted", jobID)
 	}
 	s.replaceLocked(clone, size)
 	return nil

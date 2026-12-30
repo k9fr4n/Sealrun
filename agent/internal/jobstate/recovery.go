@@ -101,6 +101,14 @@ func (s *Store) Recover(cfg RecoveryConfig) error {
 		clone.UpdatedAt = nowStr
 		clone.RejectionCode = ""
 		clone.AuditRecorded = false
+		// Issue #41: a record interrupted after its dispatch
+		// intent was persisted has an unknown outcome (the
+		// restart may or may not have happened); the message
+		// records that, under the same execution_failed code.
+		message := InterruptedResultMessage
+		if rec.DispatchIntentAt != nil {
+			message = OutcomeUnknownResultMessage
+		}
 		clone.Result = &Result{
 			JobID:        clone.JobID,
 			Status:       "failed",
@@ -113,7 +121,7 @@ func (s *Store) Recover(cfg RecoveryConfig) error {
 			AgentVersion: cfg.AgentVersion,
 			Error: &ResultError{
 				Code:    rejection.CodeExecutionFailed,
-				Message: InterruptedResultMessage,
+				Message: message,
 			},
 		}
 		if verr := validateRecord(clone, clone.JobID, s.machineID); verr != nil {

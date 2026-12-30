@@ -13,10 +13,12 @@
 // helper has no network capability, no shell and no os/exec,
 // exposes exactly one operation (restart_service), and imports
 // no transport, jobs, catalogue or cli code — its import graph
-// is proven by test. Production wiring installs the
-// fail-closed controller: sealrun-helper refuses dispatch
-// honestly until the packaging siblings install a real
-// platform controller.
+// is proven by test. Production wiring installs the real
+// platform controllers (issue #41: systemd D-Bus on Linux, SCM
+// on Windows, stdlib only); with no installed polkit rule or
+// SCM rights they fail closed through typed outcomes, and the
+// fail-closed controller remains the default for tests and
+// unsupported platforms.
 package helper
 
 import (
@@ -93,7 +95,8 @@ type Config struct {
 	ExpectedImageName string
 
 	// Controller is the dispatch seam; nil installs the
-	// fail-closed production controller.
+	// fail-closed controller (production Linux/Windows
+	// wiring passes the real platform controller).
 	Controller ServiceController
 	// Now is the injected clock; nil means time.Now.
 	Now func() time.Time

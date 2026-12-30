@@ -226,9 +226,15 @@ func ParametersDigest(serviceName string) (string, error) {
 // characters, first character alphanumeric or underscore, the
 // rest alphanumeric or one of _ . @ -. No slash, backslash,
 // colon, space, leading dash or dot, and no other
-// metacharacter is possible.
+// metacharacter is possible. The bare name must also not carry
+// the ".service" unit suffix (issue #41): the caller never
+// supplies a unit type, so "sshd.service" is not a bare service
+// name even though its characters match the grammar.
 func ServiceNameValid(s string) bool {
 	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	if len(s) > len(".service") && s[len(s)-len(".service"):] == ".service" {
 		return false
 	}
 	for i := 0; i < len(s); i++ {

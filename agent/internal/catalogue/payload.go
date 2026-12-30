@@ -251,11 +251,18 @@ func decodeCommand(v any) (Command, error) {
 			}
 		}
 	}
-	return Command{
+	command := Command{
 		ID:                id,
 		Platforms:         platforms,
 		Risk:              risk,
 		MaxTimeoutSeconds: int(timeout),
 		Parameters:        schema,
-	}, nil
+	}
+	// Issue #41: the one sensitive command may be declared only
+	// in its exact compiled-in shape. Any divergence is
+	// catalogue_invalid at acceptance, never honoured.
+	if !ValidServiceRestartDeclaration(command) {
+		return Command{}, fmt.Errorf("command %q declaration diverges from the compiled-in service.restart contract", id)
+	}
+	return command, nil
 }

@@ -79,6 +79,7 @@ stage_payload() {
     install -D -m 0644 "$SRC_ROOT/docs/linux-packaging.md" "$1/usr/share/doc/sealrun/linux-packaging.md"
     install -d -m 0750 "$1/etc/sealrun" "$1/etc/sealrun/trust" "$1/etc/sealrun-helper"
     install -d -m 0700 "$1/var/lib/sealrun" "$1/var/lib/sealrun-helper"
+    install -d -m 0750 "$1/var/lib/sealrun-helper-public"
 }
 
 record() {

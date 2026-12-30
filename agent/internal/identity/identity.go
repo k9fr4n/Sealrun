@@ -92,7 +92,14 @@ const (
 	// current.json is the single atomic commit point naming
 	// the active generation. The legacy root pair above is
 	// the dual-read migration window.
-	currentFileName    = "current.json"
+	currentFileName = "current.json"
+	// retiredDirName holds public-only records of retired
+	// identity-generation keys (phase 3, audit-log protection
+	// amendment A): one <keyid>.pub file per retired key in
+	// canonical public-key form, no private material ever. It
+	// is the only permitted non-generation entry besides the
+	// pinned root files.
+	retiredDirName     = "retired-public-keys"
 	genCertFileName    = "client.crt"
 	genChainFileName   = "chain.pem"
 	genStagingInfix    = ".staging-"
@@ -316,6 +323,7 @@ type inspection struct {
 	hasMachineID    bool
 	hasPrivateKey   bool
 	hasCurrent      bool
+	hasRetiredDir   bool
 	genDirs         map[int]bool // committed generation directories by number
 	stagingNames    []string     // gen-<n>.staging-* directories (never committed)
 	extraNames      []string     // entries other than the allowed legacy/generation names
@@ -357,6 +365,16 @@ func scan(stateDir string) (inspection, error) {
 	insp := inspection{dirExists: true, genDirs: map[int]bool{}}
 	for _, entry := range entries {
 		name := entry.Name()
+		if name == retiredDirName {
+			info, err := os.Lstat(filepath.Join(dir, name))
+			if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+				insp.extraNames = append(insp.extraNames, name)
+				insp.otherExtraNames = append(insp.otherExtraNames, name)
+			} else {
+				insp.hasRetiredDir = true
+			}
+			continue
+		}
 		switch name {
 		case machineIDFileName:
 			insp.hasMachineID = true

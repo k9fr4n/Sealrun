@@ -76,6 +76,15 @@ func CommitFreshKey(stateDir string, priv ed25519.PrivateKey, cert *x509.Certifi
 		if err := WriteCandidate(stateDir, n, priv, certPEM, chainPEM); err != nil {
 			return err
 		}
+		// Amendment A (audit-log protection): keep the
+		// superseded key's public-only record before its
+		// private key is destroyed below, so checkpoints it
+		// signed stay verifiable. Failure refuses the commit:
+		// destruction without a record would orphan them.
+		if err := RecordRetiredPublicKey(stateDir, gen.Identity.PublicKey); err != nil {
+			_ = DeleteGeneration(stateDir, n)
+			return err
+		}
 		cur := CurrentFor(n, fingerprintOf(pub), cert, keyPEM, certPEM, chainPEM, nil, nil)
 		if err := CommitCurrent(stateDir, cur); err != nil {
 			_ = DeleteGeneration(stateDir, n)
@@ -87,6 +96,13 @@ func CommitFreshKey(stateDir string, priv ed25519.PrivateKey, cert *x509.Certifi
 		// next serve startup).
 		_ = DeleteGeneration(stateDir, gen.Number)
 		return nil
+	}
+	// Amendment A: record the superseded legacy key's public
+	// half before replacing the root private key.
+	if old, err := Load(stateDir); err == nil {
+		if err := RecordRetiredPublicKey(stateDir, old.PublicKey); err != nil {
+			return err
+		}
 	}
 	if err := writeFileAtomic(dir, privateKeyFileName, keyPEM); err != nil {
 		return identityInvalid("fresh key could not be persisted")

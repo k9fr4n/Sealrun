@@ -1,27 +1,30 @@
-// Package audit implements the local audit log: one JSON Lines entry
-// per runner pipeline outcome, appended to a local file with
-// fsync-per-entry durability and size-based rotation.
+// Package audit implements the local audit log: one JSON
+// Lines entry per runner pipeline outcome, appended to a
+// local file with fsync-per-entry durability, size-based
+// rotation, and the phase-3 SHA-256 hash chain (schema
+// version 2: seq, prev_hash, checkpoint_signature,
+// entry_hash) with signed checkpoints and a persisted head
+// anchor. The chain engine lives in
+// agent/internal/auditchain, shared with the helper log; this
+// package owns the agent schema, the Event shape validation,
+// and the Log API the rest of the agent uses.
 //
 // The runner builds each Event; this package only validates,
-// serialises, appends and rotates. It imports only the standard
-// library; it must not import policy, catalogue, runner or cli.
-// Policy carries its own copy of
-// the audit bounds constants (see the policy package): the bounds
-// values are cross-referenced in comments on both sides and tested
-// on both sides, deliberately without an import either way.
+// serialises, chains, appends and rotates. It must not import
+// policy, catalogue, runner or cli. Policy carries its own
+// copy of the audit bounds constants (see the policy
+// package): the bounds values are cross-referenced in
+// comments on both sides and tested on both sides,
+// deliberately without an import either way.
 package audit
 
 import (
-	"encoding/json"
+	"crypto/ed25519"
 	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
-	"runtime"
-	"strconv"
-	"strings"
-	"sync"
 	"time"
+
+	"github.com/k9fr4n/sealrun/agent/internal/auditchain"
+	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 )
 
 // Audit rotation bounds, inclusive. The policy package carries the
@@ -36,39 +39,35 @@ const (
 	defaultMaxSizeBytes = 10 << 20 // 10 MiB
 	defaultMaxFiles     = 5
 
-	schemaVersion = 1
+	// SchemaVersion is the current audit schema version.
+	SchemaVersion = 2
+	schemaVersion = SchemaVersion
 )
 
-// Audit event values. The v0.1 runner uses execution and rejection.
-// Enrolment (phase 2) adds exactly enrolment_success and
-// enrolment_failure: an enum extension within the agent's own log,
-// so schema_version stays 1 and the 14-field schema is unchanged.
-// Transport refusals (phase 2, mTLS heartbeat), catalogue sync
-// refusals (phase 2) and unauthenticated job refusals (phase 2,
-// job retrieval) reuse rejection with the pinned empty
-// job_id/command_id shape for exactly the reason codes listed in
-// emptyShapeRejectionCodes; see validateEvent. The literals below
-// mirror the rejection package codes of the same names (this
-// package imports only the standard library; the cross-reference
-// is maintained by tests).
+// Audit event values. The v0.1 runner uses execution and
+// rejection; enrolment, result transmission, certificate
+// renewal / trust rotation (phase 3) and revocation (phase 3)
+// extend the enum within schema version 2 as pinned in
+// docs/audit-log.md. Phase-3 audit-log protection adds
+// exactly one more value, audit_checkpoint, carried by
+// writer-generated checkpoint entries (never by outcome
+// builders). The literals below mirror the rejection package
+// codes of the same names where applicable (this package
+// does not import policy/runner/cli; the cross-reference is
+// maintained by tests).
 const (
 	EventExecution        = "execution"
 	EventRejection        = "rejection"
 	EventEnrolmentSuccess = "enrolment_success"
 	EventEnrolmentFailure = "enrolment_failure"
-	// EventResultTransmission is the result-transmission sibling's
-	// extension: exactly one value added to the enum, schema and
-	// field set unchanged. Its entries carry the machine signer
-	// fingerprint in signer_key_id (the result signer, distinct
-	// from the catalogue/job signers on delivery entries); see
-	// docs/audit-log.md and docs/result-transmission.md.
+	// EventResultTransmission: exactly one value added by the
+	// result-transmission sibling, schema unchanged at the
+	// time. Its entries carry the machine signer fingerprint
+	// in signer_key_id.
 	EventResultTransmission = "result_transmission"
 	// Certificate renewal and trust-anchor rotation events
-	// (phase 3, issue #44 amendment G): exactly these seven
-	// values are added to the closed enum. Like enrolment
-	// events they require empty job_id/command_id; status uses
-	// the merged success/rejected vocabulary and
-	// catalogue_version stays 0 (never a bundle version).
+	// (phase 3): exactly these seven values. They require
+	// empty job_id/command_id; catalogue_version stays 0.
 	EventCertificateRenewal      = "certificate_renewal"
 	EventIdentityRotation        = "identity_rotation"
 	EventTrustRotationCatalogue  = "trust_rotation_catalogue"
@@ -76,17 +75,41 @@ const (
 	EventTrustRotationOperator   = "trust_rotation_operator"
 	EventTrustRotationUpdate     = "trust_rotation_update"
 	EventTrustRotationCA         = "trust_rotation_ca"
-	// Revocation events (phase 3, issue #45 amendment I):
-	// exactly these six values are added to the closed enum.
-	// Like rotation events they require empty job_id/command_id
-	// and catalogue_version 0 (never a list version).
+	// Revocation events (phase 3): exactly these six values.
+	// They require empty job_id/command_id and
+	// catalogue_version 0.
 	EventRevocationCatalogue  = "revocation_catalogue"
 	EventRevocationJobSigning = "revocation_job_signing"
 	EventRevocationOperator   = "revocation_operator"
 	EventRevocationUpdate     = "revocation_update"
 	EventRevocationCA         = "revocation_ca"
 	EventRevocationEmergency  = "revocation_emergency"
+	// EventAuditCheckpoint is the writer-generated checkpoint
+	// entry class (genesis, migration, rotation, startup),
+	// additional to outcome entries, never instead of them.
+	EventAuditCheckpoint = "audit_checkpoint"
 )
+
+// ChainError is the auditchain verification failure type,
+// aliased so every caller extracts the same typed error.
+type ChainError = auditchain.Error
+
+// IsChainInvalid reports whether err is a chain failure
+// (audit_chain_invalid class), as opposed to an I/O failure.
+func IsChainInvalid(err error) bool {
+	return auditchain.IsInvalid(err)
+}
+
+// AsChainError extracts the typed chain failure, or nil.
+func AsChainError(err error) *ChainError {
+	if err == nil {
+		return nil
+	}
+	if ce, ok := err.(*auditchain.Error); ok {
+		return ce
+	}
+	return nil
+}
 
 // Config carries the rotation limits for a Log.
 type Config struct {
@@ -106,60 +129,83 @@ func DefaultConfig() Config {
 // and never the offending value.
 func (c Config) Validate() error {
 	if c.MaxSizeBytes < minMaxSizeBytes || c.MaxSizeBytes > maxMaxSizeBytes {
-		return fmt.Errorf("audit: max_size_bytes is outside %d..%d", minMaxSizeBytes, maxMaxSizeBytes)
+		return errors.New("audit: max_size_bytes is outside 65536..1073741824")
 	}
 	if c.MaxFiles < minMaxFiles || c.MaxFiles > maxMaxFiles {
-		return fmt.Errorf("audit: max_files is outside %d..%d", minMaxFiles, maxMaxFiles)
+		return errors.New("audit: max_files is outside 1..50")
 	}
 	return nil
 }
 
-// Event is one audit log entry. Field order is the pinned on-disk
-// JSON order; no field uses omitempty, so every field is always
-// present (0 / "" / [] when not applicable). The runner guarantees
-// the values; Write re-validates defensively.
+// Event is one audit log entry. Field order is the pinned
+// on-disk JSON order; no field uses omitempty, so every field
+// is always present (0 / "" / [] when not applicable). The
+// runner guarantees the values; Write re-validates
+// defensively and stamps the four chain fields (seq,
+// prev_hash, checkpoint_signature, entry_hash) itself —
+// builders leave them zero.
 type Event struct {
-	SchemaVersion    int      `json:"schema_version"`
-	TS               string   `json:"ts"`
-	JobID            string   `json:"job_id"`
-	Event            string   `json:"event"`
-	CommandID        string   `json:"command_id"`
-	CatalogueVersion uint64   `json:"catalogue_version"`
-	SignerKeyID      string   `json:"signer_key_id"`
-	ParameterNames   []string `json:"parameter_names"`
-	ParametersSHA256 string   `json:"parameters_sha256"`
-	Status           string   `json:"status"`
-	ReasonCode       string   `json:"reason_code"`
-	ExitCode         int      `json:"exit_code"`
-	DurationMs       int64    `json:"duration_ms"`
-	AgentVersion     string   `json:"agent_version"`
+	SchemaVersion       int      `json:"schema_version"`
+	TS                  string   `json:"ts"`
+	JobID               string   `json:"job_id"`
+	Event               string   `json:"event"`
+	CommandID           string   `json:"command_id"`
+	CatalogueVersion    uint64   `json:"catalogue_version"`
+	SignerKeyID         string   `json:"signer_key_id"`
+	ParameterNames      []string `json:"parameter_names"`
+	ParametersSHA256    string   `json:"parameters_sha256"`
+	Status              string   `json:"status"`
+	ReasonCode          string   `json:"reason_code"`
+	ExitCode            int      `json:"exit_code"`
+	DurationMs          int64    `json:"duration_ms"`
+	AgentVersion        string   `json:"agent_version"`
+	Seq                 uint64   `json:"seq"`
+	PrevHash            string   `json:"prev_hash"`
+	CheckpointSignature string   `json:"checkpoint_signature"`
+	EntryHash           string   `json:"entry_hash"`
+}
+
+// eventValues converts an Event to auditchain typed values.
+func eventValues(ev Event) map[string]any {
+	return map[string]any{
+		"schema_version":       int64(ev.SchemaVersion),
+		"ts":                   ev.TS,
+		"job_id":               ev.JobID,
+		"event":                ev.Event,
+		"command_id":           ev.CommandID,
+		"catalogue_version":    ev.CatalogueVersion,
+		"signer_key_id":        ev.SignerKeyID,
+		"parameter_names":      append([]string{}, ev.ParameterNames...),
+		"parameters_sha256":    ev.ParametersSHA256,
+		"status":               ev.Status,
+		"reason_code":          ev.ReasonCode,
+		"exit_code":            int64(ev.ExitCode),
+		"duration_ms":          ev.DurationMs,
+		"agent_version":        ev.AgentVersion,
+		"seq":                  ev.Seq,
+		"prev_hash":            ev.PrevHash,
+		"checkpoint_signature": ev.CheckpointSignature,
+		"entry_hash":           ev.EntryHash,
+	}
 }
 
 // emptyShapeRejectionCodes are the only rejection reason codes
-// allowed the pinned empty job_id/command_id shape: the transport
-// refusals (server_untrusted, identity_invalid), the catalogue
-// sync refusals (the six v0.1 catalogue codes a sync attempt can
-// produce; catalogue_missing is excluded because a missing file at
-// sync startup is not a rejection), and the unauthenticated job
-// refusals (job_invalid for a malformed batch or envelope, plus
-// job_unknown_key and job_signature_invalid before the payload is
-// authenticated — an unauthenticated job_id is attacker-chosen
-// text and is never written as an identifier). Adding a code here
-// is adding an audit-shape decision, never a silent widening.
+// allowed the pinned empty job_id/command_id shape. Adding a
+// code here is adding an audit-shape decision, never a silent
+// widening. Mirrored by the auditchain verifier semantics;
+// keep in sync.
 var emptyShapeRejectionCodes = map[string]bool{
-	"server_untrusted":            true,
-	"identity_invalid":            true,
-	"catalogue_invalid":           true,
-	"catalogue_signature_invalid": true,
-	"catalogue_unknown_key":       true,
-	"catalogue_rollback":          true,
-	"catalogue_state_invalid":     true,
-	"trust_store_invalid":         true,
-	"job_invalid":                 true,
-	"job_unknown_key":             true,
-	"job_signature_invalid":       true,
-	// Issue #44 amendment G completions: rotation rejections
-	// carry the same empty job_id/command_id shape.
+	"server_untrusted":                   true,
+	"identity_invalid":                   true,
+	"catalogue_invalid":                  true,
+	"catalogue_signature_invalid":        true,
+	"catalogue_unknown_key":              true,
+	"catalogue_rollback":                 true,
+	"catalogue_state_invalid":            true,
+	"trust_store_invalid":                true,
+	"job_invalid":                        true,
+	"job_unknown_key":                    true,
+	"job_signature_invalid":              true,
 	"trust_anchor_revoked":               true,
 	"certificate_revoked":                true,
 	"operator_authorisation_unknown_key": true,
@@ -170,7 +216,7 @@ var emptyShapeRejectionCodes = map[string]bool{
 // validateEvent is the defence-in-depth check pinned for Write.
 func validateEvent(ev Event) error {
 	if ev.SchemaVersion != schemaVersion {
-		return errors.New("audit: schema_version must be 1")
+		return errors.New("audit: schema_version must be 2")
 	}
 	switch ev.Event {
 	case EventExecution:
@@ -180,12 +226,14 @@ func validateEvent(ev Event) error {
 		if ev.CommandID == "" {
 			return errors.New("audit: command_id must not be empty")
 		}
+	case EventResultTransmission:
+		if ev.JobID == "" {
+			return errors.New("audit: job_id must not be empty")
+		}
+		if ev.CommandID == "" {
+			return errors.New("audit: command_id must not be empty")
+		}
 	case EventRejection:
-		// Transport refusals and catalogue sync refusals carry the
-		// pinned empty job_id/command_id shape, but only for the
-		// phase-2 reason codes in emptyShapeRejectionCodes and
-		// only as a rejected entry. Every other rejection keeps
-		// the v0.1 non-empty rule.
 		emptyShape := ev.JobID == "" && ev.CommandID == "" &&
 			ev.Status == "rejected" &&
 			emptyShapeRejectionCodes[ev.ReasonCode]
@@ -198,19 +246,7 @@ func validateEvent(ev Event) error {
 		if ev.CommandID == "" {
 			return errors.New("audit: command_id must not be empty")
 		}
-	case EventResultTransmission:
-		// Result transmission entries correlate by job_id with
-		// the job's single delivery entry: both identifiers are
-		// always present by the pinned field mapping.
-		if ev.JobID == "" {
-			return errors.New("audit: job_id must not be empty")
-		}
-		if ev.CommandID == "" {
-			return errors.New("audit: command_id must not be empty")
-		}
 	case EventEnrolmentSuccess, EventEnrolmentFailure:
-		// Enrolment entries carry empty job_id/command_id by the
-		// pinned audit extension (see docs/enrolment.md).
 		if ev.JobID != "" {
 			return errors.New("audit: job_id must be empty for enrolment events")
 		}
@@ -221,8 +257,6 @@ func validateEvent(ev Event) error {
 		EventTrustRotationCatalogue, EventTrustRotationJobSigning,
 		EventTrustRotationOperator, EventTrustRotationUpdate,
 		EventTrustRotationCA:
-		// Rotation entries carry empty job_id/command_id by
-		// the pinned audit extension (issue #44 amendment G).
 		if ev.JobID != "" {
 			return errors.New("audit: job_id must be empty for rotation events")
 		}
@@ -232,13 +266,20 @@ func validateEvent(ev Event) error {
 	case EventRevocationCatalogue, EventRevocationJobSigning,
 		EventRevocationOperator, EventRevocationUpdate,
 		EventRevocationCA, EventRevocationEmergency:
-		// Revocation entries carry empty job_id/command_id by
-		// the pinned audit extension (issue #45 amendment I).
 		if ev.JobID != "" {
 			return errors.New("audit: job_id must be empty for revocation events")
 		}
 		if ev.CommandID != "" {
 			return errors.New("audit: command_id must be empty for revocation events")
+		}
+	case EventAuditCheckpoint:
+		if _, ok := auditchain.CheckpointKindSuffix(ev.CommandID); !ok {
+			return errors.New("audit: command_id must be a checkpoint kind")
+		}
+		if ev.JobID != "" || ev.ParametersSHA256 != "" || ev.Status != "success" ||
+			ev.ReasonCode != "" || ev.ExitCode != 0 || ev.CatalogueVersion != 0 ||
+			ev.DurationMs != 0 {
+			return errors.New("audit: checkpoint entry shape is invalid")
 		}
 	default:
 		return errors.New("audit: event is not a known value")
@@ -257,339 +298,162 @@ func validateEvent(ev Event) error {
 	return nil
 }
 
-// Log is an open append-only audit file with size-based rotation.
-// A Log is safe for concurrent use: one mutex serialises Write
-// (including rotation), SetLimits, Check and Close.
+// OpenOptions carries the chain-writer inputs beyond the log
+// path and rotation limits. The zero value is an unsigned
+// writer (standalone use before any identity exists) with the
+// buildinfo agent version.
+type OpenOptions struct {
+	// Signer is the snapshot checkpoint-signing key.
+	Signer ed25519.PrivateKey
+	// SignerFingerprint is informational; the writer derives
+	// the fingerprint from Signer.
+	SignerFingerprint string
+	// ReloadSigner, when set, is consulted before every
+	// checkpoint so identity rotation mid-run signs with the
+	// current key. ok=false means no identity exists.
+	ReloadSigner func() (priv ed25519.PrivateKey, fingerprint string, ok bool)
+	// RequireSigner makes an unsignable checkpoint a chain
+	// failure instead of an unsigned checkpoint (managed
+	// mode).
+	RequireSigner bool
+	// Keys is the Open-scan verification keyring (current and
+	// retired generation public keys). Nil means signed
+	// retained checkpoints cannot verify.
+	Keys map[string]ed25519.PublicKey
+	// AgentVersion stamps writer-generated checkpoints.
+	AgentVersion string
+	// Now supplies checkpoint and anchor timestamps (tests).
+	Now func() time.Time
+}
+
+// Log is an open chained audit log with size-based rotation.
+// A Log is safe for concurrent use: the underlying writer's
+// mutex serialises writes (including rotation), SetLimits,
+// Check and Close.
 type Log struct {
-	mu      sync.Mutex
-	path    string
-	cfg     Config
-	file    *os.File
-	closed  bool
-	needsLF bool // partial tail pending: next Write prepends one '\n'
+	w    *auditchain.Writer
+	path string
+	cfg  Config
 }
 
 // Open validates cfg, opens/creates the file at path with
-// O_CREATE|O_APPEND|O_WRONLY, mode 0600 at creation, and returns a
-// ready log or an error; it never returns a half-usable log and
-// never creates parent directories. Existing content is never
-// parsed, repaired or truncated: if a non-empty file does not end
-// in '\n' (crash mid-write), the first Write prepends a single
-// '\n' so the partial tail stays its own line.
+// O_CREATE|O_APPEND|O_WRONLY, mode 0600 at creation, verifies
+// the retained chain and head anchor, migrates a legacy v1
+// set by appending its binding checkpoint, and returns a
+// ready log or an error; it never returns a half-usable log
+// and never creates parent directories. A broken chain
+// returns a *ChainError and appends nothing. Genesis is
+// deferred to the first write.
 func Open(path string, cfg Config) (*Log, error) {
+	return OpenWithOptions(path, cfg, OpenOptions{})
+}
+
+// OpenWithOptions is Open with chain-writer options.
+func OpenWithOptions(path string, cfg Config, opts OpenOptions) (*Log, error) {
 	if path == "" {
 		return nil, errors.New("audit: path must not be empty")
 	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("audit: cannot open audit log: %w", err)
+	version := opts.AgentVersion
+	if version == "" {
+		version = buildinfo.Version
 	}
-	needsLF, err := partialTail(file, path)
+	w, err := auditchain.OpenWriter(auditchain.WriterConfig{
+		Schema:            auditchain.AgentSchema(),
+		LogPath:           path,
+		MaxSizeBytes:      cfg.MaxSizeBytes,
+		MaxFiles:          cfg.MaxFiles,
+		Keys:              opts.Keys,
+		Signer:            opts.Signer,
+		SignerFingerprint: opts.SignerFingerprint,
+		ReloadSigner:      opts.ReloadSigner,
+		RequireSigner:     opts.RequireSigner,
+		Version:           version,
+		Now:               opts.Now,
+	})
 	if err != nil {
-		_ = file.Close()
-		return nil, fmt.Errorf("audit: cannot inspect audit log: %w", err)
+		return nil, err
 	}
-	syncParentDir(path)
-	return &Log{path: path, cfg: cfg, file: file, needsLF: needsLF}, nil
+	return &Log{w: w, path: path, cfg: cfg}, nil
 }
 
-// partialTail reports whether the open file is non-empty and its
-// last byte is not '\n'. The write-only handle cannot be read, so
-// the last byte is read through a short-lived read handle.
-func partialTail(file *os.File, path string) (bool, error) {
-	info, err := file.Stat()
-	if err != nil {
-		return false, err
-	}
-	size := info.Size()
-	if size == 0 {
-		return false, nil
-	}
-	readFile, err := os.Open(path)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = readFile.Close() }()
-	var last [1]byte
-	if _, err := readFile.ReadAt(last[:], size-1); err != nil {
-		return false, err
-	}
-	return last[0] != '\n', nil
-}
-
-// Check reports whether the log is still open and its file is
-// stat-able. It writes nothing (in particular no probe byte).
+// Check reports whether the log is still open and its tail
+// is exactly where the writer left it (size and last-entry
+// hash). It writes nothing. A mismatch is a *ChainError
+// (external modification); other failures are plain errors.
 func (l *Log) Check() error {
-	if l == nil {
+	if l == nil || l.w == nil {
 		return errors.New("audit: log is nil")
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.closed || l.file == nil {
-		return errors.New("audit: log is closed")
-	}
-	if _, err := l.file.Stat(); err != nil {
-		return fmt.Errorf("audit: log file cannot be stat-ed: %w", err)
-	}
-	return nil
+	return l.w.Check()
 }
 
-// Write validates ev, serialises it as one LF-terminated JSON
-// line, rotates first if needed, appends, and fsyncs. An invalid
-// event is an error and nothing is written (no partial line, no
-// rotation triggered).
+// Write validates ev, stamps the chain fields, serialises it
+// as one LF-terminated canonical JSON line, rotates first if
+// needed (writing the signed rotation checkpoint as the new
+// file's first entry), appends, fsyncs, and updates the head
+// anchor. An invalid event is an error and nothing is
+// written (no partial line, no rotation triggered). A broken
+// external tail is a *ChainError and nothing is appended.
 func (l *Log) Write(ev Event) error {
-	if l == nil {
+	if l == nil || l.w == nil {
 		return errors.New("audit: log is nil")
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.closed || l.file == nil {
-		return errors.New("audit: log is closed")
 	}
 	if err := validateEvent(ev); err != nil {
 		return err
 	}
-	serialised, err := json.Marshal(ev)
-	if err != nil {
-		return fmt.Errorf("audit: cannot serialise event: %w", err)
-	}
-	entry := append(serialised, '\n')
-	prefixLen := int64(0)
-	if l.needsLF {
-		prefixLen = 1
-	}
-	entryLen := int64(len(entry)) + prefixLen
-
-	info, err := l.file.Stat()
-	if err != nil {
-		return fmt.Errorf("audit: cannot stat audit log: %w", err)
-	}
-	size := info.Size()
-	if size > 0 && size+entryLen > l.cfg.MaxSizeBytes {
-		if err := l.rotateLocked(); err != nil {
-			return err
-		}
-		// rotateLocked replaced the file with a fresh empty one
-		// (or reopened the preserved active file on failure-free
-		// paths only on success here) and cleared needsLF when
-		// the fresh file is empty; recompute the payload below
-		// from the current state.
-		if l.needsLF {
-			prefixLen = 1
-		} else {
-			prefixLen = 0
-		}
-	}
-	payload := entry
-	if l.needsLF {
-		payload = append([]byte{'\n'}, entry...)
-	}
-	if _, err := l.file.Write(payload); err != nil {
-		return fmt.Errorf("audit: cannot write audit entry: %w", err)
-	}
-	if err := l.file.Sync(); err != nil {
-		return fmt.Errorf("audit: cannot sync audit entry: %w", err)
-	}
-	l.needsLF = false
-	return nil
+	return l.w.Write(eventValues(ev))
 }
 
-// SetLimits validates cfg and replaces the rotation limits under
-// the same mutex that serialises writes. On error the prior
-// limits are kept. Used once by the runner after policy load.
-func (l *Log) SetLimits(cfg Config) error {
-	if l == nil {
+// WriteCheckpoint appends one checkpoint entry of the given
+// kind (audit.checkpoint.genesis / .migration / .rotation /
+// .startup), writing any required genesis or
+// rotation-resume checkpoint first. Managed serve startup
+// uses it for the once-per-start startup checkpoint.
+func (l *Log) WriteCheckpoint(kind string) error {
+	if l == nil || l.w == nil {
 		return errors.New("audit: log is nil")
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.closed {
-		return errors.New("audit: log is closed")
+	if _, ok := auditchain.CheckpointKindSuffix(kind); !ok {
+		return errors.New("audit: command_id must be a checkpoint kind")
+	}
+	return l.w.WriteCheckpoint(kind)
+}
+
+// Head returns the writer's in-memory chain head.
+func (l *Log) Head() (uint64, string) {
+	if l == nil || l.w == nil {
+		return 0, auditchain.ZeroHash
+	}
+	return l.w.Head()
+}
+
+// SetLimits validates cfg and replaces the rotation limits
+// under the same mutex that serialises writes. On error the
+// prior limits are kept. Used once by the runner after
+// policy load.
+func (l *Log) SetLimits(cfg Config) error {
+	if l == nil || l.w == nil {
+		return errors.New("audit: log is nil")
 	}
 	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	if err := l.w.SetLimits(cfg.MaxSizeBytes, cfg.MaxFiles); err != nil {
 		return err
 	}
 	l.cfg = cfg
 	return nil
 }
 
-// Close closes the underlying file. It is idempotent: a second
-// Close is a no-op returning nil. Write and SetLimits after Close
-// return an error and write nothing.
+// Close closes the underlying file. It is idempotent: a
+// second Close is a no-op returning nil. Write and SetLimits
+// after Close return an error and write nothing.
 func (l *Log) Close() error {
-	if l == nil {
+	if l == nil || l.w == nil {
 		return nil
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.closed {
-		return nil
-	}
-	l.closed = true
-	file := l.file
-	l.file = nil
-	if file == nil {
-		return nil
-	}
-	return file.Close()
-}
-
-// rotateLocked performs the pinned rotation algorithm. The caller
-// holds mu and the active file is open. On failure after the
-// active file was closed, it attempts to reopen the active path in
-// append mode so the log object stays usable, and returns the
-// original rotation error.
-func (l *Log) rotateLocked() error {
-	// (a) Delete pre-existing <name>.<k> with numeric k >
-	// max_files (config shrink since last run). Non-numeric
-	// suffixes are not ours and are never touched.
-	if err := l.deleteExcessRotatedLocked(); err != nil {
-		return err
-	}
-	// (b) Close the active file (mandatory on Windows: an open
-	// file cannot be renamed).
-	wasNeedsLF := l.needsLF
-	_ = l.file.Close()
-	l.file = nil
-	fail := func(err error) error {
-		// Attempt to reopen the active path so the log stays
-		// usable for the next write.
-		if reopenErr := l.reopenActiveLocked(wasNeedsLF); reopenErr != nil {
-			// Keep the original rotation error visible; the
-			// log is unusable (file nil) and later writes and
-			// checks will fail closed.
-			return err
-		}
-		return err
-	}
-	maxFiles := l.cfg.MaxFiles
-	// (c) Delete <name>.<max_files> if present.
-	maxPath := rotatedPath(l.path, maxFiles)
-	if err := os.Remove(maxPath); err != nil && !os.IsNotExist(err) {
-		return fail(fmt.Errorf("audit: cannot delete oldest rotated log: %w", err))
-	}
-	// (d) Rename descending: .(N-1) -> .N, ..., .1 -> .2, so no
-	// rename target exists (Windows rename does not overwrite).
-	for k := maxFiles - 1; k >= 1; k-- {
-		src := rotatedPath(l.path, k)
-		dst := rotatedPath(l.path, k+1)
-		if _, err := os.Stat(src); err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return fail(fmt.Errorf("audit: cannot stat rotated log: %w", err))
-		}
-		if err := os.Rename(src, dst); err != nil {
-			return fail(fmt.Errorf("audit: cannot rotate log: %w", err))
-		}
-	}
-	// (e) Rename <name> -> <name>.1.
-	if err := os.Rename(l.path, rotatedPath(l.path, 1)); err != nil {
-		return fail(fmt.Errorf("audit: cannot rotate active log: %w", err))
-	}
-	// (f) Reopen <name> fresh.
-	file, err := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return fail(fmt.Errorf("audit: cannot reopen audit log after rotation: %w", err))
-	}
-	l.file = file
-	l.needsLF = false
-	// (g) Best-effort directory sync (Linux only, inside).
-	syncParentDir(l.path)
-	return nil
-}
-
-// deleteExcessRotatedLocked implements rotation step (a).
-func (l *Log) deleteExcessRotatedLocked() error {
-	dir := filepath.Dir(l.path)
-	base := filepath.Base(l.path)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return fmt.Errorf("audit: cannot list audit directory: %w", err)
-	}
-	prefix := base + "."
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasPrefix(name, prefix) {
-			continue
-		}
-		suffix := name[len(prefix):]
-		k, ok := parseNumericSuffix(suffix)
-		if !ok {
-			continue
-		}
-		if k > l.cfg.MaxFiles {
-			if err := os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
-				return fmt.Errorf("audit: cannot delete excess rotated log: %w", err)
-			}
-		}
-	}
-	return nil
-}
-
-// parseNumericSuffix parses a non-empty all-decimal-digits suffix.
-func parseNumericSuffix(suffix string) (int, bool) {
-	if suffix == "" {
-		return 0, false
-	}
-	for i := 0; i < len(suffix); i++ {
-		if suffix[i] < '0' || suffix[i] > '9' {
-			return 0, false
-		}
-	}
-	k, err := strconv.Atoi(suffix)
-	if err != nil {
-		return 0, false
-	}
-	return k, true
-}
-
-func rotatedPath(path string, k int) string {
-	return path + "." + strconv.Itoa(k)
-}
-
-// reopenActiveLocked reopens the active path in append mode after
-// a failed rotation and recomputes the partial-tail flag from the
-// reopened file (preserving needsLF when the same partial-tail
-// file is reopened).
-func (l *Log) reopenActiveLocked(wasNeedsLF bool) error {
-	file, err := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	needsLF, err := partialTail(file, l.path)
-	if err != nil {
-		_ = file.Close()
-		// Fall back to the pre-rotation flag: the common failure
-		// modes reopen the untouched active file.
-		file2, err2 := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-		if err2 != nil {
-			return err2
-		}
-		l.file = file2
-		l.needsLF = wasNeedsLF
-		return nil
-	}
-	l.file = file
-	l.needsLF = needsLF
-	return nil
-}
-
-// syncParentDir best-effort fsyncs the parent directory of path
-// on Linux. On Windows it is a no-op. Errors are deliberately
-// ignored: directory sync alone never fails an outcome.
-func syncParentDir(path string) {
-	if runtime.GOOS != "linux" {
-		return
-	}
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return
-	}
-	_ = dir.Sync()
-	_ = dir.Close()
+	return l.w.Close()
 }

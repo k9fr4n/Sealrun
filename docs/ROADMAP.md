@@ -721,6 +721,7 @@ Objective: connect an agent to any compatible server.
 - Minimal privileged helper (ADR 0003) and first sensitive commands.
 - Windows and Linux service packaging, non-privileged account.
 - Operator-signed authorisations. Specification and agent-side verification merged (phase 3, issue #39: DSSE envelope/payload, canonical parameter digest, local operator anchors, replay store, capability hint, 46-code registry); production `sealrun serve` still executes no sensitive command — the privileged helper and first sensitive command follow in later phase-3 issues.
+- Privileged helper and typed IPC (phase 3, issue #40): separate `sealrun-helper` binary, length-prefixed strict-JSON IPC with peer authentication on both platforms, independent authorisation re-verification, helper allowlist/replay/audit state and the agent-side client library; production controller fail-closed and production `sealrun serve` still executes no sensitive command — the first sensitive command and packaging follow in later phase-3 issues.
 - Rotation and revocation.
 - Key management.
 - Log protection.

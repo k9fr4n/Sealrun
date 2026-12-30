@@ -589,6 +589,7 @@ func (p *Poller) verifiedSensitive(payload *jobPayload, env *envelope, snap *cat
 		MachineID:              payload.MachineID,
 		CommandID:              payload.CommandID,
 		Parameters:             append(json.RawMessage(nil), payload.Parameters...),
+		OperatorAuthorisation:  append(json.RawMessage(nil), payload.OperatorAuthorisation...),
 		CanonicalParameters:    append([]byte(nil), canonical...),
 		ParametersSHA256:       digest,
 		CatalogueVersion:       snap.Version,

@@ -1,0 +1,310 @@
+# Privileged helper and typed IPC (phase 3, issue #40)
+
+Status: the `sealrun-helper` binary, the typed IPC v1 protocol,
+peer authentication on both platforms, independent
+authorisation verification, the helper allowlist, the helper
+replay/idempotency state, the helper audit log, the
+fail-closed production service controller and the agent-side
+IPC client library are implemented and tested in this issue.
+**Production `sealrun serve` still executes no sensitive
+command**, and the production helper controller refuses every
+dispatch until the packaging siblings install a real platform
+controller (see *Deferred*). The security sentence: privilege
+is reachable only through a typed, enumerated, locally
+allowlisted operation carrying a fresh, single-use operator
+authorisation that the helper itself verified, presented by
+the authenticated agent identity — and every other path fails
+closed and is audited.
+
+## 1. Binary, startup and shutdown
+
+- Separate binary `sealrun-helper`, built from
+  `agent/cmd/sealrun-helper` and importing the agent's shared
+  `operatorauth`, `rejection`, `buildinfo`, `paths` and new
+  `helper`/`helperipc` packages under `agent/internal`. It
+  shares no network, job-retrieval, catalogue-sync or result
+  code; an import-graph test proves no `net/http`, `os/exec`,
+  DNS/outbound-dial surface, and no transport/jobs/catalogue/
+  cli imports in the helper or client transitive repository
+  graph. The only listener is the pinned socket/pipe below.
+- Command surface is exactly: run (default) and `version`
+  (also `--version`/`-version`); `--help` prints usage. There
+  is no configuration, endpoint, path or debug flag, and no
+  environment variable is read for any security decision (the
+  Windows `ProgramData` base is the OS-defined location,
+  exactly as for the agent paths). Usage errors exit 2.
+  Tests inject paths, identities, clock and controller
+  through internal constructors only.
+- Startup self-checks, in order, all fail-closed (exit 3, one
+  stderr line naming the failed check, no endpoint left
+  behind): (1) process identity is not the agent identity;
+  (2) operator anchors load from the helper's
+  administrator-owned copy and at least one non-revoked
+  operator anchor exists, and on Linux the copy is not
+  writable by the agent uid/gid; (3) the allowlist loads and
+  validates (same agent-writable check on Linux); (4) the
+  combined state file loads and validates; (5) the audit log's
+  existing lines validate and it opens for append; (6) the
+  endpoint is created with the pinned permissions and no
+  other instance holds it. Windows file-ACL checks are not
+  claimed here: packaging (#43) installs the ACLs, and the
+  helper states this limit plainly rather than skipping it
+  silently.
+- Shutdown (SIGINT/SIGTERM; Windows service stop arrives with
+  packaging): stop accepting, finish the in-flight request,
+  remove the Unix socket file this instance created (matched
+  by device+inode), exit 0. State is never deleted and the
+  audit log never truncated. There is no config reload: restart
+  the helper to reconfigure (a reload mechanism, if ever
+  added, must be administrator-signalled and revalidate fully
+  per the issue pin).
+- One operation at a time: connections are accepted and
+  handled sequentially, one request per connection, with a
+  listen backlog of 4 pending connections (Linux) / one pipe
+  instance (Windows). There is no request queue.
+
+## 2. IPC framing (exact)
+
+One request and one response per connection, then the helper
+closes. A frame is a 4-byte big-endian unsigned length prefix
+plus exactly that many bytes of strict JSON; length must be
+1..16384. Zero/oversized lengths are refused from the prefix
+alone, without reading or allocating the claimed body.
+Deadlines: complete frame within 5s of acceptance; operation
+complete by the request `deadline_at` and within 30s of
+acceptance; response written within 5s of completion.
+JSON is strict (the Sealrun regime): valid UTF-8, no BOM, no
+duplicate keys at any depth, no unknown fields, no `null` for
+required fields, no trailing bytes, plain integer syntax for
+integers, no embedded NUL in strings. No field is ever a path,
+command, unit file, registry key or format string.
+
+## 3. Request and response (exact fields)
+
+Request — exactly these 11 fields, all required:
+
+| Field | Rule |
+|---|---|
+| `version` | integer `1`; anything else `helper_rejected` |
+| `request_id` | UUIDv4; the idempotency key; authorises nothing |
+| `operation` | enum with exactly one value: `restart_service` |
+| `parameters` | exactly `{"service_name": string}` |
+| `job_id`, `machine_id` | UUIDv4; repeat the authorisation bindings |
+| `command_id` | exactly `service.restart` |
+| `catalogue_version` | integer ≥ 1 (snapshot version) |
+| `parameters_sha256` | 64 lowercase hex; helper recomputes it from the typed parameters |
+| `operator_authorisation` | the complete DSSE envelope, byte-for-byte the job's object, ≤ 8192 bytes |
+| `deadline_at` | RFC 3339 UTC (`Z`), future at acceptance, ≤ acceptance + 30s |
+
+`service_name` grammar is
+`^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,127}$`. `restart_service` maps
+only to `service.restart`; any other operation — including
+`apply_update`, which does not exist until its own later
+issue — is `helper_rejected` before authorisation
+verification. There is deliberately no `verified` field.
+
+Response — exactly these 6 fields: `version` (1),
+`request_id` (echoed; the zero UUIDv4 form when the frame was
+too malformed to carry one), `status` (`ok`|`rejected`|
+`failed`), `reason_code` (empty iff `ok`, otherwise a
+closed-set code: an `operator_authorisation_*` code or
+`trust_anchor_revoked` for verification refusals,
+`helper_rejected` for peer/framing/schema/allowlist/deadline/
+idempotency-conflict and controller failures), `audit_id`
+(UUIDv4 naming the helper audit entry), `completed_at`
+(RFC 3339 UTC, helper clock, correlation only). No free-text
+error, OS message, path or service output ever crosses back.
+
+## 4. Endpoints and peer authentication
+
+Linux: Unix socket `/run/sealrun-helper/helper.sock`
+(directory created by packaging, `root:sealrun` 0750). The
+helper sets socket mode `0660` explicitly after bind and
+verifies mode/group/owner expectations **before accepting**.
+Peer check immediately after accept, before reading a frame:
+`SO_PEERCRED` uid must equal the `sealrun` agent uid resolved
+at startup from the pinned account name. Root, the helper's
+own uid and every other uid are refused and audited with the
+peer uid recorded; no response is written to an
+unauthenticated peer. A stale socket is removed only when no
+live helper answers **and** its ownership matches the pin; a
+foreign-owned socket is a startup failure and is never
+unlinked. Second live instance fails startup.
+
+**Socket-ownership tension (named, not hidden):** the pin
+says owner `root:sealrun`, but a dedicated `sealrun-helper`
+user (Q4) cannot chown a socket to root. This issue enforces
+mode `0660` + group `sealrun` + the peer-uid check as the
+walls, attempts/verifies the chown to `root:sealrun` only when
+running as root, and otherwise verifies the owner is the
+helper's own uid. Installed root ownership proof is deferred
+to Linux packaging (#42). The helper never runs as root to
+satisfy the pin, and root ownership is **not** claimed proven.
+
+Windows: pipe `\\.\pipe\sealrun-helper`, exactly one instance
+(`FILE_FLAG_FIRST_PIPE_INSTANCE`), remote clients rejected
+(`PIPE_REJECT_REMOTE_CLIENTS`), security descriptor granting
+access only to SYSTEM, Administrators and the agent service
+SID (SDDL built from the `NT SERVICE\Sealrun` SID resolved at
+startup). After connect, the helper impersonates the client
+only to read its token (token user SID must equal
+the agent service SID), obtains the client PID
+(`GetNamedPipeClientProcessId`), verifies the process image
+is the installed agent binary (`sealrun.exe`, query-limited
+image query) where the platform permits, then **reverts
+impersonation before reading the request**. Mismatches are
+refused and audited with peer SID + PID. The helper never acts
+while impersonating. Implemented with `syscall.NewLazyDLL`
+raw Win32 calls — standard library only, no
+`golang.org/x/sys` (Q11); `go.mod`/`go.sum` are unchanged.
+
+Proof honesty: Linux CI proves the real socket + `SO_PEERCRED`
+seam (peer = test process; expected agent uid injected) and
+Windows CI proves the real pipe + impersonation/token/PID/
+image seam (peer = test binary; expected SID/image injected).
+Installed-account proof (real `sealrun` uid / real service
+SID) is packaging (#42/#43), not claimed here.
+
+## 5. Verification pipeline (exact order)
+
+1. Peer authentication → `helper_rejected`
+2. Framing + strict decode → `helper_rejected`
+3. Schema/enum/grammar/deadline bounds → `helper_rejected`
+4. Helper allowlist → `helper_rejected`
+5. Envelope strict decode → `operator_authorisation_invalid`
+6. Known operator anchor; revoked → `operator_authorisation_unknown_key` / `trust_anchor_revoked`
+7. Ed25519 over PAE → `operator_authorisation_invalid`
+8. Payload strict decode → `operator_authorisation_invalid`
+9. Binding (machine/job/command/catalogue equal; digest =
+   helper-recomputed from typed parameters = request digest;
+   `operator_key_id` == envelope `keyid`) → `operator_authorisation_mismatch`, key-id inconsistency `…_invalid`
+10. Temporal validity, helper clock, 120s skew → `operator_authorisation_expired`
+11. Idempotency: exact retry → recorded outcome; same
+    `request_id`, different frame bytes → `helper_rejected`
+12. Replay: reserve authorisation_id + nonce atomically and
+    persist before acting → `operator_authorisation_replayed`
+13. Intent audit → dispatch → outcome audit → respond.
+    Intent-audit failure: no action, `helper_rejected`.
+    Outcome-audit failure: response reports failure, the
+    authorisation stays burned, accepting stops.
+
+Steps 5–10 are `operatorauth.VerifyHelper`, the shared core
+of the agent verifier (`Verify`) minus job-window containment
+and the job/snapshot catalogue distinction, which the helper
+cannot know; its request `catalogue_version` must equal the
+payload's exactly. Agent-side checks and behaviour are
+unchanged (the #39 test suite passes unmodified in
+behaviour); the helper takes no agent verdict as input.
+
+## 6. Allowlist, anchors, state
+
+Allowlist (Linux `/etc/sealrun-helper/allowlist.json`,
+Windows `%ProgramData%\Sealrun\helper\allowlist.json`):
+strict JSON with exactly `version` (1), `machine_id`
+(UUIDv4), `allowed_operations` (subset of the enum, initially
+at most `restart_service`, no duplicates), `allowed_services`
+(exact grammar names; wildcard/regex/prefix/duplicate entries
+fail startup validation), and optional `catalogue_version`
+(≥1; exact match when present). Empty `allowed_services` is
+valid and refuses everything.
+
+Anchors: the helper's own administrator-owned copy beside the
+allowlist (`operator-trust.json`, same record format and role
+`operator` as the agent trust store:
+`role,key_id,public_key,provisioned_at,revoked`), provisioned
+by the administrator, never synchronised by agent/server/
+helper itself.
+
+State: one JSON file (Linux `/var/lib/sealrun-helper/state.json`,
+Windows `%ProgramData%\Sealrun\helper\state\state.json`):
+
+```json
+{"version":1,
+ "replay_records":[{"authorisation_id":…,"nonce":…,"job_id":…,
+   "operator_key_id":…,"expires_at":…,"reserved_at":…,"outcome_stage":"reserved"}],
+ "idempotency_records":[{"request_id":…,"frame_sha256":…,
+   "status":…,"reason_code":…,"audit_id":…,"completed_at":…}]}
+```
+
+Replay records are the agent store's fields and retention
+(kept until expiry + 120s + 3600s, pruned only past that bound
+during a successful write). Idempotency records key
+`request_id` to the SHA-256 of the exact request frame bytes
+and the recorded outcome (status/reason/audit_id/completed_at),
+retained 3600s; a pending record (empty status) exists between
+reservation and finalisation, so a crash in that window burns
+the authorisation and a retry is refused, never re-dispatched.
+Writes are atomic (temp file same dir, fsync, rename, fsync
+dir where supported), helper-only (0600 create). Corrupt,
+missing (production startup), malformed anchors/allowlist/
+state/audit is fail-closed startup (exit 3) and the files are
+never reset, repaired or deleted.
+
+## 7. Service controller
+
+One interface method: restart the named service under a
+context deadline, returning a typed outcome (`restarted` /
+`not found` / `failed`) with no OS error text. The production
+controller in this issue always refuses (`failed` →
+`failed`/`helper_rejected`; startup and the refusing call
+state on stderr that no platform controller is installed).
+Tests inject fakes. No `systemctl`, `sc.exe`, shell or
+`os/exec` exists anywhere in helper or client (production or
+their tests). Real D-Bus/SCM controllers are packaging
+siblings (#41 semantics, #42/#43 privilege).
+
+## 8. Audit (exact)
+
+Own append-only JSONL log in the helper state location
+(`audit.log`), one object per entry, exactly 18 fields:
+`schema_version` (**1**, pinned here), `ts`, `audit_id`,
+`request_id`, `job_id`, `operation`, `command_id`,
+`service_name`, `catalogue_version`, `operator_key_id`,
+`authorisation_id`, `parameters_sha256`, `peer`, `event`,
+`status`, `reason_code`, `duration_ms`, `helper_version`.
+Events: `refusal`, `intent`, `outcome`, `idempotent_retry`.
+Unauthenticated identifiers are empty/zero: `job_id`,
+`authorisation_id`, `operator_key_id` and
+`parameters_sha256` are recorded only after the signed
+payload verifies and binds; `request_id` only once it decoded
+as UUIDv4; `service_name` only after grammar validation;
+`peer` always carries the (`uid:N` | `sid:… pid:N`) identity,
+including for peer refusals. Accounting: exactly one refusal
+entry per refused request (peer refusals get no response,
+authenticated refusals get the pinned response); intent before
++ outcome after every dispatch; one `idempotent_retry` entry
+naming the original `audit_id` for an exact retry. No
+rotation, truncation or hash chain in this issue.
+
+## 9. Agent-side client
+
+`agent/internal/helperclient`: production `NewClient()` dials
+only the pinned endpoint; the Linux side verifies the endpoint
+is a socket before dialling where the platform permits.
+`NewRequestFromVerified` builds requests only from a
+`VerifiedSensitive` (which now also carries the exact envelope
+bytes, populated by the jobs pipeline — transport only, not a
+verdict) plus a caller request_id/deadline: it strictly parses
+`service_name`, recomputes the digest and requires equality
+with the verified digest. `RestartService` sends one frame,
+reads one response under the pinned deadlines, strict-decodes
+it, checks version + echoed `request_id`, and maps
+connect/missing/timeout/EOF/malformed/oversized/mismatch/crash
+to `helper_unavailable` (a `rejection.Error` with that code),
+preserves explicit `rejected`/`failed` reason codes in the
+returned result, and never retries. It is a library only in
+this issue: not wired to job execution, no new heartbeat
+capability, read-only behaviour unchanged.
+
+## 10. Deferred (explicitly not claimed)
+
+End-to-end `service.restart` through a server job and result
+reporting (#41); installed service accounts, socket/pipe
+permissions, polkit/D-Bus and SCM controllers (#42/#43);
+rotation/revocation distribution; audit hash chaining; signed
+update; compromised-agent/server production proof (phase-3
+hardening issue). Known sibling divergences are disclosed in
+the PR body (read-only-with-authorisation code, raw-parameter
+digest vs canonical digest, `deadline_unix_ms`, response
+`detail`, helper-loaded agent policy, grammar first char,
+real controllers in #41) — #40/#39 pins govern here.

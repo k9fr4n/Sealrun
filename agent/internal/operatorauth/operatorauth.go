@@ -66,13 +66,20 @@ type Failure struct {
 // fields the helper sibling will re-verify independently:
 // job/command identity, raw and canonical parameters, both
 // digests' source, the exact catalogue versions, the
-// authorisation identity and window, and the job window. It
-// carries no envelope and no signature.
+// authorisation identity and window, the job window, and the
+// exact operator-authorisation envelope bytes (copied) so the
+// privileged helper can re-verify the envelope from scratch over
+// typed IPC. Carrying the envelope is transport only: it is not
+// a verdict, carries no signature credit of its own, and the
+// helper accepts nothing from this struct except the typed
+// values paired with it. It carries no job envelope and no job
+// signature.
 type VerifiedSensitive struct {
 	JobID                  string
 	MachineID              string
 	CommandID              string
 	Parameters             json.RawMessage // exact raw object bytes, copied
+	OperatorAuthorisation  json.RawMessage // exact envelope object bytes, copied
 	CanonicalParameters    []byte          // pinned canonical bytes (never log)
 	ParametersSHA256       string          // hex SHA-256 of CanonicalParameters
 	CatalogueVersion       uint64          // snapshot version
@@ -107,6 +114,51 @@ type NextStage interface {
 // against provisioned operator anchors, and never parses payload
 // semantics before the signature verifies.
 func Verify(raw []byte, anchors *AnchorStore, binding Binding, now time.Time) (*Verified, *Failure) {
+	return verify(raw, anchors, binding, now, true)
+}
+
+// HelperBinding carries the request-side values the privileged
+// helper binds an authorisation against (issue #40 pipeline
+// step 9). It is the helper-side counterpart of Binding without
+// the job window: the helper cannot know the job's issued_at /
+// expires_at containment window or distinguish a catalogue
+// snapshot version from the job's minimum catalogue version, so
+// its single request catalogue_version must equal the payload's
+// exactly (checked against both Binding slots).
+type HelperBinding struct {
+	MachineID        string
+	JobID            string
+	CommandID        string
+	ParametersSHA256 string // digest recomputed by the helper from typed parameters
+	CatalogueVersion uint64 // request catalogue_version
+}
+
+// VerifyHelper runs the same steps 14-19 core as Verify, minus
+// job-window containment, for the privileged helper's
+// independent re-verification. Codes and order are identical:
+// strict envelope, known non-revoked operator anchor, signature,
+// strict payload, operator_key_id consistency, exact binding
+// against the helper-supplied values, and temporal validity
+// against the helper clock with 120-second skew. Agent-side
+// Verify is unchanged; the helper must not accept an agent
+// verdict, and this entry point takes none.
+func VerifyHelper(raw []byte, anchors *AnchorStore, binding HelperBinding, now time.Time) (*Verified, *Failure) {
+	return verify(raw, anchors, Binding{
+		MachineID:           binding.MachineID,
+		JobID:               binding.JobID,
+		CommandID:           binding.CommandID,
+		ParametersSHA256:    binding.ParametersSHA256,
+		CatalogueVersion:    binding.CatalogueVersion,
+		JobCatalogueVersion: binding.CatalogueVersion,
+	}, now, false)
+}
+
+// verify is the shared steps 14-19 core. enforceJobWindow adds
+// the agent-only containment check (payload issued_at not
+// earlier than job issued_at minus skew, expires_at not later
+// than job expires_at); the helper passes false because it has
+// no job window.
+func verify(raw []byte, anchors *AnchorStore, binding Binding, now time.Time, enforceJobWindow bool) (*Verified, *Failure) {
 	// Step 14: envelope strict decoding and caps.
 	env, ok := DecodeEnvelope(raw)
 	if !ok {
@@ -144,9 +196,12 @@ func Verify(raw []byte, anchors *AnchorStore, binding Binding, now time.Time) (*
 		payload.CommandID != binding.CommandID ||
 		payload.ParametersSHA256 != binding.ParametersSHA256 ||
 		payload.CatalogueVersion != binding.CatalogueVersion ||
-		payload.CatalogueVersion != binding.JobCatalogueVersion ||
-		payload.IssuedAt.Before(binding.JobIssuedAt.Add(-ClockSkew)) ||
-		payload.ExpiresAt.After(binding.JobExpiresAt) {
+		payload.CatalogueVersion != binding.JobCatalogueVersion {
+		return nil, fail(codeMismatch, "")
+	}
+	if enforceJobWindow &&
+		(payload.IssuedAt.Before(binding.JobIssuedAt.Add(-ClockSkew)) ||
+			payload.ExpiresAt.After(binding.JobExpiresAt)) {
 		return nil, fail(codeMismatch, "")
 	}
 	// Step 19: temporal validity against the local clock only,

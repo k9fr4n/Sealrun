@@ -50,6 +50,19 @@ const (
 	// OperatorReplayFileName is the persistent operator-authorisation
 	// replay store file inside a state directory (phase 3, #39).
 	OperatorReplayFileName = "operator-authorisation-replay.json"
+
+	// Helper file names (phase 3, issue #40). The helper keeps
+	// its own administrator-owned operator-anchor copy beside
+	// its allowlist in the helper configuration location, one
+	// combined JSON state file (replay + idempotency records)
+	// and its append-only audit log in the helper state
+	// location. Packaging siblings install the locations and
+	// permissions; the helper verifies them at startup.
+	HelperAllowlistFileName = "allowlist.json"
+	HelperAnchorsFileName   = "operator-trust.json"
+	HelperStateFileName     = "state.json"
+	HelperAuditFileName     = "audit.log"
+	HelperSocketFileName    = "helper.sock"
 )
 
 // ConfigFile returns the configuration file path inside configDir:
@@ -87,6 +100,56 @@ func DefaultConfigDir() (string, error) {
 func DefaultStateDir() (string, error) {
 	_, stateDir, err := decide(runtime.GOOS, os.Getenv("ProgramData"))
 	return stateDir, err
+}
+
+// HelperConfigDir returns the privileged helper's administrator-owned
+// configuration directory (allowlist + helper operator-anchor copy):
+// Linux /etc/sealrun-helper, Windows
+// %ProgramData%\Sealrun\helper. It fails closed like the agent
+// defaults: unsupported systems and an unset or non-absolute
+// ProgramData on Windows return a plain error, never a guessed path.
+func HelperConfigDir() (string, error) {
+	dir, _, err := helperDecide(runtime.GOOS, os.Getenv("ProgramData"))
+	return dir, err
+}
+
+// HelperStateDir returns the privileged helper's state directory
+// (combined replay/idempotency state file and audit log): Linux
+// /var/lib/sealrun-helper, Windows %ProgramData%\Sealrun\helper\state.
+func HelperStateDir() (string, error) {
+	_, dir, err := helperDecide(runtime.GOOS, os.Getenv("ProgramData"))
+	return dir, err
+}
+
+// HelperSocketPath returns the pinned Linux Unix socket path
+// /run/sealrun-helper/helper.sock (the directory is created by
+// packaging with owner root:sealrun and mode 0750). On Windows the
+// helper endpoint is the named pipe in
+// github.com/k9fr4n/sealrun/agent/internal/helperipc, so this
+// returns the Linux path only on Linux.
+func HelperSocketPath() (string, error) {
+	if runtime.GOOS != "linux" {
+		return "", fmt.Errorf("helper socket path is a Linux endpoint: unsupported operating system %q", runtime.GOOS)
+	}
+	return filepath.Join("/run", "sealrun-helper", HelperSocketFileName), nil
+}
+
+func helperDecide(goos, programData string) (string, string, error) {
+	switch goos {
+	case "linux":
+		return filepath.Join("/etc", "sealrun-helper"), filepath.Join("/var", "lib", "sealrun-helper"), nil
+	case "windows":
+		if programData == "" {
+			return "", "", fmt.Errorf("ProgramData environment variable is not set")
+		}
+		if !isWindowsAbs(programData) {
+			return "", "", fmt.Errorf("ProgramData %q is not an absolute path", programData)
+		}
+		return filepath.Join(programData, "Sealrun", "helper"),
+			filepath.Join(programData, "Sealrun", "helper", "state"), nil
+	default:
+		return "", "", fmt.Errorf("unsupported operating system %q: no default helper paths", goos)
+	}
 }
 
 // decide is the pure (goos, programData) decision behind the defaults, so

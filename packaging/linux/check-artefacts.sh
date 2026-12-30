@@ -6,7 +6,10 @@
 #
 # Verifies SHA256SUMS, exact artefact names, package
 # architecture and version metadata, exact installed file
-# lists for the deb, rpm, and tarball, and the absence of
+# lists for the deb, rpm, and tarball (including the
+# versioned build tree and its symlinks: /usr/bin entries
+# are symlinks through current, never regular 0755 files,
+# and prev is never shipped), and the absence of
 # setuid/setgid/sticky files and of any secret-shaped file
 # (keys, tokens, anchors, catalogues) in every artefact.
 set -eu
@@ -36,15 +39,76 @@ fail() {
     exit 1
 }
 
-for tool in dpkg-deb rpm tar sha256sum awk sed sort; do
+for tool in dpkg-deb rpm tar sha256sum awk sed sort readlink stat; do
     command -v "$tool" >/dev/null 2>&1 || fail "required tool missing: $tool"
 done
+
+assert_link() {
+    # $1 path, $2 expected symlink target
+    [ -L "$1" ] || fail "expected symlink: $1"
+    _got=$(readlink "$1")
+    [ "$_got" = "$2" ] || fail "symlink $1 -> $_got, want $2"
+    note_link_ok "$1 -> $2"
+}
+
+note_link_ok() {
+    echo "check-artefacts: ok: symlink $1"
+}
+
+assert_mode() {
+    # $1 path, $2 expected mode without leading zero (e.g. 750)
+    _got=$(stat -c %a "$1")
+    [ "$_got" = "$2" ] || fail "$1 mode is $_got, want $2"
+}
+
+assert_no_link() {
+    # $1 path must not be shipped at all (symlink prev)
+    if [ -e "$1" ] || [ -L "$1" ]; then
+        fail "path must not be shipped: $1"
+    fi
+}
 
 [ -f "$OUTDIR/SHA256SUMS" ] || fail "missing SHA256SUMS in $OUTDIR"
 (cd -- "$OUTDIR" >/dev/null && sha256sum -c SHA256SUMS >/dev/null) ||
     fail "sha256sum -c failed in $OUTDIR"
 
-sort "$EXPECTED" > "$WORKDIR/expected-files"
+# Version grammar (signed-update amendment A): exactly
+# MAJOR.MINOR.PATCH, each component 0..999 with no leading
+# zero unless zero itself. installed-files.txt names the
+# shipped build directory with the @BUILD@ placeholder,
+# substituted with MAJOR*1000000 + MINOR*1000 + PATCH here.
+case "$VERSION" in
+    *.*.*.*)
+        fail "version must be MAJOR.MINOR.PATCH: $VERSION"
+        ;;
+    *.*.*) ;;
+    *)
+        fail "version must be MAJOR.MINOR.PATCH: $VERSION"
+        ;;
+esac
+_major=${VERSION%%.*}
+_rest=${VERSION#*.}
+_minor=${_rest%%.*}
+_patch=${_rest##*.}
+for _part in "$_major" "$_minor" "$_patch"; do
+    case "$_part" in
+        ''|*[!0-9]*)
+            fail "version component is not a decimal integer: $VERSION"
+            ;;
+    esac
+    if [ "${#_part}" -gt 3 ]; then
+        fail "version component exceeds 999: $VERSION"
+    fi
+    case "$_part" in
+        0) ;;
+        0?*)
+            fail "version component has a leading zero: $VERSION"
+            ;;
+    esac
+done
+BUILD=$((_major * 1000000 + _minor * 1000 + _patch))
+
+sed "s/@BUILD@/$BUILD/g" "$EXPECTED" | sort > "$WORKDIR/expected-files"
 printf '%s\n' "INSTALL.md" >> "$WORKDIR/expected-tar"
 cat "$WORKDIR/expected-files" >> "$WORKDIR/expected-tar"
 sort -o "$WORKDIR/expected-tar" "$WORKDIR/expected-tar"
@@ -87,6 +151,20 @@ for arch in $ARCHES; do
     else
         fail "setuid/setgid/sticky file in deb ($arch)"
     fi
+    # The versioned tree and its symlinks, checked on the
+    # extracted payload: /usr/bin entries must be symlinks
+    # through current (not regular 0755 files), current must
+    # point at the packaged build, and prev must not ship.
+    debroot=$WORKDIR/deb-extract-$arch
+    mkdir -p "$debroot"
+    dpkg-deb -x "$deb" "$debroot" || fail "deb extraction failed ($arch)"
+    assert_link "$debroot/usr/bin/sealrun" "../lib/sealrun/current/sealrun"
+    assert_link "$debroot/usr/bin/sealrun-helper" "../lib/sealrun/current/sealrun-helper"
+    assert_link "$debroot/usr/lib/sealrun/current" "build-$BUILD"
+    assert_mode "$debroot/usr/lib/sealrun/build-$BUILD/sealrun" 750
+    assert_mode "$debroot/usr/lib/sealrun/build-$BUILD/sealrun-helper" 700
+    assert_mode "$debroot/usr/lib/sealrun/build-$BUILD/manifest.json" 640
+    assert_no_link "$debroot/usr/lib/sealrun/prev"
 
     # --- RPM package ---
     rpmfile=$OUTDIR/sealrun-$VERSION-1.$rpmarch.rpm
@@ -105,6 +183,26 @@ for arch in $ARCHES; do
     else
         fail "setuid/setgid file mode in rpm ($arch)"
     fi
+    # Symlink types and pinned build-file modes from the
+    # dump (mode field $5): the /usr/bin entries and current
+    # must be symlinks (type bits 12), never regular files,
+    # and prev must not appear. Build-file permission bits
+    # are the last three octal digits of the mode.
+    awk '
+        $1 == "/usr/bin/sealrun" || $1 == "/usr/bin/sealrun-helper" || $1 == "/usr/lib/sealrun/current" {
+            if ($5 ~ /^0?12[0-7][0-7][0-7][0-7]$/) { links++ } else { bad = 1 }
+        }
+        $1 == "/usr/lib/sealrun/prev" { bad = 1 }
+        END { exit !(links == 3 && !bad) }
+    ' "$WORKDIR/rpm-dump" ||
+        fail "rpm symlink entries are not symlinks, or prev shipped ($arch)"
+    awk -v b="$BUILD" '
+        $1 == "/usr/lib/sealrun/build-" b "/sealrun" && substr($5, length($5) - 2, 3) == "750" { a = 1 }
+        $1 == "/usr/lib/sealrun/build-" b "/sealrun-helper" && substr($5, length($5) - 2, 3) == "700" { h = 1 }
+        $1 == "/usr/lib/sealrun/build-" b "/manifest.json" && substr($5, length($5) - 2, 3) == "640" { m = 1 }
+        END { exit !(a && h && m) }
+    ' "$WORKDIR/rpm-dump" ||
+        fail "rpm build-file modes differ from the pins ($arch)"
 
     # --- Tarball ---
     tarball=$OUTDIR/sealrun-$VERSION-linux-$arch.tar.gz
@@ -125,6 +223,18 @@ for arch in $ARCHES; do
     else
         fail "setuid/setgid/sticky file in tarball ($arch)"
     fi
+    # Same extracted-payload symlink and mode assertions as
+    # the deb, on the tarball tree.
+    tarroot=$WORKDIR/tar-extract-$arch
+    mkdir -p "$tarroot"
+    tar -xzf "$tarball" -C "$tarroot" || fail "tarball extraction failed ($arch)"
+    assert_link "$tarroot/$top/usr/bin/sealrun" "../lib/sealrun/current/sealrun"
+    assert_link "$tarroot/$top/usr/bin/sealrun-helper" "../lib/sealrun/current/sealrun-helper"
+    assert_link "$tarroot/$top/usr/lib/sealrun/current" "build-$BUILD"
+    assert_mode "$tarroot/$top/usr/lib/sealrun/build-$BUILD/sealrun" 750
+    assert_mode "$tarroot/$top/usr/lib/sealrun/build-$BUILD/sealrun-helper" 700
+    assert_mode "$tarroot/$top/usr/lib/sealrun/build-$BUILD/manifest.json" 640
+    assert_no_link "$tarroot/$top/usr/lib/sealrun/prev"
 
     # Secret-shaped names must never ride along. Examples
     # (which end in .example) are the only permitted forms.

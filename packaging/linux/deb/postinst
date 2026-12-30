@@ -83,6 +83,8 @@ run_tmpfiles() {
     _snap_var_helper=$(stat -c %a /var/lib/sealrun-helper 2>/dev/null || true)
     _snap_var_helper_public=$(stat -c %a /var/lib/sealrun-helper-public 2>/dev/null || true)
     _snap_run_helper=$(stat -c %a /run/sealrun-helper 2>/dev/null || true)
+    _snap_usr_lib_sealrun=$(stat -c %a /usr/lib/sealrun 2>/dev/null || true)
+    _snap_handoff=$(stat -c %a /var/lib/sealrun-update 2>/dev/null || true)
     if command -v systemd-tmpfiles >/dev/null 2>&1; then
         systemd-tmpfiles --create /usr/lib/tmpfiles.d/sealrun.conf
     else
@@ -93,6 +95,8 @@ run_tmpfiles() {
         ensure_dir /var/lib/sealrun-helper sealrun-helper sealrun-helper 0700
         ensure_dir /var/lib/sealrun-helper-public sealrun-helper sealrun 0750
         ensure_dir /run/sealrun-helper sealrun-helper sealrun 0710
+        ensure_dir /usr/lib/sealrun sealrun-helper sealrun 0750
+        ensure_dir /var/lib/sealrun-update sealrun sealrun-helper 0770
     fi
     restore_tightened /etc/sealrun 0750 "$_snap_etc_sealrun"
     restore_tightened /etc/sealrun/trust 0750 "$_snap_etc_sealrun_trust"
@@ -101,6 +105,28 @@ run_tmpfiles() {
     restore_tightened /var/lib/sealrun-helper 0700 "$_snap_var_helper"
     restore_tightened /var/lib/sealrun-helper-public 0750 "$_snap_var_helper_public"
     restore_tightened /run/sealrun-helper 0710 "$_snap_run_helper"
+    restore_tightened /usr/lib/sealrun 0750 "$_snap_usr_lib_sealrun"
+    restore_tightened /var/lib/sealrun-update 0770 "$_snap_handoff"
+}
+
+# Pin the packaged build tree and repoint current at the
+# packaged build. The deb payload files are root-owned
+# (dpkg-deb --root-owner-group), so ownership is applied
+# here, per file, never recursively. The prev symlink, any
+# other build-* directory, and all update state are left
+# untouched: a package upgrade must never delete the
+# retained previous build or the handoff state.
+ensure_install_tree() {
+    _build_dir=/usr/lib/sealrun/build-@SEALRUN_BUILD@
+    chown sealrun-helper:sealrun "$_build_dir"
+    chmod 0750 "$_build_dir"
+    chown sealrun-helper:sealrun "$_build_dir/sealrun"
+    chmod 0750 "$_build_dir/sealrun"
+    chown sealrun-helper:sealrun-helper "$_build_dir/sealrun-helper"
+    chmod 0700 "$_build_dir/sealrun-helper"
+    chown sealrun-helper:sealrun "$_build_dir/manifest.json"
+    chmod 0640 "$_build_dir/manifest.json"
+    ln -sfn "build-@SEALRUN_BUILD@" /usr/lib/sealrun/current
 }
 
 # Seed the exact empty helper state only when the file is
@@ -156,6 +182,7 @@ case "$1" in
     configure)
         run_sysusers
         run_tmpfiles
+        ensure_install_tree
         seed_helper_state
         if systemd_running; then
             systemctl daemon-reload

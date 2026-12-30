@@ -11,3 +11,9 @@ version: 1
 server:
   url: https://sealrun.example.net
   ca_fingerprint: "0000000000000000000000000000000000000000000000000000000000000000"
+update:
+  mode: manual
+  # base_url: ""
+  # pinned_build: 0
+  # health_window_seconds: 600
+  # check_interval_seconds: 3600

@@ -28,7 +28,9 @@ import (
 	"encoding/pem"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/k9fr4n/sealrun/agent/internal/auditchain"
@@ -280,7 +282,7 @@ func publishAuditPublicKey(pubPath string, formed []byte) error {
 	switch {
 	case err == nil:
 		if string(existing) == string(formed) {
-			return nil
+			return chgrpPublishedKey(pubPath)
 		}
 		return fmt.Errorf("audit_chain_invalid: published audit public key does not match the signing key")
 	case !os.IsNotExist(err):
@@ -291,6 +293,28 @@ func publishAuditPublicKey(pubPath string, formed []byte) error {
 		return fmt.Errorf("audit: published public key could not be persisted")
 	}
 	if err := writeFileAtomicMode(dir, filepath.Base(pubPath), formed, 0o640); err != nil {
+		return fmt.Errorf("audit: published public key could not be persisted")
+	}
+	return chgrpPublishedKey(pubPath)
+}
+
+// chgrpPublishedKey sets the published file's group to the
+// agent's group (sealrun) so the pinned 0640 mode grants the
+// agent read access — the same chgrp the helper performs for
+// its IPC socket (it is a member of sealrun for exactly this
+// purpose). Best-effort where the group does not exist (unit
+// tests on developer machines); a failed chgrp on a system
+// that has the group is a persistence error.
+func chgrpPublishedKey(pubPath string) error {
+	grp, err := user.LookupGroup("sealrun")
+	if err != nil {
+		return nil
+	}
+	gid, err := strconv.Atoi(grp.Gid)
+	if err != nil {
+		return nil
+	}
+	if err := os.Chown(pubPath, -1, gid); err != nil {
 		return fmt.Errorf("audit: published public key could not be persisted")
 	}
 	return nil

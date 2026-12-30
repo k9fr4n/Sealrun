@@ -519,7 +519,7 @@ func (e *testEnv) makeTerminalCat(t *testing.T, jobID string, finished time.Time
 		reason = result.Error.Code
 	}
 	ev := audit.Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               finished.UTC().Format(time.RFC3339Nano),
 		JobID:            jobID,
 		Event:            event,

@@ -154,7 +154,7 @@ func TestManagedResultsHelper(t *testing.T) {
 		Poster:       &helperPlainPoster{baseURL: serverURL, client: &http.Client{}},
 		Source:       &resultRecordSource{store: store},
 		Ack:          store.MarkResultAcked,
-		AuditAppend:  resultAuditAppender(alog),
+		AuditAppend:  resultAuditAppender(alog, nil),
 		AgentVersion: "0.1.0-test",
 		Stderr:       os.Stderr,
 	})
@@ -240,7 +240,7 @@ func TestManagedResultsHelper(t *testing.T) {
 		}
 		paramsHash := sha256.Sum256([]byte("{}"))
 		if err := alog.Write(convertDeliveryAudit(jobstate.DeliveryAudit{
-			SchemaVersion:    1,
+			SchemaVersion:    2,
 			TS:               now.Format(time.RFC3339Nano),
 			JobID:            job4.JobID,
 			Event:            "execution",

@@ -398,6 +398,8 @@ permission_separation() {
     assert_allowed sealrun "agent reads its config" 'cat /etc/sealrun/config.yaml'
     assert_denied sealrun "agent cannot read helper state" 'cat /var/lib/sealrun-helper/state.json'
     assert_denied sealrun "agent cannot read helper audit" 'cat /var/lib/sealrun-helper/audit.log'
+    assert_allowed sealrun "agent reads helper audit public key" 'cat /var/lib/sealrun-helper-public/audit-public-key.pub'
+    assert_denied sealrun "agent cannot write helper public key" 'printf x >> /var/lib/sealrun-helper-public/audit-public-key.pub'
     assert_denied sealrun "agent cannot write policy" 'printf x >> /etc/sealrun/policy.yaml'
     assert_denied sealrun "agent cannot write trust anchors" 'printf x >> /etc/sealrun/operator-trust.json'
     assert_denied sealrun "agent cannot write its binary" 'printf x >> /usr/bin/sealrun'
@@ -473,6 +475,7 @@ base_flow() {
     provision
     run_helper_provisioned
     assert_present /var/lib/sealrun-helper/audit.log
+    assert_present /var/lib/sealrun-helper-public/audit-public-key.pub
     permission_separation
 
     # Preservation markers for the upgrade: a pre-existing
@@ -542,6 +545,7 @@ base_flow() {
     assert_present /var/lib/sealrun/MARKER
     assert_present /var/lib/sealrun-helper/state.json
     assert_present /var/lib/sealrun-helper/audit.log
+    assert_present /var/lib/sealrun-helper-public/audit-public-key.pub
     getent passwd sealrun >/dev/null || fail "sealrun account deleted on remove"
     getent passwd sealrun-helper >/dev/null || fail "sealrun-helper account deleted on remove"
     note "ok: remove preserves config, state, audit, accounts"
@@ -560,6 +564,7 @@ base_flow() {
         assert_absent /etc/sealrun-helper
         assert_absent /var/lib/sealrun
         assert_absent /var/lib/sealrun-helper
+        assert_absent /var/lib/sealrun-helper-public
         getent passwd sealrun >/dev/null || fail "sealrun account deleted on purge"
         getent passwd sealrun-helper >/dev/null || fail "sealrun-helper account deleted on purge"
         note "ok: purge deletes pinned set, accounts remain"

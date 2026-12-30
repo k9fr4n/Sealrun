@@ -453,7 +453,7 @@ func (l *Loop) writeTrustEvent(role, signerKeyID string, success bool, code stri
 		code = ""
 	}
 	ev := audit.Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               l.nowFn().UTC().Format(time.RFC3339Nano),
 		JobID:            "",
 		Event:            eventForRole(role),
@@ -475,7 +475,7 @@ func (l *Loop) writeTrustEvent(role, signerKeyID string, success bool, code stri
 
 func (l *Loop) writeRejectionEvent(code, signerKeyID string) {
 	ev := audit.Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               l.nowFn().UTC().Format(time.RFC3339Nano),
 		JobID:            "",
 		Event:            audit.EventRejection,

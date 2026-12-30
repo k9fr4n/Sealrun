@@ -1,67 +1,235 @@
 # Local audit log
 
 This document describes the local audit log implemented by the
-`agent/internal/audit` package and wired into the runner in v0.1
-(issue #6): its exact schema, the exactly-one-entry invariant, the
-fail-closed semantics, rotation, file handling, and its honest
-limitations. The audit log is what makes the trust chain provable:
-every execution and every rejection the runner produces appends
-exactly one structured entry, correlated by `job_id` to the result
+`agent/internal/audit` package (chain engine in
+`agent/internal/auditchain`) and wired into the runner: its
+exact schema version 2, the hash chain and signed
+checkpoints, the exactly-one-entry invariant, fail-closed
+semantics, rotation, the persisted head anchor, the
+`sealrun audit verify` / `sealrun audit export` commands,
+the helper's separate chained log, the administrator
+recovery procedure, and its honest limitations. The audit
+log is what makes the trust chain provable: every execution
+and every rejection the runner produces appends exactly one
+structured entry, correlated by `job_id` to the result
 envelope. Phase-2 enrolment (`sealrun enrol`,
-[`docs/enrolment.md`](enrolment.md)) appends its own enrolment
-entries under the same schema (see "Enrolment entries" below).
+[`docs/enrolment.md`](enrolment.md)) appends its own
+enrolment entries under the same schema (see "Enrolment
+entries" below).
+
+The security sentence governing this log: **the log must be
+able to accuse its own editors.** Modification, deletion,
+insertion and reordering of retained entries are detectable
+by a verifier that trusts nothing but the pinned machine
+identity public keys (current and retired generations,
+selected by `signer_key_id`) and, for the tail, an anchor
+held outside the log itself. Where detection is impossible
+in principle, this document says so instead of implying a
+guarantee it does not provide (see "Detection limits").
 
 ## Schema (exact, versioned)
 
-One JSON object per line, UTF-8, LF-terminated, fields always in
-this order (Go struct field order), **no `omitempty` anywhere**:
-every field is always present, with `0` / `""` / `[]` when not
-applicable, so readers never guess whether a field was forgotten.
-`schema_version` is always `1` (unchanged by the phase-2 enrolment enum extension, which is an enum extension within the agent's own log, not a schema change).
+One JSON object per line, UTF-8, LF-terminated, fields always
+in this order, **no `omitempty` anywhere**: every field is
+always present, with `0` / `""` / `[]` when not applicable.
+`schema_version` is always `2`. The first 14 fields are the
+merged v1 fields, unchanged in name, order and meaning; the
+last four are the phase-3 chain fields.
 
-| Field | Type | Value |
-|---|---|---|
-| `schema_version` | int | always `1` |
-| `ts` | string | completion time, UTC, `time.RFC3339Nano` format |
-| `job_id` | string | identical to the result envelope `job_id` (UUIDv4); `""` for enrolment, transport refusal and catalogue sync refusal entries |
-| `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` \| `result_transmission` \| `certificate_renewal` \| `identity_rotation` \| `trust_rotation_catalogue` \| `trust_rotation_job_signing` \| `trust_rotation_operator` \| `trust_rotation_update` \| `trust_rotation_ca` \| `revocation_catalogue` \| `revocation_job_signing` \| `revocation_operator` \| `revocation_update` \| `revocation_ca` \| `revocation_emergency` |
-| `command_id` | string | command ID as requested, verbatim (JSON-escaped); `""` for enrolment entries |
-| `catalogue_version` | uint64 | verified catalogue version, `0` if none verified |
-| `signer_key_id` | string | verified signer `keyid`, `""` if none; on `result_transmission` entries it is the **machine** key fingerprint (the result signer), never a catalogue/job signer |
-| `parameter_names` | []string | sorted parameter names, `[]` if none; never null |
-| `parameters_sha256` | string | lowercase hex SHA-256 of the raw params JSON, `""` only if no params bytes at all |
-| `status` | string | `success` \| `failed` \| `timeout` \| `rejected` (same vocabulary as the envelope; enrolment uses success/rejected/failed) |
-| `reason_code` | string | rejection/failure reason code, `""` on success only |
-| `exit_code` | int | identical to the envelope `exit_code` |
-| `duration_ms` | int64 | pipeline duration, milliseconds, ≥ 0 |
-| `agent_version` | string | `buildinfo.Version` |
+| # | Field | Type | Value |
+|---|---|---|---|
+| 1 | `schema_version` | int | always `2` |
+| 2 | `ts` | string | completion time, UTC, `time.RFC3339Nano` format |
+| 3 | `job_id` | string | identical to the result envelope `job_id` (UUIDv4); `""` for enrolment, transport refusal, catalogue sync refusal, rotation, revocation and checkpoint entries |
+| 4 | `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` \| `result_transmission` \| `certificate_renewal` \| `identity_rotation` \| `trust_rotation_catalogue` \| `trust_rotation_job_signing` \| `trust_rotation_operator` \| `trust_rotation_update` \| `trust_rotation_ca` \| `revocation_catalogue` \| `revocation_job_signing` \| `revocation_operator` \| `revocation_update` \| `revocation_ca` \| `revocation_emergency` \| `audit_checkpoint` |
+| 5 | `command_id` | string | command ID as requested, verbatim (JSON-escaped); `""` for enrolment/rotation/revocation entries; the checkpoint kind (`audit.checkpoint.genesis` \| `.migration` \| `.rotation` \| `.startup`) for checkpoint entries |
+| 6 | `catalogue_version` | uint64 | verified catalogue version, `0` if none verified (always `0` on rotation, revocation and checkpoint entries) |
+| 7 | `signer_key_id` | string | verified signer `keyid`, `""` if none; on `result_transmission` entries the **machine** key fingerprint; on checkpoint entries the checkpoint-signing machine identity fingerprint (`""` only for unsigned pre-enrolment checkpoints) |
+| 8 | `parameter_names` | []string | sorted parameter names, `[]` if none; never null |
+| 9 | `parameters_sha256` | string | lowercase hex SHA-256 of the raw params JSON, `""` only if no params bytes at all, and on checkpoint entries |
+| 10 | `status` | string | `success` \| `failed` \| `timeout` \| `rejected` |
+| 11 | `reason_code` | string | rejection/failure reason code, `""` on success only |
+| 12 | `exit_code` | int | identical to the envelope `exit_code` |
+| 13 | `duration_ms` | int64 | pipeline duration, milliseconds, ≥ 0 |
+| 14 | `agent_version` | string | `buildinfo.Version` |
+| 15 | `seq` | uint64 | chain sequence: starts at 1, increases by exactly 1 per entry, never reused; the authoritative order (see "Clock skew") |
+| 16 | `prev_hash` | string | 64 lowercase hex: the previous entry's `entry_hash`, or the pinned genesis (all-zero) / migration binding value |
+| 17 | `checkpoint_signature` | string | 128 lowercase hex Ed25519 signature on checkpoint entries; `""` on all others |
+| 18 | `entry_hash` | string | 64 lowercase hex SHA-256 over the domain-separated canonical entry bytes (below) |
 
-Example (success; the hash shown is SHA-256 of `{}`):
+Fractional digits in `ts` vary: Go's `RFC3339Nano` trims
+trailing zeros. `ts` is the moment the outcome is finalised.
+Catalogue fields follow the verified-only rule from v1:
+values are logged only once cryptographically verified
+(rollback exception unchanged).
 
-```json
-{"schema_version":1,"ts":"2026-12-28T20:15:04.123456789Z","job_id":"3f6b0f5e-1234-4abc-8def-0123456789ab","event":"execution","command_id":"system.info","catalogue_version":2,"signer_key_id":"9f2c…(64 hex)","parameter_names":[],"parameters_sha256":"44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a","status":"success","reason_code":"","exit_code":0,"duration_ms":7,"agent_version":"0.1.0-dev"}
-```
+### Canonical entry bytes and the hash chain (exact)
 
-Fractional digits in `ts` vary: Go's `RFC3339Nano` trims trailing
-zeros; parsers must accept any RFC 3339 form. `ts` is the moment
-the outcome is finalised — the same instant as the envelope
-`finished_at`, at higher precision; the envelope keeps second
-precision.
+The **canonical entry bytes** are the JSON serialisation of
+fields 1–17 in the table order with `checkpoint_signature`
+present but set to `""` and without `entry_hash`. The stored
+line is exactly those bytes with the final `}` replaced by
+`,"entry_hash":"<64 hex>"}` plus a trailing LF; for a
+checkpoint entry the stored line additionally carries the
+real `checkpoint_signature` in field 17. Serialisation
+rules are exhaustive: no whitespace; strings minimally
+escaped (`"` and `\` backslash-escaped, control characters
+below U+0020 as `\u00xx` lowercase hex, every other character
+raw UTF-8, no `\n`/`\t` short forms, no HTML escaping of
+`<`, `>` or `&`); integers decimal with no leading zeros,
+sign or exponent; `parameter_names` in stored (sorted)
+order. A verifier reconstructs the canonical bytes by
+blanking field 17 and removing field 18; any other
+byte-level deviation — field order, whitespace, escaping,
+number formatting — is chain-invalid. (Go's `encoding/json`
+default marshaling does **not** satisfy these rules — it
+HTML-escapes and uses short escapes — so the writer uses the
+pinned canonical serialiser; golden vectors in the audit
+tests pin the rules independently.)
 
-Catalogue fields follow a verified-only rule: values are logged
-only once cryptographically verified. For a missing, invalid,
-tampered or unknown-key catalogue the claimed version and key ID
-are attacker-controlled and are logged as `0` / `""`. Rollback is
-the one exception: the signature *was* verified, only the version
-was refused, so a `catalogue_rollback` entry carries the
-attempted version and the verified signer.
+`entry_hash` is the lowercase hex SHA-256 of
+`"sealrun-audit-entry-v2\n" || prev_hash_bytes ||
+canonical_entry_bytes`, where `prev_hash_bytes` is the 32
+raw bytes decoded from the hex `prev_hash`. `prev_hash` of
+entry N (N > 1) is the `entry_hash` of entry N−1, so editing
+any field breaks that entry's hash and every later link.
+
+### Genesis, migration and the head anchor (exact)
+
+**Fresh log.** The first entry is a genesis checkpoint:
+`seq` 1, `prev_hash` 64 zeros, `event` `audit_checkpoint`,
+`command_id` `audit.checkpoint.genesis`, `job_id ""`,
+`status success`, `reason_code ""`, `exit_code 0`,
+`catalogue_version 0`, `parameter_names []`,
+`parameters_sha256 ""`, `duration_ms 0`, `signer_key_id` the
+machine identity fingerprint when an identity is loaded,
+else `""`. Genesis is written at the **first audit write**,
+with the identity loaded if one exists — never eagerly at
+file creation before enrolment — always before the outcome
+entry that triggered the write. An empty file (zero bytes)
+is exactly a fresh log awaiting genesis: not an error;
+`verify` reports it valid with `entries: 0`, `head_seq: 0`,
+the all-zero head hash and `checkpoints: 0/0 signed`. A
+non-empty log whose first entry is not a genesis or
+migration checkpoint is chain-invalid.
+
+**Migration from version 1.** On first open by a version 2
+binary, the retained v1 set is read oldest to newest, every
+line strictly validated as a v1 entry and counted. The
+migration checkpoint (`audit.checkpoint.migration`) is
+appended to the active file — rotating first if the
+rotation rule requires it — with `seq` = v1 entry count + 1
+and `prev_hash` = lowercase hex SHA-256 of
+`"sealrun-audit-v1-tail-v1\n" || count_decimal || "\n" ||
+last_v1_line_bytes` (exact stored bytes of the final v1
+line without LF; empty bytes when the v1 log is empty).
+From that entry on every entry is version 2 and chained
+normally; a v1 entry after the migration checkpoint is
+chain-invalid. A malformed v1 line or a partial final line
+makes migration refuse with `audit_chain_invalid`: nothing
+is appended and nothing is repaired. Honesty: v1 entries
+have no internal chain, so tampering *before* migration is
+undetectable in principle — migration binds the bytes it
+found (count and final line), and export bundles bind
+every legacy file by hash. It is not claimed otherwise.
+
+**Head anchor.** A sibling of the log file: for `audit.log`
+exactly `audit-head.json` beside it (for another base name,
+trailing `.log` replaced by `-head.json`, else appended).
+Strict JSON `{format_version: 1, seq, entry_hash,
+updated_at}`, Linux `0600`, rewritten atomically (temp,
+fsync, rename, directory fsync where supported) after each
+entry is appended and fsynced, before the outcome is
+reported. Crash ordering is exact: entry fsynced, then
+anchor, then report. A crash between entry and anchor
+leaves the log ahead of the anchor; startup accepts a log
+that extends the anchor by a valid chain and repairs the
+anchor forward. A **missing** anchor is an empty anchor
+(seq 0, zero hash), repaired forward at startup or first
+write; `verify` is read-only and never recreates it. A
+present but malformed anchor, a log ending before the
+anchor, or disagreement at the anchor's seq is
+`head_anchor_mismatch` (chain-invalid). The anchor is a
+local tripwire, not proof against an attacker who can
+rewrite both files; the export bundle is the external
+anchor.
+
+### Signed checkpoints and retired keys (exact)
+
+Checkpoint kinds are exactly four, in `command_id`:
+`audit.checkpoint.genesis`, `.migration`, `.rotation`,
+`.startup`. A startup checkpoint is written once per
+managed `serve` start, after chain verification and before
+job polling (in preflight, before job-state recovery
+appends), anchoring the verified head under the current
+identity. Standalone `run` writes no startup checkpoint.
+
+A checkpoint is signed with the machine identity Ed25519
+key when one exists. The signed payload is the canonical
+JSON object `{"checkpoint_kind":…,"seq":…,"prev_hash":…,
+"entry_hash":…,"ts":…,"agent_version":…}` in exactly that
+order, where `entry_hash` is the checkpoint's own hash
+(computed with the signature blanked). The signature is
+Ed25519 over the standard DSSE PAE of that payload with
+`payloadType` exactly
+`application/vnd.sealrun.audit-checkpoint.v1+json`, stored
+as 128 lowercase hex in `checkpoint_signature`.
+
+**Unsigned checkpoints** (`checkpoint_signature ""`,
+`signer_key_id ""`) are accepted **only before the
+successful-enrolment entry** in the chain — standalone use
+before any identity exists — and reported as unsigned
+warnings (visible in the `checkpoints: <signed>/<total>`
+count), including after enrolment has since happened, so a
+fresh enrol-then-serve never bricks itself on its own
+pre-enrolment genesis (enrolment loads the new identity
+before its first audit write, so a fresh enrolment genesis
+is signed). An unsigned checkpoint at or after the
+successful-enrolment entry, a managed startup checkpoint
+that cannot be signed, or a retained checkpoint whose
+signature does not verify, is `audit_chain_invalid`.
+
+**Retired generation keys.** When an identity generation
+is retired — renewal key change (which destroys the old
+private key within 24 hours), fresh-key re-enrolment, or
+any generation swap — a **public-only record** of its key
+is persisted (`<state>/identity/retired-public-keys/
+<keyid>.pub`, canonical public-key form below) *before* the
+private key is destroyed. The verifier selects each
+checkpoint's key by `signer_key_id` from the current key
+plus all retired records; an unknown `signer_key_id` or a
+failing signature is `checkpoint_signature_invalid`. The
+first startup checkpoint under a new identity anchors the
+head the new identity verified; older checkpoints keep
+verifying under their retired public keys indefinitely.
+Deleting a retired record is itself detectable (unknown
+signer). Records contain no private material, ever.
+
+Checkpoints contain no parameter names, values, job
+identifiers or secrets: they prove a named machine identity
+attested to a named chain head at a named time, and nothing
+more. Checkpoint `ts` values are attested as *claimed*
+times, not proven times.
+
+### Canonical public-key form (exact)
+
+Public-key files everywhere (identity history records, the
+helper's published key, `--public-key`, bundle members)
+have exactly one form: standard base64 with padding (44
+characters) of the raw 32-byte Ed25519 public key followed
+by a single LF — 45 bytes. Anything else (PEM, hex, missing
+padding, embedded whitespace, wrong length, non-canonical
+re-encoding) is rejected.
 
 ## Exactly one entry per outcome
 
-Every completed runner pipeline outcome produces **exactly one**
-entry — never zero, never two (there is no started/completed
-pair). The envelope and the entry are built from the same outcome
-values (`job_id`, `status`, `reason_code`, `exit_code`).
+Every completed runner pipeline outcome produces **exactly
+one** entry — never zero, never two (there is no
+started/completed pair). The envelope and the entry are
+built from the same outcome values. Checkpoint entries are
+the one new entry class and are **additional to, never
+instead of**, outcome entries. The outcome mapping is
+unchanged from v1:
 
 | Pipeline outcome | `event` | `status` | `reason_code` | `exit_code` |
 |---|---|---|---|---|
@@ -79,378 +247,465 @@ values (`job_id`, `status`, `reason_code`, `exit_code`).
 | Enrolment trust/config/identity/token/response rejection | enrolment_failure | rejected | the code (`server_untrusted`, `config_missing`, `config_invalid`, `identity_invalid`, `enrolment_rejected`) | 3 |
 | Enrolment transport/local failure (single attempt) | enrolment_failure | failed | `enrolment_rejected` | 1 |
 
-The sole pinned exceptions:
 
-- **Audit-open failure** (including the pre-execution `Check`
-  failure and a `SetLimits` failure, which are treated exactly
-  like an open failure): no entry can be written, so there is
-  none. The envelope is `rejected` / `audit_unavailable` / exit 3
-  and nothing executes.
-- **Entry-write failure** (execution or rejection, including
-  rotation and fsync failure): the entry is absent or partial,
-  and the envelope says so — `failed` / `audit_unavailable` /
-  exit 1, never an audited success and never an audited
-  rejection. Result `data` already produced is still returned.
-- **Enrolment audit-open failure**: no entry can be written, so
-  there is none; the CLI outcome is `rejected` /
-  `audit_unavailable` / exit 3 and the token is not read
-  (pinned in enrolment.md). A config failure before a state
-  directory is known also writes no entry (see enrolment.md
-  step 1). **Enrolment success-audit-write failure** after the
-  artefacts were persisted: no successful entry exists, and the
-  CLI says so plainly (`audit_unavailable`, exit 1) instead of
-  claiming audited success.
-- **CLI usage errors** (exit 2), **help/version**: not pipeline
-  outcomes — no entry, and no file is created.
-- **Pre-pipeline wiring failures** via the `ImmediateFailure`
-  path (default-path resolution or registry registration failure,
-  before any audit path is usable): no entry, no file.
-- **Process death mid-execution**: no entry. See Limitations.
+The sole pinned exceptions are unchanged from v1
+(audit-open failure, entry-write failure, enrolment audit
+exceptions, CLI usage/help/version, pre-pipeline wiring
+failures, process death mid-execution), now at schema
+version 2. A failed chain verification at startup/`run`
+produces **no** entry (appending to a broken chain would
+launder it) and is reported as `audit_chain_invalid`
+instead (see "Fail-closed semantics").
 
 ## Enrolment entries (phase 2)
 
-`sealrun enrol` writes **exactly one** entry per invocation that
-gets past audit-open, with the 14 fields above: `job_id: ""`,
-`command_id: ""`, `catalogue_version: 0`, `signer_key_id: ""`,
-`parameter_names: []`, `parameters_sha256: ""`,
-`status: "success"` for `enrolment_success` and `"rejected"`
-(trust/config/identity/token/response refusal) or `"failed"`
-(transport/local I/O) for `enrolment_failure`,
-`reason_code: ""` only on success else the exact registry code
-(pure transport and local persistence failures use
-`enrolment_rejected` with status `"failed"`), `exit_code`
-matching the CLI exit, measured `duration_ms`, the usual
-`agent_version` and RFC3339Nano `ts`. This one-shot
-administrator-invoked attempt is the single pinned exception to
-"transport failures are not rejections": that rule governs
-daemon polling (no audit spam per retry); an enrolment attempt
-is always audited exactly once. Token, CSR, certificate
-contents, job-signing key bytes and response bodies never
-appear (the job-signing key id lives in `enrolment.json` and
-the CLI success output, not here; `signer_key_id` stays `""`).
-The audit writer enforces the enrolment shape: enrolment
-events must carry empty `job_id`/`command_id`, while
-`execution`/`rejection` keep their non-empty rule (with the one
-transport exception below).
+`sealrun enrol` writes exactly one entry per invocation that
+gets past audit-open, with the schema above:
+`job_id: ""`, `command_id: ""`, `catalogue_version: 0`,
+`signer_key_id: ""`, `parameter_names: []`,
+`parameters_sha256: ""`, status/reason/exit matching the
+CLI outcome. Enrolment opens the audit log before any
+network use and before `identity.Ensure`; genesis is
+deferred to the first write, by which time the identity
+exists (success path) or a pre-existing one is loaded
+(failure paths), so a fresh enrolment genesis is signed.
+The successful-enrolment entry (`enrolment_success`) is the
+boundary for unsigned-checkpoint acceptance (above); no new
+event value marks it. If the chain is broken at enrolment
+open, enrolment is not attempted (`audit_chain_invalid`,
+exit 3, token not read). If the outcome entry cannot be
+appended after artefacts were persisted, the CLI says so
+plainly (`audit_unavailable` or `audit_chain_invalid`,
+exit 1) instead of claiming audited success. Token, CSR,
+certificate contents and response bodies never appear.
 
 ## Transport and catalogue sync refusal entries (phase 2)
 
-`sealrun serve` writes rejection entries with the pinned empty
-shape (`job_id: ""`, `command_id: ""`, `parameter_names: []`,
-`parameters_sha256: ""`, `status: "rejected"`, `exit_code: 3`,
-measured `duration_ms`) for exactly these reason codes:
-`server_untrusted` (once per refused connection attempt) and
-`identity_invalid` (once, when the client certificate expires
-mid-run, after which the loop exits 3) from the heartbeat loop,
-and catalogue sync refusals (`catalogue_invalid`,
-`catalogue_signature_invalid`, `catalogue_unknown_key`,
-`catalogue_rollback`, `catalogue_state_invalid`,
-`trust_store_invalid`; once per rejected attempt including
-startup load). For the transport codes `catalogue_version` and
-`signer_key_id` are `0`/`""`; for catalogue codes they follow the
-verified-only rule above (rollback carries the attempted version
-and verified signer). The audit writer accepts the empty shape
-for `rejection` events only with those eight codes in `rejected`
-status; every other rejection and every execution keeps the
-non-empty `job_id`/`command_id` rule. Transport failures,
-protocol violations, successful heartbeats and successful
-catalogue syncs (including 304) write no entries. See
-[`docs/transport.md`](transport.md) and
-[`docs/catalogue-sync.md`](catalogue-sync.md).
+Unchanged from v1: `sealrun serve` writes rejection entries
+with the pinned empty shape for exactly the merged reason
+codes (`server_untrusted`, `identity_invalid`, the six
+catalogue sync codes), verified-only catalogue fields, and
+the writer accepts the empty shape only with those codes in
+`rejected` status. Transport failures, protocol violations,
+successful heartbeats and successful catalogue syncs write
+no entries.
 
 ## Result transmission entries (phase 2)
 
-Result transmission ([`docs/result-transmission.md`](result-transmission.md))
-adds exactly one event value, `result_transmission`; the schema
-stays the 14 fields at `schema_version: 1`. One job's story is
-its single delivery entry (`execution` or `rejection`) followed
-by zero or more `result_transmission` entries with the same
-`job_id` and `command_id`. Exactly these outcomes are audited —
-enqueue and retryable attempts deliberately are not (transport
-failures are not rejections, and per-attempt entries would flood
-rotation during an outage and evict delivery history):
+Unchanged field mapping and outcome table from v1, now at
+schema version 2: one delivery entry followed by zero or
+more `result_transmission` entries with the same `job_id` /
+`command_id`, `signer_key_id` the **machine** fingerprint,
+`parameter_names: []`, `parameters_sha256: ""`. If appending
+a transmission entry fails transiently, transmission pauses
+and the missing entry is the documented honesty limit; a
+**chain-invalid** append instead stops admission and exits
+serve 3 (below) and the result is held, not transmitted.
 
-| Outcome | `status` | `reason_code` | `exit_code` |
-|---|---|---|---|
-| acknowledgement (stored or duplicate-same-hash) | success | `""` | 0 |
-| conflict (409 different hash — alarm) | failed | `job_state_invalid` | 1 |
-| permanent refusal (400/404/422) | failed | `job_invalid` | 1 |
-| authentication-failure transition (once per transition) | failed | `server_untrusted` | 3 |
-| queue-full transition (once per transition) | rejected | `result_queue_full` | 3 |
-| oversize/internal build error (once per job per process) | failed | `job_state_invalid` | 1 |
+## Rotation entries (phase 3 types)
 
-Field mapping: `job_id`/`command_id` from the queue entry
-(queue-full: the refused job), `catalogue_version` from the
-payload, `signer_key_id` is the **machine** fingerprint — the
-result signer, distinct from the catalogue signer on catalogue
-entries and the job-signing key on delivery entries, and the
-distinction is what lets an operator attribute each entry to
-its trust root — `parameter_names: []` (never null),
-`parameters_sha256: ""` (no parameters are involved; the field
-is never overloaded with the result hash), `duration_ms` the
-POST attempt duration for acknowledgement/conflict/refusal
-entries and `0` for transition entries, `agent_version` current,
-`ts` RFC 3339Nano. No result `data`, no envelope bytes, no
-server-supplied hashes beyond reason codes: the log proves
-*that* a result was acknowledged, the queue and job record
-prove *what* it was. The writer enforces the correlation shape:
-`result_transmission` entries must carry non-empty
-`job_id`/`command_id`, like `execution`.
-
-If appending a transmission entry fails (`audit_unavailable`):
-an acknowledgement already persisted stands (never
-un-acknowledged, never retransmitted to fix the log),
-transmission pauses, no new jobs are fetched, and the failure
-is reported on stderr until restart. That missing entry is a
-documented honesty limit — see
-[`docs/result-transmission.md`](result-transmission.md).
-
-## Rotation entries (phase 3, issue #44)
-
-Certificate renewal, identity rotation and trust-anchor
-bundle acceptance/rejection add exactly the seven event
-values above, in the unchanged 14-field schema
-(`schema_version` stays 1). They require empty `job_id` /
-`command_id` like enrolment entries. Per-attempt outcome is
-`certificate_renewal`; per swap or rollback (and per
-retirement deletion) is `identity_rotation`; per bundle
-acceptance or rejection is `trust_rotation_<role>`.
-Successful outcomes use the merged `success` status and
-`rejected` with the pinned reason code on failure; there is
-no `accepted` status. `signer_key_id` is the new identity
-key id for renewal/rotation events and the bundle signer
-key id for trust events (certificate-DER hash for `ca`).
-`catalogue_version` is `0` on every rotation event — its
-merged meaning (accepted catalogue version) is never
-repurposed for bundle versions. Transport failures and
-idempotent byte-identical bundle re-fetches produce no
-entry. Exactly one entry per attempt outcome, swap or
-rollback, and bundle acceptance or rejection. See
-[`docs/key-rotation.md`](key-rotation.md).
-
-## Revocation entries (phase 3, issue #45)
-
-Revocation acceptance, rejection and transitions add
-exactly the six event values above
-(`revocation_<role>` plus `revocation_emergency`), in the
-unchanged 14-field schema. They require empty `job_id` /
-`command_id` like rotation entries; `catalogue_version` is
-`0` on every revocation event (never a list version);
-`signer_key_id` is the list signer (certificate-DER hash
-for `ca`, empty for `revocation_emergency`);
-`parameter_names`/`parameters_sha256` are empty; status is
-`success` or `rejected` with exit code 0 or 3. Exactly one
-entry per list acceptance (success), per rejected envelope
-(role event when the role is known after phase 1, otherwise
-the merged `rejection` empty shape with
-`trust_store_invalid` — a code the empty-shape set already
-allows), per emergency transition (set change, into
-malformed with `trust_store_invalid`, out of malformed;
-never per reload), per own-certificate transition
-(`revocation_ca`, `rejected`, `certificate_revoked`, exit
-3), and per server-certificate refusal transition
-(`rejection`, `certificate_revoked`, once when refusals
-begin for a serial). Artefact rejections keep their merged
-shapes with `trust_anchor_revoked` as pinned. The fetch
-loop is accept-then-audit like trust synchronisation: a
-genuine list stays enforced even if its acceptance entry
-cannot be written (reported on stderr; the next fetch is
-idempotent and writes no duplicate). See
-[`docs/revocation.md`](revocation.md).
+Certificate renewal, identity rotation, trust-anchor and
+revocation events are unchanged in meaning and shape from
+their merged v1 definitions (empty `job_id`/`command_id`,
+`catalogue_version 0`, `signer_key_id` per their docs,
+exactly one entry per attempt outcome/acceptance/
+transition), now chained at schema version 2. Every builder
+in the tree emits schema version 2; no production builder
+emits version 1.
 
 ## Fail-closed semantics
 
-The audit log is opened **first**, before the trust store loads,
-with the default limits (the policy file carrying the configured
-limits may be missing or invalid — precisely the cases that must
-be logged). Immediately after the policy loads successfully the
-runner applies the policy's audit limits via `SetLimits`, so the
-completion entry — and any rotation it triggers — uses the
-configured bounds; entries for pre-policy rejections are written
-under the default limits (bounded and safe).
+The audit log opens **first**, before the trust store loads,
+with default limits; policy limits apply via `SetLimits`
+after a successful policy load (pre-policy entries are
+written under defaults, genesis included). Opening now also
+**verifies** the retained chain and head anchor: a broken
+chain refuses before execution/startup with
+`audit_chain_invalid` (exit 3), no entry appended, no
+repair. Before executing, the runner confirms the log tail
+is unmodified (`Check`: size and last-entry hash against
+the in-memory head, no probe byte); a mismatch refuses the
+same way. An audit *open* failure that is not a chain
+failure keeps the merged `audit_unavailable` mapping
+(rejected/exit 3 pre-execution; failed/exit 1 at completion
+with data preserved).
 
-Before executing, the runner confirms the log is still open
-(`Check`: a `Stat` on the open file; no probe byte is ever
-written). If the log cannot be opened or checked, nothing
-executes: envelope `rejected` / `audit_unavailable` / exit 3,
-taking precedence over every other rejection. Opening does not
-prove the disk will accept the completion entry (full disk,
-quota): a write failure at completion time is reported as
-`failed` / `audit_unavailable` / exit 1 with data preserved, as
-above. Envelope messages for `audit_unavailable` are fixed
-strings with no interpolation of paths, values or OS errors.
+**Managed startup.** `serve` verifies the chain and anchor
+in preflight, writes exactly one signed startup checkpoint,
+then runs job-state crash recovery (whose reconstructed
+entries append after the startup checkpoint), and only then
+heartbeats or polls. On chain failure it writes nothing to
+the log, reports `audit_chain_invalid` with the verifier's
+file/line/seq/reason on stderr, and exits 3. There is no
+degraded read-only mode on a broken chain.
 
-The log is owned by the runner (one lazily opened instance,
-shared across concurrent `Run` calls; a failed open is not
-cached and is retried on the next `Run`). Entries are fsynced
-per write, so nothing is lost when the process exits.
+**Standalone `run`.** The same verification precedes
+execution; failure refuses `audit_chain_invalid`, exit 3,
+nothing executes, no entry appended. Help/version create no
+files, as today.
+
+**Admission and dispatch gates.** The runner re-checks
+chain validity (`Check`, tail check) before admitting each
+job; the sensitive executor checks again before dispatching
+to the helper. A job admitted while valid but not yet
+dispatched when invalidity is detected is **not
+dispatched**: it stays in its existing non-terminal job
+state, is not marked executed, and no result is fabricated
+(startup recovery converges it after the administrator
+procedure, by the existing job-state rules).
+
+**Mid-run detection.** If the writer's tail check or a
+head-anchor update detects external modification, the
+agent stops admitting jobs of every class immediately,
+reports on stderr, and exits `serve` with code 3 after the
+pinned graceful-shutdown bound. It never appends a "chain
+broken" entry onto the broken chain. Honest limit: detection
+can happen *after* a sensitive operation was dispatched —
+an in-flight `service.restart` may already have completed.
+There is no retroactive cancellation, and none is claimed.
+
+**Sensitive result held.** If the chain is invalid when a
+sensitive operation's outcome would be audited or its
+result transmitted, the result is **held in job state** —
+not transmitted, not discarded, not marked transmitted —
+and no subsequent sensitive admission happens. After the
+recovery procedure and a startup that verifies the (fresh)
+chain, held results are handled by the existing job-state
+rules before any new sensitive admission; a held result is
+never silently dropped or double-transmitted. (Read-only
+results follow the same hold via the append-then-transmit
+ordering: a chain-invalid append never reaches transmission.)
+
+**Recovery** is an explicit administrator procedure, never
+performed by the agent and with no force flag:
+
+1. Export or copy the retained set, head anchor and
+   retired public-key records aside as evidence.
+2. Verify the copy (`sealrun audit verify --audit-log …`)
+   to record where it breaks.
+3. Remove the active log, rotated files and head anchor
+   together (keep the identity and its retired records).
+4. Start the agent; the first audit write creates a fresh
+   signed genesis. The gap between old head and new genesis
+   is visible forever in the exported evidence.
+
+Deleting the log other than by this procedure destroys
+evidence; the chain cannot distinguish it from truncation
+with no anchor held (below).
 
 ## What is never logged
 
-**Parameter values are never logged, for any command, ever, in
-v0.1.** There is no sensitivity flag in the parameter schema, so
-there is no safe subset to log: names + hash only. Also never
-logged: error messages or free text, stdout/stderr, result data,
-hostname, or environment data. The reason is carried by
-`reason_code` alone.
+Parameter values are never logged, for any command, ever.
+Also never: error messages or free text, stdout/stderr,
+result data, hostname, secrets, or environment data.
+`parameter_names` are the sorted params-object keys (`[]`
+when params are not a JSON object); `parameters_sha256` is
+the lowercase hex SHA-256 of the exact raw params bytes.
+Caveat unchanged: that hash does not protect low-entropy
+values against dictionary attack by a reader of the log —
+the log file must stay restricted to the agent account.
+`command_id` is logged verbatim as requested (canonically
+escaped; embedded newlines/control characters cannot break
+the one-line invariant). Checkpoints, manifests and
+verifier output contain no parameter names/values or job
+identifiers beyond sequence numbers and hashes.
 
-- `parameter_names`: keys of the params JSON object, sorted
-  ascending (byte-wise), duplicates collapsed. If the raw params
-  are not a JSON object (invalid JSON, array, scalar — the
-  `parameters_invalid` cases), it is `[]`.
-- `parameters_sha256`: lowercase hex SHA-256 of the exact raw
-  params bytes received (whitespace and key order included — it
-  correlates the exact request; it is not a canonical form). Via
-  the CLI the raw bytes are the `--params` value, default `{}`.
-  Empty/whitespace-only params are normalised to `{}` before
-  validation, so through the runner the hash is of the effective
-  bytes and is never `""`.
+## Location, flags and permissions
 
-  Caveat: this hash does **not** protect low-entropy values
-  against dictionary attack by a reader of the log. Anyone who
-  can read the log can brute-force guessable parameter values
-  offline. That is another reason the log file must stay
-  restricted to the agent account (below).
+`sealrun run` accepts `--audit-log PATH`; the default is
+`<state-dir>/audit.log`. The head anchor is always the
+sibling `audit-head.json` (rule above). Parent-directory
+rule unchanged: a default-derived path creates the state
+directory `0700` if missing; an explicit `--audit-log`
+parent is never created. Files are created `0600` (Linux),
+never `O_TRUNC`, existing permissions never widened; a
+wider existing mode is reported at startup but does not by
+itself invalidate the chain. On Windows the files inherit
+the state directory's packaged ACL (agent Modify;
+[`docs/windows-packaging.md`](windows-packaging.md));
+`0600` mode bits are largely ignored there and nothing here
+claims otherwise. The chain detects tampering; it is not a
+substitute for permissions.
 
-- `command_id` is logged verbatim as requested, JSON-escaped by
-  the encoder (embedded newlines/control characters cannot break
-  the one-line invariant). No syntax validation or truncation is
-  added.
-
-## Location, flag and permissions
-
-`sealrun run` accepts `--audit-log PATH`. The default audit path
-is `<state-dir>/audit.log` (the `--state-dir` value or the OS
-default state directory; the file name comes from
-`paths.AuditLogFileName`). An explicit `--audit-log` wins over
-`--state-dir` for the log location (the state dir still holds
-the anti-rollback state). Empty, duplicated, unknown or
-value-less `--audit-log` is a usage error (exit 2, no file
-created). Help and version create no files.
-
-Parent-directory rule, exactly one case creates directories: if
-the audit path is default-derived (state-dir based, including an
-explicit `--state-dir`), the runner creates the state directory
-if missing with mode `0700` (`MkdirAll`) before opening. An
-existing directory's permissions are not changed. If
-`--audit-log` is given explicitly, nobody creates the parent —
-it must already exist (typo safety); a missing parent is
-`audit_unavailable`. The state directory is agent-owned space
-the agent may bootstrap; an explicit path is the
-administrator's exact instruction. On a stock Linux install,
-creating `/var/lib/sealrun` as a non-privileged user will
-normally fail until packaging pre-creates it — that failure is
-fail-closed by design, and `--state-dir` / `--audit-log` are the
-standalone escape hatch. There is never a fallback to a temp or
-home directory.
-
-File handling:
-
-- Opened `O_CREATE|O_APPEND|O_WRONLY`, mode `0600` at creation
-  (Linux). Never `O_TRUNC`; existing content is never rewritten.
-  Existing file permissions are not changed (no chmod).
-- Existing content is **not** parsed, validated, repaired or
-  truncated, however corrupt. Evidence is preserved; readers
-  skip unparseable lines.
-- Partial-tail isolation: at open, if the file is non-empty and
-  its last byte is not `\n` (crash mid-write), the first write
-  prepends a single `\n`, so the partial tail stays its own
-  unparseable line and the new entry is clean. This prefix
-  counts in the rotation size check. No other repair, ever.
-- Durability: `fsync` after every entry; a sync error is a write
-  failure. After creating the file or rotating, the parent
-  directory is synced best-effort on Linux (ignored on Windows;
-  directory-sync alone never fails an outcome).
-- Symlinks: no `O_NOFOLLOW` or symlink check in v0.1 (no portable
-  stdlib form; the state directory's ownership is the boundary,
-  packaging-phase). Documented, not improvised.
-
-**Windows honesty:** `0600` mode bits are largely ignored on
-Windows; the file inherits the parent directory's ACL.
-Restricting that ACL to the service account is packaging work
-(a later phase). Nothing here claims `0600` protection on
-Windows. On Linux the created file is `0600` and a created
-state directory is `0700`.
+One writer process owns the log (service mode); inter-
+process writing remains out of scope and the verifier
+detects the damage. Within a process one mutex serialises
+allocation, hashing, append, fsync, anchor update and
+rotation. Before appending, the writer checks the file
+still ends where it left it (size and last-entry hash
+against its in-memory head), so external truncation or
+appending during the run is detected at the next write.
 
 ## Rotation: exact algorithm and disk bound
 
-Checked **before** each write, under the log mutex, using the
-current file size from `Stat` (not a cached counter — external
-appends count) and the exact serialised entry length including
-the trailing LF (and the partial-tail prefix if pending):
+Unchanged trigger and steps from v1 (checked before each
+write under the mutex using `Stat` size; equality does not
+rotate; oversize single entries written whole, next write
+rotates; steps (a)–(g) delete-excess/close/delete-oldest/
+descending renames/active→`.1`/reopen `0600`/directory sync;
+retention by file count only; disk bound
+`max_size × (max_files + 1) + one entry`), with one
+addition: **the first entry of each fresh active file after
+rotation is a signed rotation checkpoint** whose
+`prev_hash` is the previous file's tail hash and whose
+`seq` continues the sequence; the triggering outcome entry
+follows it. If rotation crashes after the rename but
+before the checkpoint (empty active file, retained tail in
+`.1`), that is not corruption: the first entry written is
+that rotation checkpoint linking the `.1` tail (amendment
+G). Genesis is written only when no retained file has any
+entry. Verification reads the retained set oldest to newest
+(highest suffix first, then the active file) as one logical
+sequence; the oldest retained file normally begins with a
+rotation checkpoint pointing into a retention-deleted file
+— that signed checkpoint anchors the retained segment.
 
-- If `size == 0`: never rotate, even if the single entry exceeds
-  `max_size_bytes`. It is written whole: never split, truncated
-  or dropped. The next write rotates it away.
-- If `size > 0` and `size + entryLen > max_size_bytes`: rotate,
-  then write to the fresh file. Equality (`== max`) does not
-  rotate.
-- Rotation steps, in order: (a) delete any pre-existing
-  `<name>.<k>` with numeric `k > max_files` (config shrink since
-  last run; non-numeric suffixes such as `audit.log.bak` are not
-  ours — never touched); (b) close the active file (mandatory on
-  Windows: an open file cannot be renamed); (c) delete
-  `<name>.<max_files>` if present; (d) rename descending
-  `.(N-1) → .N`, …, `.1 → .2`, so no rename target exists
-  (Windows rename does not overwrite); (e) rename
-  `<name> → <name>.1`; (f) reopen `<name>` with
-  `O_CREATE|O_APPEND|O_WRONLY`, `0600`; (g) best-effort
-  directory sync (Linux). Missing intermediate files are fine.
-- Rotation failure at any step: the active path is reopened in
-  append mode so the log stays usable, and the write fails with
-  the `failed`/`audit_unavailable`/exit 1 semantics above. The
-  active log is never deleted or truncated to make room.
+## Clock skew
 
-Disk bound: total audit bytes ≤
-`max_size_bytes × (max_files + 1) + one entry`. (Each rotated
-file was once an active file bounded by the same rule; the
-`+ one entry` is the oversize-single-entry case.)
+`seq` is authoritative; `ts` is informational. The writer
+never refuses or rewrites for a backwards clock;
+`duration_ms` keeps its monotonic meaning clamped at 0.
+The verifier never fails for non-monotonic `ts`; it counts
+entries whose `ts` precedes their predecessor's as
+`clock_skew_warnings` in both output forms.
 
-Retention is by file count only: no age-based retention, no
-timestamps in rotated names, no compression. The roadmap's
-30-day retention example is **not** v0.1.
+## Verifier CLI (exact)
 
-Limits live in the policy file (the local administrator's veto
-surface the server cannot modify): optional `audit:
-{max_size_bytes, max_files}`, defaults 10485760 (10 MiB) and 5,
-bounds 65536..1073741824 and 1..50. See
-[`docs/policy.md`](policy.md). The catalogue can never widen,
-shrink or disable audit bounds.
+```text
+sealrun audit verify [--audit-log PATH] [--state-dir PATH] [--bundle PATH]
+                     [--expect-head SEQ:HASH] [--public-key PATH]... [--json]
+sealrun audit export --output PATH [--audit-log PATH] [--state-dir PATH]
+```
+
+`verify` without `--bundle` verifies the retained set for
+the resolved audit path (default `<state-dir>/audit.log`,
+honouring `--audit-log`/`--state-dir` exactly as `run`
+does), plus the sibling head anchor. `--bundle` verifies an
+export bundle instead and is mutually exclusive with
+`--audit-log`. `--expect-head SEQ:HASH` (canonical decimal
+seq, colon, 64 lowercase hex) asserts the verified head
+equals it exactly — the external-anchor check for tail
+truncation. `--public-key` may repeat (one file per
+generation, canonical form above); without it, local
+verification loads the current identity key plus every
+retired public-only record from `--state-dir` (helper log:
+the agent-readable helper public key). Unknown flags,
+malformed `--expect-head` and conflicting flags are usage
+errors, exit 2.
+
+Verification is read-only: it creates, modifies, rotates
+and deletes nothing (a missing anchor is reported via a
+valid result, never recreated), takes no blocking lock, and
+is safe against a live log with the documented caveat that
+a concurrently appended final line may report as a partial
+tail — re-running settles it. A partial final line in a
+quiescent log is chain-invalid. Verification is streaming:
+O(total bytes), constant memory beyond one line buffer
+capped at 1 MiB per line; lines over the cap are
+`schema_invalid`.
+
+Human success output is exactly, in order: `audit chain
+valid`, `entries: <count>`, `head_seq: <seq>`, `head_hash:
+<64 hex>`, `checkpoints: <signed>/<total> signed`,
+`clock_skew_warnings: <count>`, and when `--expect-head`
+matched, `expected_head: matched`. Failure is exactly one
+stderr line `audit chain invalid: <file> line <n> seq
+<seq>: <reason>`, exit 3, reason one of `hash_mismatch`,
+`prev_hash_mismatch`, `seq_gap`, `seq_duplicate`,
+`schema_invalid`, `checkpoint_signature_invalid`,
+`head_anchor_mismatch`, `expected_head_mismatch`,
+`partial_line`, `legacy_segment_mismatch`. Coordinates are
+pinned: `<file>` is the base name only, `<n>` the 1-based
+line in that file, `<seq>` the offending entry's seq when
+parseable, otherwise the expected next seq — specifically
+`seq_gap` reports the expected missing seq, `seq_duplicate`
+the duplicated seq, `partial_line`/unparseable
+`schema_invalid` the expected next seq,
+`head_anchor_mismatch` the anchor base name with line 0 and
+the anchor's seq, `expected_head_mismatch` the active base
+name with line 0 and the expected seq. A missing log or
+bundle is `audit chain invalid: <path>: not_found`, exit 3.
+Internal I/O failure unrelated to chain content is exit 1
+with the OS error on stderr. `--json` prints exactly one
+object with fields `valid`, `entries`, `head_seq`,
+`head_hash`, `checkpoints_signed`, `checkpoints_total`,
+`clock_skew_warnings`, and on failure additionally
+`failure` (`file`, `line`, `seq`, `reason`, same
+coordinates; `not_found` for a missing log/bundle with the
+path as given); exit codes are identical. For a copied or
+custom `--audit-log`, pick the keyring with `--public-key`
+files (the identity history is loaded from `--state-dir`,
+not from beside the copied log). No output form contains
+parameter names, values, job identifiers or entry content
+beyond sequence numbers and hashes.
+
+## Export bundle (exact)
+
+`sealrun audit export --output PATH` first verifies the
+retained set exactly as `verify` does (including the
+anchor) and refuses an invalid chain (exit 3, writing
+nothing) or an existing output path (exit 3, nothing
+overwritten). On success it writes one uncompressed tar
+(stdlib `archive/tar`) containing exactly: `manifest.json`,
+the retained audit files under their base names oldest to
+newest, and one `machine-public-keys/<signer_key_id>.pub`
+per public key that signed a retained checkpoint (current
+and retired alike; the manifest signer is included when the
+manifest is signed). The bundle is written to a temporary
+file in the output directory, fsynced, and installed
+without replacing an existing file, created Linux `0600`.
+Export appends nothing to the log.
+
+`manifest.json` is a DSSE envelope (`payloadType` exactly
+`application/vnd.sealrun.audit-export.v1+json`) whose
+payload is exactly `{format_version: 1, machine_id,
+exported_at, head_seq, head_hash, files: [{name, sha256,
+bytes, entries}], public_keys: [{signer_key_id, name,
+sha256}]}` with `public_keys` sorted by `signer_key_id` and
+`machine_id ""` before enrolment. It is signed by the
+machine identity when one exists (agent logs); a bundle for
+the *helper* log is necessarily unsigned because the agent
+can never hold the helper private key — the verifier
+reports it as an unsigned warning in the same way, and the
+bundled helper key still verifies every helper checkpoint.
+A manifest whose signature keyid selects no bundled key, or
+fails under it, is chain-invalid. Bundled keys are a
+convenience, not a trust root: compare their fingerprints
+with the enrolled machine identity and its retired
+generations out of band, because a bundle carrying its own
+keys proves consistency, not provenance, until that
+comparison is made.
+
+`verify --bundle` checks the manifest signature, every
+file hash and size, every bundled key against its manifest
+hash and `signer_key_id`, exact key-set membership (a
+missing key for a retained signed checkpoint, or a key no
+retained checkpoint used other than the manifest signer, is
+invalid), then the full chain selecting keys by
+`signer_key_id`, then `--expect-head`. Operators who need
+truncation evidence must export on a cadence and keep the
+bundles elsewhere; the document states the cadence
+obligation instead of implying the chain alone suffices.
+
+## Helper audit log (exact)
+
+The helper keeps its own chained log in the helper state
+location (`audit.log`): the merged 18 fields in order at
+`schema_version` 2 plus `seq`, `prev_hash`,
+`checkpoint_signature`, `entry_hash` appended in the same
+order as the agent (22 fields). Canonical bytes, hash,
+genesis, migration binding, rotation checkpoints, head
+anchor (sibling rule), empty-file and missing-anchor rules,
+empty-active-after-rotation-crash rule and detection limits
+are identical, applied to the helper schema. Intent and
+outcome entries chain like any others, so a dispatched
+operation's intent cannot be erased without breaking the
+outcome's link. Correlation is by `job_id` and
+`authorisation_id`. Rotation uses the agent log's size
+limit and retention count (10 MiB / 5 files; the helper has
+no policy file) with a signed rotation checkpoint first in
+each fresh file.
+
+**Helper checkpoint form.** `audit_id` generated as for
+other entries; `request_id`, `job_id`, `operation`,
+`service_name`, `authorisation_id`, `parameters_sha256`,
+`peer` all `""`; `command_id` the checkpoint kind;
+`catalogue_version` 0; `operator_key_id` the helper
+audit-signing fingerprint (the checkpoint signer field for
+checkpoint entries); `event` `audit_checkpoint`; `status
+success`; `reason_code ""`; `duration_ms 0`;
+`helper_version` current; then the four chain fields, the
+signature over the same DSSE PAE and payload type as agent
+checkpoints (payload key `helper_version`). A startup
+checkpoint is written once per helper start after chain
+verification, before accepting requests. Helper checkpoints
+are never unsigned.
+
+**Helper signing key and publication.** Generated on first
+helper start inside helper state (`audit-signing.key`,
+Linux `0600` in the helper-owned directory; the agent has
+no access to the private key). The public key is published
+atomically, in canonical form, at the agent-readable
+location: Linux `/var/lib/sealrun-helper-public/
+audit-public-key.pub` (directory `sealrun-helper:sealrun`
+`0750`, file `0640`), Windows
+`%ProgramData%\Sealrun\helper-public\audit-public-key.pub`
+(DACL: SYSTEM/Administrators full — the helper runs as
+LocalSystem — plus agent Read, no other ACE). Packaging
+creates the directory with exactly those ACLs, preserves it
+on upgrade, removes it only on purge. The helper verifies
+at every start that the published key matches its private
+key and republishes atomically if missing; a mismatched
+published key is an audit failure, never silently
+overwritten with a different key. The agent never writes
+the file. The fingerprint is reported at helper startup on
+stderr (`audit signing key_id <fingerprint>`) so an
+administrator can pin it out of band; the key attests only
+to helper audit heads and authorises nothing.
+`sealrun audit verify --audit-log <helper path>` takes the
+helper key from that location or from `--public-key` for a
+copied log; helper export bundles carry the helper key
+under `machine-public-keys/<signer_key_id>.pub` as agent
+bundles do.
+
+**Helper failure.** A chain that fails verification at
+helper startup, a published-key mismatch, or any audit
+write failure means the helper **exits 3** (before accepting
+requests at startup; immediately on a mid-run failure) and
+reports `audit_chain_invalid` in its own reporting. The
+agent therefore observes `helper_unavailable` — not
+`helper_rejected` — for a sensitive dispatch attempted
+while the helper is down for audit reasons, exactly as
+merged audit-failure behaviour presents. Read-only agent
+work that never touches the helper is unaffected. Recovery
+is the same administrator procedure under the helper
+account's layout. The one parameter value anywhere in
+either log remains the allowlisted `service_name` in the
+helper log.
+
+## Detection limits, stated honestly
+
+| Attack on retained history | Detected? |
+|---|---|
+| Edit any field of a retained entry | yes: `hash_mismatch` at that entry |
+| Delete, insert or reorder retained entries | yes: `seq_gap`, `seq_duplicate` or `prev_hash_mismatch` |
+| Rewrite a suffix and recompute every hash | yes, at the next signed checkpoint or head-anchor/export comparison; without any checkpoint, anchor or export covering the suffix, no — a recomputed chain is internally consistent, which is why checkpoints and exports exist |
+| Truncate the tail, no anchor or export held | **no**: the remaining prefix is a valid shorter chain; `verify` reports its true head, and only `--expect-head`, the head anchor or an export detects the loss |
+| Truncate the tail, head anchor intact | yes: `head_anchor_mismatch` at startup and in `verify` |
+| Delete whole retained files beyond rotation policy | indistinguishable from retention; the signed rotation checkpoint anchors what remains |
+| Tamper before the migration checkpoint | no, in principle; migration binds the bytes it found |
+| Attacker holds the machine identity key and all log copies | no local mechanism detects this; the defence is key protection, exported bundles held elsewhere, and permissions |
+| Checkpoint signed by a retired generation whose public record was deleted | `checkpoint_signature_invalid` (unknown `signer_key_id`); retired public-only records are part of the evidence and must be retained/exported |
+| External modification detected mid-run after a sensitive dispatch | admission stops and the sensitive result is held, but an in-flight `service.restart` may already have completed: detection after dispatch cannot retroactively cancel it |
 
 ## Limitations (stated plainly)
 
-- **No hash chain, no tamper-evidence.** Entries are plain JSONL.
-  Nothing detects an attacker who can rewrite the file; the log
-  is protected only by filesystem permissions/ACLs, and is not
-  tamper-proof against the agent account itself or a local
-  administrator.
-- **Crash gap:** if the process dies mid-execution (kill, power
-  loss) before the completion write, that outcome has no entry.
-  Entries are fsynced when written, so a completed write
-  survives, but there is no started-entry to reconcile against
-  afterwards.
-- **Inter-process concurrency is out of scope in v0.1:** two
-  `sealrun` processes appending/rotating the same file can
-  interleave or lose entries on rotation (append atomicity is
-  not guaranteed on Windows). There is deliberately no lock file
-  (stale-lock denial of service is worse). Standalone use is
-  single-invocation; service mode will own the file exclusively.
-  Within one process, one mutex serialises all writes and
-  rotations on the shared log.
-- **No reading/query command:** v0.1 writes only. Operators read
-  the file with standard tools; there is no `sealrun audit`
-  subcommand, no remote shipping, syslog, journald or Windows
-  Event Log integration.
+- A truncated prefix with no anchor anywhere is a valid
+  chain; `verify` reports its true head. Export on a
+  cadence if truncation evidence matters.
+- Crash gap unchanged: dying mid-execution before the
+  completion write leaves no entry for that outcome
+  (entries are fsynced when written; there is no
+  started-entry to reconcile against).
+- Inter-process concurrency is out of scope: two processes
+  appending/rotating one file can interleave or lose
+  entries; service mode owns the file exclusively and the
+  verifier detects the damage. There is no lock file.
+- An older (v1) binary meeting a v2 log rejects
+  `schema_version` 2 with its existing `audit_unavailable`
+  behaviour — fail-closed, documented, never a mixed-version
+  log written by two generations. A v1 entry after the
+  migration checkpoint is chain-invalid.
+- No remote shipping, syslog, Event Log or journald
+  integration, and no server-side audit ingestion: the log
+  stays local and the export bundle is carried by the
+  administrator. There is no per-entry signature, Merkle
+  tree or timestamping authority, by design.
 
 ## Reading the log
 
 With standard tools, e.g. one compact object per line:
-
-```bash
-jq -c . audit.log
-```
-
-Corrupt or partial lines are preserved evidence, not repaired:
-readers must skip unparseable lines rather than treating them as
-entries, and must not assume the file ends with a complete line
-after a crash.
+`jq -c . audit.log` — or, pinned and complete,
+`sealrun audit verify` (see above). Corrupt or partial
+lines are preserved evidence under the recovery procedure,
+not repaired by the agent.

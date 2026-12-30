@@ -41,6 +41,8 @@ const usageText = `Usage: sealrun [--help|--version]
        sealrun identity show [--config PATH] [--state-dir PATH]
        sealrun enrol (--token-file PATH | --token-stdin) [--config PATH] [--state-dir PATH] [--force-reenrol]
        sealrun serve [--config PATH]
+       sealrun audit verify [--audit-log PATH] [--state-dir PATH] [--bundle PATH] [--expect-head SEQ:HASH] [--public-key PATH]... [--json]
+       sealrun audit export --output PATH [--audit-log PATH] [--state-dir PATH]
 
 Sealrun agent — standalone v0.1 development build
 
@@ -101,6 +103,17 @@ Serve (foreground; heartbeat, catalogue sync and job execution):
   operator terminal) runs the process. SIGINT/SIGTERM shut it
   down cleanly (exit 0). Stdout stays empty; lifecycle lines go
   to stderr.
+
+Audit log verification and export (local only, read-only verify):
+  sealrun audit verify [--audit-log PATH] [--state-dir PATH] [--bundle PATH] [--expect-head SEQ:HASH] [--public-key PATH]... [--json]
+  Verify the audit hash chain (retained set or export bundle)
+  with streaming checks and exact output/exit codes (0 valid,
+  3 chain invalid, 2 usage, 1 internal I/O). Verification
+  creates and modifies nothing.
+  sealrun audit export --output PATH [--audit-log PATH] [--state-dir PATH]
+  Verify, then write a signed export bundle (manifest, retained
+  files, checkpoint public keys) atomically; refuses an
+  invalid chain or an existing output path, writing nothing.
 `
 
 // RunFlagNames are the only flags accepted by the run grammar.

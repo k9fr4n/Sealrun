@@ -77,7 +77,18 @@ candidate is proven by a heartbeat over a fresh mTLS
 connection, then `current.json` is replaced atomically (the
 single commit point), then the client/signer pair swaps
 atomically. The previous generation is deleted at the earlier
-of its certificate expiry and 24 hours after the swap.
+of its certificate expiry and 24 hours after the swap. Before
+that destruction, a **public-only record** of its key is kept
+in `<state>/identity/retired-public-keys/<keyid>.pub`
+(canonical base64 form, no private material) so audit
+checkpoints it signed stay verifiable indefinitely: the
+audit verifier selects each checkpoint's key by
+`signer_key_id` from the current key plus all retired
+records, and export bundles carry every key that signed a
+retained checkpoint (see [`docs/audit-log.md`](audit-log.md)).
+Deleting a retired record is detectable as an unknown
+signer; records are evidence and must be retained/exported
+with the log.
 
 Operational duties:
 

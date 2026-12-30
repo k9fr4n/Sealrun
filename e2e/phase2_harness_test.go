@@ -554,6 +554,9 @@ func (ag *p2Agent) auditEntries() []auditEntryBody {
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
 			continue
 		}
+		if e.Event == "audit_checkpoint" {
+			continue // phase-3 chain checkpoints: outcome readers skip them
+		}
 		out = append(out, e)
 	}
 	return out
@@ -580,7 +583,7 @@ func auditMatching(entries []auditEntryBody, pred func(auditEntryBody) bool) []a
 }
 
 // assertAuditWellFormed verifies every audit line carries exactly
-// the 14 pinned keys in order (final assertions only, after the
+// the 18 pinned keys in order (final assertions only, after the
 // lines are complete).
 func (ag *p2Agent) assertAuditWellFormed() {
 	ag.t.Helper()
@@ -595,7 +598,7 @@ func (ag *p2Agent) assertAuditWellFormed() {
 			continue
 		}
 		if len(keys) != len(pinnedAuditKeys) {
-			ag.t.Errorf("%s: audit line %d has %d keys %q, want the 14 pinned keys", ag.t.Name(), i, len(keys), keys)
+			ag.t.Errorf("%s: audit line %d has %d keys %q, want the 18 pinned keys", ag.t.Name(), i, len(keys), keys)
 			continue
 		}
 		for j := range keys {

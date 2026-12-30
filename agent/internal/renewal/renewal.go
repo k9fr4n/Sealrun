@@ -457,6 +457,14 @@ func (m *Manager) attempt(ctx context.Context, gen identity.Generation, now time
 	if m.revocationGuard != nil && m.revocationGuard(canonicalSerialOf(leaf.SerialNumber), oldID.MachineID) {
 		return rollback(rejection.CodeCertificateRevoked)
 	}
+	// Amendment A (audit-log protection): persist the outgoing
+	// generation's public-only record before the commit point,
+	// so checkpoints it signed stay verifiable after the
+	// private key is destroyed at retirement. Failure rolls
+	// back before anything is committed.
+	if err := identity.RecordRetiredPublicKey(m.stateDir, gen.Identity.PublicKey); err != nil {
+		return rollback(rejection.CodeIdentityInvalid)
+	}
 	prev := gen.Number
 	cur := identity.CurrentFor(candidateN, newKeyID, leaf, keyPEM, canonicalCertPEM([]*x509.Certificate{leaf}), chainPEM, &prev, &retireAfter)
 	if err := identity.CommitCurrent(m.stateDir, cur); err != nil {
@@ -505,6 +513,16 @@ func (m *Manager) sweepRetirement() {
 	signer := ""
 	if gen.PreviousPublicKey != nil {
 		signer = trustanchor.RawKeyID(gen.PreviousPublicKey)
+	}
+	// Amendment A: the public-only record was persisted at
+	// swap time; persist again (idempotent) in case the swap
+	// predates it, and never destroy the private key without
+	// a record in place.
+	if len(gen.PreviousPublicKey) == ed25519.PublicKeySize {
+		if err := identity.RecordRetiredPublicKey(m.stateDir, gen.PreviousPublicKey); err != nil {
+			m.logLine("identity retirement failed (identity_invalid)")
+			return
+		}
 	}
 	if err := identity.DeleteGeneration(m.stateDir, prevN); err != nil {
 		m.logLine("identity retirement failed (identity_invalid)")
@@ -837,7 +855,7 @@ func (m *Manager) writeAudit(event, signerKeyID string, success bool, code strin
 		code = ""
 	}
 	ev := audit.Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               m.nowFn().UTC().Format(time.RFC3339Nano),
 		JobID:            "",
 		Event:            event,

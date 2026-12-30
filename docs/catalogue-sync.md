@@ -408,7 +408,7 @@ pins a channel for it.
 
 ## Audit behaviour (exact)
 
-- Existing 14-field JSONL schema, unchanged, no new fields.
+- The JSONL audit schema (version 2 with the phase-3 hash chain; see [`docs/audit-log.md`](audit-log.md)); this sibling adds no fields.
 - Exactly one rejection entry per rejected catalogue attempt
   (including startup-load rejection and install-after-acceptance
   failure). Shape: `event: "rejection"`, `job_id: ""`,

@@ -493,6 +493,9 @@ func readAuditLines(t *testing.T, path string) []auditLine {
 		if err := json.Unmarshal([]byte(line), &entry); err != nil {
 			t.Fatalf("audit line does not parse: %v (%q)", err, line)
 		}
+		if entry.Event == "audit_checkpoint" {
+			continue // phase-3 genesis/checkpoints: outcome counting skips them
+		}
 		out = append(out, entry)
 	}
 	return out

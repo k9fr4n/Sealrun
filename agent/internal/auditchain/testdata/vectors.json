@@ -1,0 +1,78 @@
+[
+ {
+  "name": "basic",
+  "values": {
+   "schema_version": 2,
+   "ts": "2026-12-28T20:15:04.123456789Z",
+   "job_id": "3f6b0f5e-1234-4abc-8def-0123456789ab",
+   "event": "execution",
+   "command_id": "system.info",
+   "catalogue_version": 2,
+   "signer_key_id": "9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f",
+   "parameter_names": [],
+   "parameters_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "status": "success",
+   "reason_code": "",
+   "exit_code": 0,
+   "duration_ms": 7,
+   "agent_version": "0.1.0-dev",
+   "seq": 2,
+   "prev_hash": "abababababababababababababababababababababababababababababababab",
+   "checkpoint_signature": ""
+  },
+  "canonical": "{\"schema_version\":2,\"ts\":\"2026-12-28T20:15:04.123456789Z\",\"job_id\":\"3f6b0f5e-1234-4abc-8def-0123456789ab\",\"event\":\"execution\",\"command_id\":\"system.info\",\"catalogue_version\":2,\"signer_key_id\":\"9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f\",\"parameter_names\":[],\"parameters_sha256\":\"44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\",\"status\":\"success\",\"reason_code\":\"\",\"exit_code\":0,\"duration_ms\":7,\"agent_version\":\"0.1.0-dev\",\"seq\":2,\"prev_hash\":\"abababababababababababababababababababababababababababababababab\",\"checkpoint_signature\":\"\"}",
+  "entry_hash": "d824b7586cbb5064a5c00310d013d510578be0ff734707690a3b3ce6b4b64a37"
+ },
+ {
+  "name": "special_chars",
+  "values": {
+   "schema_version": 2,
+   "ts": "2026-12-28T20:15:04.123456789Z",
+   "job_id": "3f6b0f5e-1234-4abc-8def-0123456789ab",
+   "event": "execution",
+   "command_id": "a\"b\\c\td\u0001é<>& ",
+   "catalogue_version": 2,
+   "signer_key_id": "9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f",
+   "parameter_names": [
+    "a<b",
+    "x\ty",
+    "é"
+   ],
+   "parameters_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "status": "success",
+   "reason_code": "",
+   "exit_code": 0,
+   "duration_ms": 7,
+   "agent_version": "0.1.0-dev",
+   "seq": 7,
+   "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+   "checkpoint_signature": ""
+  },
+  "canonical": "{\"schema_version\":2,\"ts\":\"2026-12-28T20:15:04.123456789Z\",\"job_id\":\"3f6b0f5e-1234-4abc-8def-0123456789ab\",\"event\":\"execution\",\"command_id\":\"a\\\"b\\\\c\\u0009d\\u0001é<>& \",\"catalogue_version\":2,\"signer_key_id\":\"9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f\",\"parameter_names\":[\"a<b\",\"x\\u0009y\",\"é\"],\"parameters_sha256\":\"44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\",\"status\":\"success\",\"reason_code\":\"\",\"exit_code\":0,\"duration_ms\":7,\"agent_version\":\"0.1.0-dev\",\"seq\":7,\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"checkpoint_signature\":\"\"}",
+  "entry_hash": "b6db99babe52f3d8bc73928cc2100b50148df2396d03aa8d62b40621fe25b47a"
+ },
+ {
+  "name": "checkpoint_blanked_signature",
+  "values": {
+   "schema_version": 2,
+   "ts": "2026-12-28T20:15:04.123456789Z",
+   "job_id": "",
+   "event": "audit_checkpoint",
+   "command_id": "audit.checkpoint.genesis",
+   "catalogue_version": 0,
+   "signer_key_id": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+   "parameter_names": [],
+   "parameters_sha256": "",
+   "status": "success",
+   "reason_code": "",
+   "exit_code": 0,
+   "duration_ms": 0,
+   "agent_version": "0.1.0-dev",
+   "seq": 1,
+   "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+   "checkpoint_signature": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"
+  },
+  "canonical": "{\"schema_version\":2,\"ts\":\"2026-12-28T20:15:04.123456789Z\",\"job_id\":\"\",\"event\":\"audit_checkpoint\",\"command_id\":\"audit.checkpoint.genesis\",\"catalogue_version\":0,\"signer_key_id\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"parameter_names\":[],\"parameters_sha256\":\"\",\"status\":\"success\",\"reason_code\":\"\",\"exit_code\":0,\"duration_ms\":0,\"agent_version\":\"0.1.0-dev\",\"seq\":1,\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"checkpoint_signature\":\"\"}",
+  "entry_hash": "c106a0812a104a8a42143895146ecc2ab7e5d3edce5e8facfd3f167d7ea95866"
+ }
+]

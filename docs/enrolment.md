@@ -342,9 +342,9 @@ is `identity_invalid`, fail-closed, never auto-repaired or
 auto-deleted — inspect first, then `--force-reenrol` (valid
 identity) or manual removal while unenrolled server-side.
 
-## Audit (extended, schema unchanged)
+## Audit (extended)
 
-The 14-field JSONL schema and `schema_version: 1` are unchanged;
+The JSONL audit schema is version 2 with the phase-3 hash chain; enrolment adds no fields;
 the `event` enum gains exactly `enrolment_success` and
 `enrolment_failure` (see [`docs/audit-log.md`](audit-log.md)).
 Enrolment entries carry `job_id: ""`, `command_id: ""`,

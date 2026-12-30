@@ -693,6 +693,11 @@ func readAuditEvents(t *testing.T, path string) []audit.Event {
 		if err := json.Unmarshal(line, &ev); err != nil {
 			t.Fatalf("audit line does not parse: %v\nline: %q", err, line)
 		}
+		if ev.Event == audit.EventAuditCheckpoint {
+			// Phase-3 chain checkpoint (genesis et al.):
+			// these tests count outcome entries.
+			continue
+		}
 		events = append(events, ev)
 	}
 	return events
@@ -700,8 +705,8 @@ func readAuditEvents(t *testing.T, path string) []audit.Event {
 
 func assertAuditShape(t *testing.T, ev audit.Event, wantCode string, wantVersion uint64, wantSigner string) {
 	t.Helper()
-	if ev.SchemaVersion != 1 || ev.Event != audit.EventRejection || ev.Status != "rejected" {
-		t.Errorf("event shape = %+v, want schema1 rejection/rejected", ev)
+	if ev.SchemaVersion != 2 || ev.Event != audit.EventRejection || ev.Status != "rejected" {
+		t.Errorf("event shape = %+v, want schema2 rejection/rejected", ev)
 	}
 	if ev.JobID != "" || ev.CommandID != "" || ev.ParametersSHA256 != "" || len(ev.ParameterNames) != 0 {
 		t.Errorf("empty shape fields = job %q cmd %q params %q names %v, want empty", ev.JobID, ev.CommandID, ev.ParametersSHA256, ev.ParameterNames)

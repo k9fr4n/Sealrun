@@ -35,6 +35,10 @@ func ProductionConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	publicKeyPath, err := paths.HelperPublicKeyPath()
+	if err != nil {
+		return nil, err
+	}
 	agentUser, err := user.Lookup("sealrun")
 	if err != nil {
 		return nil, fmt.Errorf("agent account sealrun cannot be resolved")
@@ -68,6 +72,7 @@ func ProductionConfig() (*Config, error) {
 		AllowlistPath:           filepath.Join(configDir, paths.HelperAllowlistFileName),
 		StatePath:               filepath.Join(stateDir, paths.HelperStateFileName),
 		AuditPath:               filepath.Join(stateDir, paths.HelperAuditFileName),
+		AuditPublicKeyPath:      publicKeyPath,
 		SocketPath:              socketPath,
 		AgentUID:                uint32(agentUID),
 		AgentGID:                uint32(agentGID),

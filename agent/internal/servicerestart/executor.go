@@ -78,6 +78,14 @@ type Config struct {
 	// cannot audit a sensitive operation must not perform
 	// one).
 	AuditCheck func() error
+	// OnChainInvalid, when set, is called when the audit
+	// chain is detected invalid at the pre-dispatch gate, at
+	// result audit time, or on a refusal append (phase 3):
+	// the caller stops admission and exits serve fail-closed.
+	// The job is never dispatched on a chain-invalid gate and
+	// its result is held, never transmitted, on a
+	// chain-invalid outcome append.
+	OnChainInvalid func()
 	// Enqueue, when set, queues the terminal record for signed
 	// result transmission after its audit entry. A nil Enqueue
 	// leaves the result pending in its record for startup
@@ -140,6 +148,12 @@ func New(cfg Config) (*Executor, error) {
 }
 
 func (e *Executor) now() time.Time { return e.cfg.Now() }
+
+func (e *Executor) chainBroken() {
+	if e.cfg.OnChainInvalid != nil {
+		e.cfg.OnChainInvalid()
+	}
+}
 
 func (e *Executor) logLine(message string) {
 	fmt.Fprintf(e.cfg.Stderr, "sealrun serve: %s\n", message)
@@ -226,6 +240,17 @@ func (e *Executor) ReceiveSensitive(ctx context.Context, job operatorauth.Verifi
 	// state; the helper is never contacted.
 	if e.cfg.AuditCheck != nil {
 		if aerr := e.cfg.AuditCheck(); aerr != nil {
+			if audit.IsChainInvalid(aerr) {
+				// Phase 3: admitted while valid, not yet
+				// dispatched, chain now invalid: never
+				// dispatch, never mark an intent, never
+				// fabricate a result. The record stays
+				// non-terminal for startup recovery after
+				// the administrator procedure.
+				e.logLine(fmt.Sprintf("sensitive job %s refused before dispatch (audit_chain_invalid)", job.JobID))
+				e.chainBroken()
+				return rejection.New(rejection.CodeAuditChainInvalid, "audit log chain is invalid: sensitive dispatch refused")
+			}
 			if ierr := e.cfg.Store.MarkDispatchIntent(job.JobID); ierr != nil {
 				e.logLine(fmt.Sprintf("sensitive job %s deferred (job_state_invalid)", job.JobID))
 				return ierr
@@ -387,7 +412,7 @@ func (e *Executor) finish(ctx context.Context, job operatorauth.VerifiedSensitiv
 		durationMs = 0
 	}
 	ev := audit.Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               finished.UTC().Format(time.RFC3339Nano),
 		JobID:            job.JobID,
 		Event:            event,
@@ -404,6 +429,21 @@ func (e *Executor) finish(ctx context.Context, job operatorauth.VerifiedSensitiv
 	}
 	auditOK := true
 	if err := e.cfg.AuditWrite(ev); err != nil {
+		if audit.IsChainInvalid(err) {
+			// Phase 3 held result: the chain is invalid, so
+			// the result is held in job state — not
+			// transmitted, not discarded, not marked
+			// transmitted — and admission stops. After the
+			// administrator recovery and a verifying
+			// startup, existing job-state rules handle it
+			// before any new sensitive admission; an
+			// in-flight restart may already have completed
+			// (detection after dispatch cannot retroactively
+			// cancel it).
+			e.logLine(fmt.Sprintf("audit_chain_invalid for job %s; sensitive result held", job.JobID))
+			e.chainBroken()
+			return nil
+		}
 		// The terminal record is durable; startup recovery
 		// reconstructs the missing entry exactly once. The
 		// result is still enqueued below (pending in its
@@ -451,7 +491,7 @@ func (e *Executor) persistTerminal(ctx context.Context, jobID string, result job
 // parameter values; a write failure is logged only.
 func (e *Executor) auditRefusal(job operatorauth.VerifiedSensitive, started time.Time, code string) {
 	ev := audit.Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               e.now().UTC().Format(time.RFC3339Nano),
 		JobID:            job.JobID,
 		Event:            audit.EventRejection,
@@ -467,6 +507,11 @@ func (e *Executor) auditRefusal(job operatorauth.VerifiedSensitive, started time
 		AgentVersion:     e.cfg.AgentVersion,
 	}
 	if err := e.cfg.AuditWrite(ev); err != nil {
+		if audit.IsChainInvalid(err) {
+			e.logLine("audit_chain_invalid (sensitive admission refusal could not be recorded)")
+			e.chainBroken()
+			return
+		}
 		e.logLine("audit_unavailable (sensitive admission refusal could not be recorded)")
 	}
 }

@@ -23,15 +23,18 @@ package helper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/k9fr4n/sealrun/agent/internal/auditchain"
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
 	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
@@ -62,6 +65,12 @@ type Config struct {
 	StatePath string
 	// AuditPath is the append-only JSONL audit log.
 	AuditPath string
+	// AuditPublicKeyPath is where the helper publishes its
+	// audit-signing public key for the agent to read
+	// (production: paths.HelperPublicKeyPath). Empty derives
+	// audit-public-key.pub beside the audit log's directory
+	// (tests).
+	AuditPublicKeyPath string
 	// CreateStateMissing seeds an empty state file when
 	// missing (internal constructors/tests only; production
 	// passes false).
@@ -140,8 +149,10 @@ type Server struct {
 	// set (issue #45 amendment D), loaded once at startup.
 	mirrorSet verify.EntrySet
 
-	broken bool // audit/state failure: stop accepting
-	done   chan struct{}
+	broken     bool // audit/state failure: stop accepting
+	brokenErr  error
+	auditKeyFP string
+	done       chan struct{}
 
 	closing atomic.Bool // Close requested: Accept errors are terminal
 }
@@ -149,6 +160,43 @@ type Server struct {
 // ErrAuditBroken reports that the helper stopped accepting
 // because its audit log (or state persistence) failed.
 var ErrAuditBroken = fmt.Errorf("helper: audit or state failure; stopping")
+
+// markBroken records the first audit/state failure and stops
+// the server accepting new requests.
+func (s *Server) markBroken(err error) {
+	if !s.broken {
+		s.broken = true
+		s.brokenErr = err
+	}
+}
+
+// AuditKeyFingerprint returns the helper audit-signing key
+// fingerprint established at startup ("" before NewServer
+// completes the audit step).
+func (s *Server) AuditKeyFingerprint() string {
+	return s.auditKeyFP
+}
+
+// brokenDetail renders the recorded failure for the exit-3
+// path: a chain failure carries audit_chain_invalid with
+// coordinates; anything else is the merged generic line.
+func (s *Server) brokenDetail() string {
+	if ce := auditchain.AsError(s.brokenErr); ce != nil {
+		return fmt.Sprintf("audit_chain_invalid: %s line %d seq %d: %s", ce.File, ce.Line, ce.Seq, ce.Reason)
+	}
+	return "audit or state failure; stopping"
+}
+
+// helperExitCode maps a Serve error to the process exit
+// code: an audit/state break exits 3 (phase 3: the agent
+// observes helper_unavailable for dispatches attempted while
+// the helper is down); other errors exit 1.
+func helperExitCode(err error) int {
+	if errors.Is(err, ErrAuditBroken) {
+		return 3
+	}
+	return 1
+}
 
 // NewServer runs the pinned startup self-checks in order and,
 // on success, creates the endpoint:
@@ -232,17 +280,43 @@ func NewServer(cfg Config) (*Server, error) {
 			s.mirrorSet = set
 		}
 	}
-	audit, err := openAuditLog(cfg.AuditPath)
+	// Phase-3 helper audit signing key: load or generate it
+	// in helper state and publish the public key at the
+	// agent-readable location (mismatch fails closed below).
+	stateDir := filepath.Dir(cfg.StatePath)
+	pubPath := cfg.AuditPublicKeyPath
+	if pubPath == "" {
+		pubPath = filepath.Join(stateDir, "audit-public-key.pub")
+	}
+	priv, pub, fp, kerr := loadOrCreateAuditSigningKey(stateDir, pubPath)
+	if kerr != nil {
+		return nil, fmt.Errorf("startup check failed (audit): %v", kerr)
+	}
+	audit, err := openAuditLog(cfg.AuditPath, priv, pub, s.nowFn)
 	if err != nil {
 		return nil, fmt.Errorf("startup check failed (audit): %v", err)
 	}
 	s.audit = audit
+	s.auditKeyFP = fp
 	listener, err := s.listenEndpoint()
 	if err != nil {
 		_ = audit.Close()
 		return nil, fmt.Errorf("startup check failed (endpoint): %v", err)
 	}
 	s.listener = listener
+	// One startup checkpoint per helper start, after chain
+	// verification and before accepting requests (genesis
+	// first on a fresh log). Written only after the endpoint
+	// bound successfully: a second instance failing here has
+	// written nothing to the shared log.
+	if err := audit.WriteCheckpoint(auditchain.CheckpointStartup); err != nil {
+		_ = listener.Close()
+		_ = audit.Close()
+		return nil, fmt.Errorf("startup check failed (audit): %v", err)
+	}
+	if s.stderr != nil {
+		fmt.Fprintf(s.stderr, "sealrun-helper: audit signing key_id %s\n", fp)
+	}
 	return s, nil
 }
 
@@ -411,8 +485,12 @@ func runHelper(parentCtx context.Context, stdout, stderr io.Writer, markRunning 
 	winservice.LogEvent("SealrunHelper", 2000, winservice.EventInfo, "started")
 	if err := server.Serve(ctx); err != nil {
 		winservice.LogEvent("SealrunHelper", 2003, winservice.EventWarning, "degraded")
+		if errors.Is(err, ErrAuditBroken) {
+			fmt.Fprintf(stderr, "sealrun-helper: %s\n", server.brokenDetail())
+			return helperExitCode(err)
+		}
 		fmt.Fprintf(stderr, "sealrun-helper: %v\n", err)
-		return 1
+		return helperExitCode(err)
 	}
 	winservice.LogEvent("SealrunHelper", 2001, winservice.EventInfo, "stopped")
 	return 0

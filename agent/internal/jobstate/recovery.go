@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/k9fr4n/sealrun/agent/internal/auditchain"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 )
 
@@ -136,7 +137,7 @@ func (s *Store) Recover(cfg RecoveryConfig) error {
 		}
 		s.replaceLocked(clone, size)
 		entry := DeliveryAudit{
-			SchemaVersion:    1,
+			SchemaVersion:    2,
 			TS:               nowRaw.UTC().Format(time.RFC3339Nano),
 			JobID:            clone.JobID,
 			Event:            "execution",
@@ -152,6 +153,14 @@ func (s *Store) Recover(cfg RecoveryConfig) error {
 			AgentVersion:     cfg.AgentVersion,
 		}
 		if aerr := cfg.Append(entry); aerr != nil {
+			// Phase 3: a broken audit chain propagates
+			// typed so startup refuses
+			// audit_chain_invalid and never appends
+			// onto it; other failures keep the merged
+			// audit_unavailable mapping.
+			if auditchain.IsInvalid(aerr) {
+				return aerr
+			}
 			return rejection.New(rejection.CodeAuditUnavailable, "audit log is unavailable")
 		}
 		if ferr := s.markAuditRecordedLocked(clone.JobID); ferr != nil {
@@ -168,6 +177,9 @@ func (s *Store) Recover(cfg RecoveryConfig) error {
 		if !found[current.JobID] {
 			entry := reconstructEntry(current, s.now(), cfg.AgentVersion)
 			if aerr := cfg.Append(entry); aerr != nil {
+				if auditchain.IsInvalid(aerr) {
+					return aerr
+				}
 				return rejection.New(rejection.CodeAuditUnavailable, "audit log is unavailable")
 			}
 		}
@@ -233,7 +245,7 @@ func reconstructEntry(rec *Record, nowRaw time.Time, agentVersion string) Delive
 		finishedStr = *rec.FinishedAt
 	}
 	return DeliveryAudit{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               nowRaw.UTC().Format(time.RFC3339Nano),
 		JobID:            rec.JobID,
 		Event:            event,

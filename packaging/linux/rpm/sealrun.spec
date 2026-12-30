@@ -68,7 +68,7 @@ cp -a %{_sourcedir}/payload/. %{buildroot}/
 # through this volatile /run file and is truncated by %post
 # after use (/run is cleared at reboot).
 _snap=""
-for _d in /etc/sealrun /etc/sealrun/trust /etc/sealrun-helper /var/lib/sealrun /var/lib/sealrun-helper /run/sealrun-helper; do
+for _d in /etc/sealrun /etc/sealrun/trust /etc/sealrun-helper /var/lib/sealrun /var/lib/sealrun-helper /var/lib/sealrun-helper-public /run/sealrun-helper; do
     if [ -d "$_d" ]; then
         _m=$(stat -c %a "$_d" 2>/dev/null || true)
         if [ -n "$_m" ]; then
@@ -190,6 +190,7 @@ run_tmpfiles() {
         ensure_dir /etc/sealrun-helper root sealrun-helper 0750
         ensure_dir /var/lib/sealrun sealrun sealrun 0700
         ensure_dir /var/lib/sealrun-helper sealrun-helper sealrun-helper 0700
+        ensure_dir /var/lib/sealrun-helper-public sealrun-helper sealrun 0750
         ensure_dir /run/sealrun-helper sealrun-helper sealrun 0710
     fi
     # Restore modes tightened below the pins (snapshotted by
@@ -222,6 +223,9 @@ run_tmpfiles() {
                 ;;
             /run/sealrun-helper)
                 _pinned=0710
+                ;;
+            /var/lib/sealrun-helper-public)
+                _pinned=0750
                 ;;
             *)
                 continue
@@ -361,6 +365,7 @@ exit 0
 %attr(0750,root,sealrun-helper) %dir /etc/sealrun-helper
 %attr(0700,sealrun,sealrun) %dir /var/lib/sealrun
 %attr(0700,sealrun-helper,sealrun-helper) %dir /var/lib/sealrun-helper
+%attr(0750,sealrun-helper,sealrun) %dir /var/lib/sealrun-helper-public
 
 %changelog
 * Wed Dec 30 2026 Sealrun packagers - %{version}-%{release}

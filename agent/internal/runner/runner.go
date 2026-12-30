@@ -25,6 +25,7 @@ package runner
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -43,6 +44,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
+	"github.com/k9fr4n/sealrun/agent/internal/identity"
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/policy"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
@@ -139,6 +141,7 @@ var fixedMessages = map[string]string{
 	rejection.CodeExecutionTimeout:             "command execution timed out",
 	rejection.CodeOutputTooLarge:               "command output exceeds the local policy limit",
 	rejection.CodeAuditUnavailable:             "audit log is unavailable",
+	rejection.CodeAuditChainInvalid:            "audit log chain is invalid",
 	rejection.CodeJobStateInvalid:              "job state is invalid",
 	rejection.CodeTrustAnchorRevoked:           "signer key is revoked",
 	rejection.CodeCertificateRevoked:           "certificate is revoked",
@@ -347,7 +350,26 @@ func (r *Runner) ensureAuditLog() (auditWriter, error) {
 			return nil, err
 		}
 	}
-	log, err := audit.Open(path, audit.DefaultConfig())
+	stateDirForIdentity := r.cfg.StateDir
+	if stateDirForIdentity == "" {
+		stateDirForIdentity = filepath.Dir(path)
+	}
+	// Phase-3 audit chain: open verifies the retained chain
+	// (fail-closed before execution), genesis/checkpoints
+	// sign with the identity loaded from the state directory
+	// when one exists (unsigned before enrolment otherwise).
+	log, err := audit.OpenWithOptions(path, audit.DefaultConfig(), audit.OpenOptions{
+		Keys: identity.PublicKeyHistory(stateDirForIdentity),
+		ReloadSigner: func() (ed25519.PrivateKey, string, bool) {
+			id, lerr := identity.Load(stateDirForIdentity)
+			if lerr != nil {
+				return nil, "", false
+			}
+			return id.PrivateKey, id.Fingerprint, true
+		},
+		AgentVersion: r.agentVersion(),
+		Now:          r.cfg.Now,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -419,7 +441,15 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 	// precedence over every other rejection.
 	auditLog, auditOpenErr := r.ensureAuditLog()
 	if auditOpenErr != nil {
-		finished, _ := r.finishWithRaw(res, started, rawStarted, r.rawNow(), "rejected", 3, rejection.CodeAuditUnavailable)
+		// Broken chain at open is audit_chain_invalid (phase 3
+		// fail-closed); every other open failure keeps the
+		// merged audit_unavailable mapping. Either way:
+		// rejected/exit 3, nothing executes, no entry.
+		code := rejection.CodeAuditUnavailable
+		if audit.IsChainInvalid(auditOpenErr) {
+			code = rejection.CodeAuditChainInvalid
+		}
+		finished, _ := r.finishWithRaw(res, started, rawStarted, r.rawNow(), "rejected", 3, code)
 		return finished
 	}
 	// finalize builds the envelope and the audit entry from the
@@ -443,7 +473,7 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 			durationMs = 0
 		}
 		ev := audit.Event{
-			SchemaVersion:    1,
+			SchemaVersion:    2,
 			TS:               clampedRaw.UTC().Format(time.RFC3339Nano),
 			JobID:            res.JobID,
 			Event:            event,
@@ -459,7 +489,15 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 			AgentVersion:     res.AgentVersion,
 		}
 		if err := auditLog.Write(ev); err != nil {
-			transformed, _ := r.finishWithRaw(resCopy, started, rawStarted, clampedRaw, "failed", 1, rejection.CodeAuditUnavailable)
+			// Chain-invalid at write time (external
+			// modification detected by the tail check)
+			// surfaces as its own code; other write
+			// failures keep audit_unavailable.
+			code := rejection.CodeAuditUnavailable
+			if audit.IsChainInvalid(err) {
+				code = rejection.CodeAuditChainInvalid
+			}
+			transformed, _ := r.finishWithRaw(resCopy, started, rawStarted, clampedRaw, "failed", 1, code)
 			transformed.Data = data
 			return transformed
 		}
@@ -482,6 +520,17 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 	// entry is attempted, exactly like an open failure.
 	auditUnavailablePreExecution := func() Result {
 		finished, _ := r.finishWithRaw(res, started, rawStarted, r.rawNow(), "rejected", 3, rejection.CodeAuditUnavailable)
+		return finished
+	}
+	// auditPreExecutionRefusal is the chain-aware variant for
+	// the pre-execution Check: a broken chain refuses with
+	// audit_chain_invalid, anything else audit_unavailable.
+	auditPreExecutionRefusal := func(err error) Result {
+		code := rejection.CodeAuditUnavailable
+		if audit.IsChainInvalid(err) {
+			code = rejection.CodeAuditChainInvalid
+		}
+		finished, _ := r.finishWithRaw(res, started, rawStarted, r.rawNow(), "rejected", 3, code)
 		return finished
 	}
 
@@ -650,11 +699,12 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 	}
 
 	// Pre-execution audit check: confirm the log is still open
-	// (Stat only, no probe byte) immediately before executing.
-	// Failure is exactly like an open failure: rejected/
-	// audit_unavailable/exit 3, no execution, no entry.
+	// and its tail is unmodified (tail check, no probe byte)
+	// immediately before executing. Failure is exactly like
+	// an open failure — rejected/exit 3, no execution, no
+	// entry — with audit_chain_invalid for a broken chain.
 	if err := auditLog.Check(); err != nil {
-		return auditUnavailablePreExecution()
+		return auditPreExecutionRefusal(err)
 	}
 
 	// Stage 9: execute. Execute runs in a goroutine with a buffered

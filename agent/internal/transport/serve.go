@@ -22,6 +22,7 @@ package transport
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io"
@@ -265,7 +266,7 @@ func (l *Loop) Run(ctx context.Context) int {
 		if !l.client.ClientCertificateValidAt(l.opts.nowFn()) {
 			l.logLine("identity_invalid (client certificate expired or not yet valid)")
 			if werr := l.writeRejectionDuration(rejection.CodeIdentityInvalid, time.Since(attemptStart).Milliseconds()); werr != nil {
-				l.logLine("audit_unavailable (rejection could not be audited)")
+				l.logLine(auditFailureLine(werr))
 			}
 			return ExitRefused
 		}
@@ -279,7 +280,7 @@ func (l *Loop) Run(ctx context.Context) int {
 			if !l.client.ClientCertificateValidAt(l.opts.nowFn()) {
 				l.logLine("identity_invalid (client certificate expired or not yet valid)")
 				if werr := l.writeRejectionDuration(rejection.CodeIdentityInvalid, time.Since(attemptStart).Milliseconds()); werr != nil {
-					l.logLine("audit_unavailable (rejection could not be audited)")
+					l.logLine(auditFailureLine(werr))
 				}
 				return ExitRefused
 			}
@@ -353,7 +354,7 @@ func (l *Loop) Run(ctx context.Context) int {
 				break
 			}
 			if werr := l.writeRejectionDuration(rejection.CodeServerUntrusted, durationMs); werr != nil {
-				l.logLine("audit_unavailable (rejection could not be audited)")
+				l.logLine(auditFailureLine(werr))
 				return ExitRefused
 			}
 			l.logLine(fmt.Sprintf("server_untrusted (server %s, %s)", l.client.ServerName(), detailOr(detail, "certificate-validation")))
@@ -417,6 +418,15 @@ func (l *Loop) sleep(ctx context.Context, delay time.Duration) bool {
 	}
 }
 
+// auditFailureLine renders a required-rejection audit
+// failure line with the chain-aware code.
+func auditFailureLine(err error) string {
+	if audit.IsChainInvalid(err) {
+		return "audit_chain_invalid (rejection could not be audited)"
+	}
+	return "audit_unavailable (rejection could not be audited)"
+}
+
 func (l *Loop) writeRejectionDuration(code string, durationMs int64) error {
 	if durationMs < 0 {
 		durationMs = 0
@@ -427,7 +437,7 @@ func (l *Loop) writeRejectionDuration(code string, durationMs int64) error {
 
 func rejectionEvent(code string, durationMs int64) audit.Event {
 	return audit.Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               time.Now().UTC().Format(time.RFC3339Nano),
 		JobID:            "",
 		Event:            audit.EventRejection,
@@ -569,6 +579,19 @@ func (o ServeOptions) now() time.Time {
 	return time.Now()
 }
 
+// auditOpenRefusal reports an audit open/check refusal: a
+// broken chain as audit_chain_invalid with the verifier's
+// file/line/seq/reason, anything else as the merged
+// audit_unavailable. Nothing is appended either way.
+func auditOpenRefusal(w io.Writer, err error) {
+	if ce := audit.AsChainError(err); ce != nil {
+		serveRefusalLine(w, rejection.CodeAuditChainInvalid,
+			fmt.Sprintf("%s line %d seq %d: %s", ce.File, ce.Line, ce.Seq, ce.Reason))
+		return
+	}
+	serveRefusalLine(w, rejection.CodeAuditUnavailable, "audit log is unavailable")
+}
+
 func serveRefusalLine(w io.Writer, code, message string) {
 	fmt.Fprintf(w, "sealrun serve: %s: %s\n", code, message)
 	// Event Log 1002 (fail-closed refusal) with the reason
@@ -627,14 +650,32 @@ func Serve(ctx context.Context, opts ServeOptions) int {
 		return ExitRefused
 	}
 	auditPath := filepath.Join(stateDir, paths.AuditLogFileName)
-	auditLog, err := audit.Open(auditPath, audit.DefaultConfig())
+	// Phase-3 audit chain: open verifies the retained chain
+	// and head anchor before any network activity; a broken
+	// chain refuses audit_chain_invalid with the verifier
+	// coordinates and nothing is appended. Checkpoints sign
+	// with the identity reloaded per checkpoint, so a
+	// mid-run renewal rotation signs with the new key.
+	auditLog, err := audit.OpenWithOptions(auditPath, audit.DefaultConfig(), audit.OpenOptions{
+		Keys: identity.PublicKeyHistory(stateDir),
+		ReloadSigner: func() (ed25519.PrivateKey, string, bool) {
+			loaded, lerr := identity.Load(stateDir)
+			if lerr != nil {
+				return nil, "", false
+			}
+			return loaded.PrivateKey, loaded.Fingerprint, true
+		},
+		RequireSigner: true,
+		AgentVersion:  buildinfo.Version,
+		Now:           func() time.Time { return opts.now() },
+	})
 	if err != nil {
-		serveRefusalLine(stderr, rejection.CodeAuditUnavailable, "audit log is unavailable")
+		auditOpenRefusal(stderr, err)
 		return ExitRefused
 	}
 	if err := auditLog.Check(); err != nil {
 		_ = auditLog.Close()
-		serveRefusalLine(stderr, rejection.CodeAuditUnavailable, "audit log is unavailable")
+		auditOpenRefusal(stderr, err)
 		return ExitRefused
 	}
 	defer func() { _ = auditLog.Close() }()

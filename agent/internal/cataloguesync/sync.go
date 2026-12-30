@@ -365,7 +365,7 @@ func (s *Syncer) auditRejection(code string, version uint64, signer string, dura
 		durationMs = 0
 	}
 	ev := audit.Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               s.nowFn().UTC().Format(time.RFC3339Nano),
 		JobID:            "",
 		Event:            audit.EventRejection,

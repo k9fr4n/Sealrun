@@ -196,7 +196,7 @@ func TestUnitsPinned(t *testing.T) {
 		"PrivateNetwork=true",
 		"IPAddressDeny=any",
 		"RestrictAddressFamilies=AF_UNIX",
-		"ReadWritePaths=/var/lib/sealrun-helper /run/sealrun-helper",
+		"ReadWritePaths=/var/lib/sealrun-helper /var/lib/sealrun-helper-public /run/sealrun-helper",
 		"ReadOnlyPaths=/etc/sealrun-helper",
 	}
 	for _, line := range helperWant {

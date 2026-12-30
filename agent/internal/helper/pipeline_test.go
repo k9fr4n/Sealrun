@@ -84,7 +84,7 @@ func TestHelperValidDispatchExactlyOnceOK(t *testing.T) {
 	}
 	digest, _ := helperipc.ParametersDigest("svc1")
 	for i, e := range entries {
-		if e.SchemaVersion != 1 || e.RequestID != testReqID || e.JobID != testJobID ||
+		if e.SchemaVersion != 2 || e.RequestID != testReqID || e.JobID != testJobID ||
 			e.Operation != "restart_service" || e.CommandID != "service.restart" ||
 			e.ServiceName != "svc1" || e.CatalogueVersion != testCatalogue ||
 			e.OperatorKeyID != keyIDOf(operatorTestKey()) || e.AuthorisationID != testAuthID ||

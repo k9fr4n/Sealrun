@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // File and directory names used under the default locations.
@@ -232,7 +233,7 @@ func DefaultStateDir() (string, error) {
 // defaults: unsupported systems and an unset or non-absolute
 // ProgramData on Windows return a plain error, never a guessed path.
 func HelperConfigDir() (string, error) {
-	dir, _, err := helperDecide(runtime.GOOS, os.Getenv("ProgramData"))
+	dir, _, _, err := helperDecide(runtime.GOOS, os.Getenv("ProgramData"))
 	return dir, err
 }
 
@@ -240,8 +241,50 @@ func HelperConfigDir() (string, error) {
 // (combined replay/idempotency state file and audit log): Linux
 // /var/lib/sealrun-helper, Windows %ProgramData%\Sealrun\helper\state.
 func HelperStateDir() (string, error) {
-	_, dir, err := helperDecide(runtime.GOOS, os.Getenv("ProgramData"))
+	_, dir, _, err := helperDecide(runtime.GOOS, os.Getenv("ProgramData"))
 	return dir, err
+}
+
+// HelperPublicKeyDir returns the agent-readable directory holding
+// the helper's published audit-signing public key (phase 3,
+// audit-log protection): Linux /var/lib/sealrun-helper-public,
+// Windows %ProgramData%\Sealrun\helper-public. Packaging creates
+// it with ACLs that let the agent read the public key file and
+// nobody else write it; the helper state directory itself stays
+// helper-only.
+func HelperPublicKeyDir() (string, error) {
+	_, _, dir, err := helperDecide(runtime.GOOS, os.Getenv("ProgramData"))
+	return dir, err
+}
+
+// HelperPublicKeyPath returns the published helper audit-signing
+// public key file path inside HelperPublicKeyDir.
+func HelperPublicKeyPath() (string, error) {
+	dir, err := HelperPublicKeyDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, HelperAuditPublicKeyFileName), nil
+}
+
+// HelperAuditPublicKeyFileName is the published helper
+// audit-signing public key file name (canonical base64 form).
+const HelperAuditPublicKeyFileName = "audit-public-key.pub"
+
+// HeadAnchorPath returns the head-anchor sibling path for a log
+// file (phase 3, audit-log protection): for audit.log exactly
+// audit-head.json beside it; for any other base name the same
+// name with a trailing .log replaced by -head.json, or
+// -head.json appended when there is no .log suffix.
+func HeadAnchorPath(logPath string) string {
+	dir := filepath.Dir(logPath)
+	base := filepath.Base(logPath)
+	if strings.HasSuffix(base, ".log") {
+		base = strings.TrimSuffix(base, ".log") + "-head.json"
+	} else {
+		base += "-head.json"
+	}
+	return filepath.Join(dir, base)
 }
 
 // HelperSocketPath returns the pinned Linux Unix socket path
@@ -258,21 +301,22 @@ func HelperSocketPath() (string, error) {
 	return filepath.Join("/run", "sealrun-helper", HelperSocketFileName), nil
 }
 
-func helperDecide(goos, programData string) (string, string, error) {
+func helperDecide(goos, programData string) (string, string, string, error) {
 	switch goos {
 	case "linux":
-		return filepath.Join("/etc", "sealrun-helper"), filepath.Join("/var", "lib", "sealrun-helper"), nil
+		return filepath.Join("/etc", "sealrun-helper"), filepath.Join("/var", "lib", "sealrun-helper"), filepath.Join("/var", "lib", "sealrun-helper-public"), nil
 	case "windows":
 		if programData == "" {
-			return "", "", fmt.Errorf("ProgramData environment variable is not set")
+			return "", "", "", fmt.Errorf("ProgramData environment variable is not set")
 		}
 		if !isWindowsAbs(programData) {
-			return "", "", fmt.Errorf("ProgramData %q is not an absolute path", programData)
+			return "", "", "", fmt.Errorf("ProgramData %q is not an absolute path", programData)
 		}
 		return filepath.Join(programData, "Sealrun", "helper"),
-			filepath.Join(programData, "Sealrun", "helper", "state"), nil
+			filepath.Join(programData, "Sealrun", "helper", "state"),
+			filepath.Join(programData, "Sealrun", "helper-public"), nil
 	default:
-		return "", "", fmt.Errorf("unsupported operating system %q: no default helper paths", goos)
+		return "", "", "", fmt.Errorf("unsupported operating system %q: no default helper paths", goos)
 	}
 }
 

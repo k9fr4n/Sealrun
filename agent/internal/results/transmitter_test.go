@@ -97,7 +97,7 @@ func TestStoredAckOverRealHTTPTransmitsAndAudits(t *testing.T) {
 			delivery++
 		case "result_transmission":
 			transmission++
-			if ev.SchemaVersion != 1 || ev.CommandID != "system.info" ||
+			if ev.SchemaVersion != 2 || ev.CommandID != "system.info" ||
 				ev.CatalogueVersion != 3 || ev.SignerKeyID != env.keyID ||
 				len(ev.ParameterNames) != 0 || ev.ParametersSHA256 != "" ||
 				ev.Status != "success" || ev.ReasonCode != "" || ev.ExitCode != 0 ||

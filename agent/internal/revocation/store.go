@@ -698,7 +698,7 @@ func (s *Store) WriteAudit(ev audit.Event) bool {
 
 func (s *Store) baseEvent(event, status, code, signer string, exitCode int, started time.Time) audit.Event {
 	return audit.Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               s.now().UTC().Format(time.RFC3339Nano),
 		JobID:            "",
 		Event:            event,

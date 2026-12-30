@@ -197,8 +197,10 @@ type auditExpect struct {
 }
 
 // assertAuditLines asserts the audit log holds exactly want
-// entries and the last entry matches expect with the pinned
-// enrolment field values (empty ids, schema 1, 14 fields).
+// enrolment entries (plus the one genesis checkpoint written
+// at the first write) and the last entry matches expect with
+// the pinned enrolment field values (empty ids, schema 2,
+// 18 fields).
 func assertAuditLines(t *testing.T, stateDir string, want int, expect auditExpect) {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(stateDir, "audit.log"))
@@ -211,8 +213,15 @@ func assertAuditLines(t *testing.T, stateDir string, want int, expect auditExpec
 			lines = append(lines, line)
 		}
 	}
-	if len(lines) != want {
-		t.Fatalf("audit lines = %d, want %d: %q", len(lines), want, raw)
+	wantTotal := want
+	if want > 0 {
+		wantTotal = want + 1 // genesis checkpoint at first write
+		if !strings.Contains(lines[0], `"event":"audit_checkpoint"`) {
+			t.Fatalf("first audit line is not the genesis checkpoint: %q", lines[0])
+		}
+	}
+	if len(lines) != wantTotal {
+		t.Fatalf("audit lines = %d, want %d (%d enrolment + genesis): %q", len(lines), wantTotal, want, raw)
 	}
 	if want == 0 {
 		return
@@ -222,11 +231,11 @@ func assertAuditLines(t *testing.T, stateDir string, want int, expect auditExpec
 	if err := json.Unmarshal([]byte(last), &fields); err != nil {
 		t.Fatalf("audit line does not parse: %v", err)
 	}
-	if len(fields) != 14 {
-		t.Errorf("audit fields = %d, want exactly 14: %v", len(fields), fields)
+	if len(fields) != 18 {
+		t.Errorf("audit fields = %d, want exactly 18: %v", len(fields), fields)
 	}
 	checks := map[string]any{
-		"schema_version":    float64(1),
+		"schema_version":    float64(2),
 		"job_id":            "",
 		"event":             expect.event,
 		"command_id":        "",

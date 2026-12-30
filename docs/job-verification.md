@@ -318,8 +318,8 @@ never parameter values, payload bytes or secrets.
 
 ## Audit behaviour (exact)
 
-The existing 14-field JSONL schema, unchanged — no new
-fields. Exactly one rejection entry per rejected job
+The JSONL audit schema (version 2 with the phase-3 hash chain; see
+[`docs/audit-log.md`](audit-log.md)) — this sibling adds no fields. Exactly one rejection entry per rejected job
 (including duplicates), `event: "rejection"`,
 `status: "rejected"`, `exit_code: 3`:
 
@@ -339,7 +339,7 @@ or processed in that batch, stderr reports
 package's empty-shape allowlist gains exactly `job_invalid`,
 `job_unknown_key` and `job_signature_invalid` for the
 unauthenticated rows — the same additive mechanism the
-transport and catalogue-sync siblings used; the 14 fields are
+transport and catalogue-sync siblings used; the base fields are
 unchanged.)
 
 ## Bounds summary (all pinned, all enforced)

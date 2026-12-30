@@ -386,6 +386,12 @@ func readAuditEntries(t *testing.T, path string) []AuditEntry {
 		if err := json.Unmarshal([]byte(line), &entry); err != nil {
 			t.Fatalf("audit line malformed: %v (%q)", err, line)
 		}
+		if entry.Event == "audit_checkpoint" {
+			// Phase-3 chain checkpoints (genesis/startup):
+			// these tests count intent/outcome/refusal
+			// entries.
+			continue
+		}
 		entries = append(entries, entry)
 	}
 	return entries
@@ -406,6 +412,30 @@ func splitLines(s string) []string {
 	return out
 }
 
+// readAuditEntriesQuiet is readAuditEntries without test
+// failure: undecodable content yields nil (poll again).
+func readAuditEntriesQuiet(path string) []AuditEntry {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var entries []AuditEntry
+	for _, line := range splitLines(string(data)) {
+		if line == "" {
+			continue
+		}
+		var entry AuditEntry
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			return nil
+		}
+		if entry.Event == "audit_checkpoint" {
+			continue
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
 // waitForAuditCount polls until the audit log holds at least n
 // entries or the deadline passes.
 func waitForAuditCount(t *testing.T, path string, n int) []AuditEntry {
@@ -414,14 +444,9 @@ func waitForAuditCount(t *testing.T, path string, n int) []AuditEntry {
 	for time.Now().Before(deadline) {
 		data, err := os.ReadFile(path)
 		if err == nil {
-			count := 0
-			for _, line := range splitLines(string(data)) {
-				if line != "" {
-					count++
-				}
-			}
-			if count >= n {
-				return readAuditEntries(t, path)
+			_ = data
+			if entries := readAuditEntriesQuiet(path); len(entries) >= n {
+				return entries
 			}
 		}
 		time.Sleep(10 * time.Millisecond)

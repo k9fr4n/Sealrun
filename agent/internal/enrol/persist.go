@@ -80,7 +80,7 @@ func persistAndFinish(opts Options, in exchangeInput, validated validatedRespons
 		_ = revocation.EnsureFirstSeen(in.stateDir, opts.now())
 		if werr := in.sess.write(failure{}, true); werr != nil {
 			return Result{
-				Status: "rejected", Code: rejection.CodeAuditUnavailable,
+				Status: "rejected", Code: auditWriteCode(werr),
 				Message: msgPersistedNoAudit, ExitCode: 1,
 			}
 		}
@@ -97,7 +97,7 @@ func persistAndFinish(opts Options, in exchangeInput, validated validatedRespons
 		fail := failedFailure(rejection.CodeEnrolmentRejected, msgPersistedNoClean)
 		if werr := in.sess.write(fail, false); werr != nil {
 			return Result{
-				Status: "rejected", Code: rejection.CodeAuditUnavailable,
+				Status: "rejected", Code: auditWriteCode(werr),
 				Message: msgPersistedNoAudit, ExitCode: 1,
 			}
 		}

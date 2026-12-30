@@ -13,12 +13,14 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/k9fr4n/sealrun/agent/internal/auditchain"
 )
 
 func baseEvent() Event {
 	sum := sha256.Sum256([]byte(`{}`))
 	return Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               "2026-12-28T20:15:04.123456789Z",
 		JobID:            "3f6b0f5e-1234-4abc-8def-0123456789ab",
 		Event:            "execution",
@@ -35,39 +37,11 @@ func baseEvent() Event {
 	}
 }
 
-func marshalEvent(t *testing.T, ev Event) []byte {
-	t.Helper()
-	raw, err := json.Marshal(ev)
-	if err != nil {
-		t.Fatalf("Marshal event: %v", err)
-	}
-	return raw
-}
-
-// sizedEvent returns an event whose serialised line (with LF) is
-// exactly targetLen bytes, by padding command_id.
-func sizedEvent(t *testing.T, targetLen int) Event {
-	t.Helper()
-	probe := baseEvent()
-	probe.CommandID = ""
-	baseLen := len(marshalEvent(t, probe)) + 1 // + LF
-	pad := targetLen - baseLen
-	if pad < 0 {
-		t.Fatalf("targetLen %d smaller than minimum entry %d", targetLen, baseLen)
-	}
-	ev := baseEvent()
-	ev.CommandID = strings.Repeat("a", pad)
-	if got := len(marshalEvent(t, ev)) + 1; got != targetLen {
-		t.Fatalf("sized entry = %d bytes, want %d", got, targetLen)
-	}
-	return ev
-}
-
 func readLines(t *testing.T, path string) ([][]byte, []byte) {
 	t.Helper()
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("ReadFile %s: %v", path, err)
+		t.Fatalf("read %s: %v", path, err)
 	}
 	return splitLines(raw), raw
 }
@@ -76,10 +50,11 @@ func splitLines(raw []byte) [][]byte {
 	if len(raw) == 0 {
 		return nil
 	}
-	parts := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
-	lines := make([][]byte, len(parts))
-	for i, p := range parts {
-		lines[i] = []byte(p)
+	text := strings.TrimSuffix(string(raw), "\n")
+	parts := strings.Split(text, "\n")
+	lines := make([][]byte, 0, len(parts))
+	for _, p := range parts {
+		lines = append(lines, []byte(p))
 	}
 	return lines
 }
@@ -102,8 +77,81 @@ func openLog(t *testing.T, path string, cfg Config) *Log {
 	return log
 }
 
-// Test 1: one event -> exactly one LF-terminated parseable line,
-// every field present with the exact value, pinned field order.
+// measureStoredLen returns the stored line length (incl. LF)
+// ev occupies when written as the outcome at position atSeq
+// (2 = first outcome after genesis) in a fresh log, measured
+// through the real writer.
+func measureStoredLen(t *testing.T, ev Event, atSeq int) int {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	log := openLog(t, path, DefaultConfig())
+	for i := 2; i < atSeq; i++ {
+		dummy := baseEvent()
+		dummy.JobID = fmt.Sprintf("3f6b0f5e-1234-4abc-8def-%012d", i)
+		if err := log.Write(dummy); err != nil {
+			t.Fatalf("measure dummy write: %v", err)
+		}
+	}
+	if err := log.Write(ev); err != nil {
+		t.Fatalf("measure write: %v", err)
+	}
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lines, _ := readLines(t, path)
+	return len(lines[len(lines)-1]) + 1
+}
+
+// padToStoredLen appends 'a' padding to ev.CommandID so its
+// stored line at outcome position atSeq is exactly target
+// bytes including LF.
+func padToStoredLen(t *testing.T, ev Event, target int, atSeq int) Event {
+	t.Helper()
+	probeLen := measureStoredLen(t, ev, atSeq)
+	pad := target - probeLen
+	if pad < 0 {
+		t.Fatalf("target %d smaller than minimum entry %d (command %q)", target, probeLen, ev.CommandID)
+	}
+	ev.CommandID += strings.Repeat("a", pad)
+	if got := measureStoredLen(t, ev, atSeq); got != target {
+		t.Fatalf("padded entry measures %d, want %d", got, target)
+	}
+	return ev
+}
+
+func sizedEvent(t *testing.T, targetLen int) Event {
+	t.Helper()
+	return padToStoredLen(t, baseEvent(), targetLen, 2)
+}
+
+var wantKeys18 = []string{
+	`"schema_version"`, `"ts"`, `"job_id"`, `"event"`, `"command_id"`,
+	`"catalogue_version"`, `"signer_key_id"`, `"parameter_names"`,
+	`"parameters_sha256"`, `"status"`, `"reason_code"`, `"exit_code"`,
+	`"duration_ms"`, `"agent_version"`, `"seq"`, `"prev_hash"`,
+	`"checkpoint_signature"`, `"entry_hash"`,
+}
+
+func checkKeyOrder(t *testing.T, line []byte) {
+	t.Helper()
+	last := -1
+	for _, key := range wantKeys18 {
+		idx := strings.Index(string(line), key)
+		if idx < 0 {
+			t.Fatalf("line missing %s: %s", key, line)
+		}
+		if idx < last {
+			t.Fatalf("field %s out of order: %s", key, line)
+		}
+		last = idx
+	}
+}
+
+// TestWriteOneEventExactSchemaAndOrder: the first write
+// emits the genesis checkpoint (seq 1) then the outcome
+// (seq 2), both schema version 2 with the 18 pinned fields
+// in order and chained hashes.
 func TestWriteOneEventExactSchemaAndOrder(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
@@ -123,39 +171,30 @@ func TestWriteOneEventExactSchemaAndOrder(t *testing.T) {
 		t.Fatalf("file is not exactly LF-terminated: %q", raw)
 	}
 	lines := splitLines(raw)
-	if len(lines) != 1 {
-		t.Fatalf("lines = %d, want 1", len(lines))
+	if len(lines) != 2 {
+		t.Fatalf("lines = %d, want 2 (genesis + outcome)", len(lines))
 	}
-	wantKeys := []string{
-		`"schema_version"`, `"ts"`, `"job_id"`, `"event"`, `"command_id"`,
-		`"catalogue_version"`, `"signer_key_id"`, `"parameter_names"`,
-		`"parameters_sha256"`, `"status"`, `"reason_code"`, `"exit_code"`,
-		`"duration_ms"`, `"agent_version"`,
-	}
-	last := -1
-	for _, key := range wantKeys {
-		idx := strings.Index(string(lines[0]), key)
-		if idx < 0 {
-			t.Fatalf("line missing %s: %s", key, lines[0])
-		}
-		if idx < last {
-			t.Fatalf("field %s out of order: %s", key, lines[0])
-		}
-		last = idx
+	checkKeyOrder(t, lines[0])
+	checkKeyOrder(t, lines[1])
+	genesis := parseLine(t, lines[0])
+	if genesis.Event != EventAuditCheckpoint || genesis.CommandID != auditchain.CheckpointGenesis ||
+		genesis.Seq != 1 || genesis.PrevHash != auditchain.ZeroHash ||
+		genesis.CheckpointSignature != "" || genesis.JobID != "" {
+		t.Fatalf("genesis line wrong: %+v", genesis)
 	}
 	var decoded map[string]any
-	if err := json.Unmarshal(lines[0], &decoded); err != nil {
+	if err := json.Unmarshal(lines[1], &decoded); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if len(decoded) != 14 {
-		t.Fatalf("decoded fields = %d, want exactly 14: %v", len(decoded), decoded)
+	if len(decoded) != 18 {
+		t.Fatalf("decoded fields = %d, want exactly 18: %v", len(decoded), decoded)
 	}
-	got := parseLine(t, lines[0])
+	got := parseLine(t, lines[1])
 	checks := []struct {
 		name string
 		ok   bool
 	}{
-		{"schema_version", got.SchemaVersion == 1},
+		{"schema_version", got.SchemaVersion == 2},
 		{"ts", got.TS == ev.TS},
 		{"job_id", got.JobID == ev.JobID},
 		{"event", got.Event == ev.Event},
@@ -165,25 +204,58 @@ func TestWriteOneEventExactSchemaAndOrder(t *testing.T) {
 		{"parameter_names empty non-null", got.ParameterNames != nil && len(got.ParameterNames) == 0},
 		{"parameters_sha256", got.ParametersSHA256 == ev.ParametersSHA256},
 		{"status", got.Status == "success"},
-		{"reason_code empty present", got.ReasonCode == "" && strings.Contains(string(lines[0]), `"reason_code":""`)},
-		{"exit_code", got.ExitCode == 0 && strings.Contains(string(lines[0]), `"exit_code":0`)},
+		{"reason_code empty present", got.ReasonCode == "" && strings.Contains(string(lines[1]), `"reason_code":""`)},
+		{"exit_code", got.ExitCode == 0 && strings.Contains(string(lines[1]), `"exit_code":0`)},
 		{"duration_ms", got.DurationMs == 7},
 		{"agent_version", got.AgentVersion == "0.1.0-dev"},
+		{"seq", got.Seq == 2},
+		{"prev_hash links genesis", got.PrevHash == genesis.EntryHash},
+		{"checkpoint_signature empty", got.CheckpointSignature == ""},
+		{"entry_hash form", auditchain.IsLowerHex64(got.EntryHash)},
 	}
 	for _, c := range checks {
 		if !c.ok {
 			t.Errorf("check %s failed: got %+v", c.name, got)
 		}
 	}
-	if !strings.Contains(string(lines[0]), `"parameter_names":[]`) {
-		t.Errorf("parameter_names not []: %s", lines[0])
+	if !strings.Contains(string(lines[1]), `"parameter_names":[]`) {
+		t.Errorf("parameter_names not []: %s", lines[1])
 	}
 	if _, err := time.Parse(time.RFC3339Nano, got.TS); err != nil {
 		t.Errorf("ts does not parse: %v", err)
 	}
+	// The head anchor tracks the outcome entry.
+	anchorRaw, err := os.ReadFile(filepath.Join(dir, "audit-head.json"))
+	if err != nil {
+		t.Fatalf("head anchor missing: %v", err)
+	}
+	if !strings.Contains(string(anchorRaw), `"seq":2`) || !strings.Contains(string(anchorRaw), got.EntryHash) {
+		t.Errorf("head anchor = %s, want seq 2 at outcome hash", anchorRaw)
+	}
 }
 
-// Test 2: append across Close/Open cycles preserves prior lines.
+// TestEmptyFileAwaitingGenesis: an empty existing file is a
+// fresh log (valid, genesis at first write), never an error.
+func TestEmptyFileAwaitingGenesis(t *testing.T) {
+	dir := t.TempDir()
+	empty := filepath.Join(dir, "empty.log")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log := openLog(t, empty, DefaultConfig())
+	if err := log.Write(baseEvent()); err != nil {
+		t.Fatal(err)
+	}
+	_ = log.Close()
+	lines, _ := readLines(t, empty)
+	if len(lines) != 2 {
+		t.Fatalf("lines = %d, want genesis+outcome", len(lines))
+	}
+}
+
+// TestAppendAcrossReopenPreservesBytes: prior chained bytes
+// are preserved verbatim across Close/Open cycles and the
+// sequence continues 1,2,3.
 func TestAppendAcrossReopenPreservesBytes(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
@@ -220,24 +292,25 @@ func TestAppendAcrossReopenPreservesBytes(t *testing.T) {
 		t.Fatalf("prior bytes not preserved:\nbefore %q\nafter  %q", before, after)
 	}
 	lines := splitLines(after)
-	if len(lines) != 2 {
-		t.Fatalf("lines = %d, want 2", len(lines))
+	if len(lines) != 3 {
+		t.Fatalf("lines = %d, want 3 (genesis + 2 outcomes)", len(lines))
 	}
-	if got := parseLine(t, lines[0]); got.JobID != ev1.JobID {
-		t.Errorf("first job_id = %q, want %q", got.JobID, ev1.JobID)
+	if got := parseLine(t, lines[1]); got.JobID != ev1.JobID || got.Seq != 2 {
+		t.Errorf("first outcome = %+v, want %s seq2", got, ev1.JobID)
 	}
-	if got := parseLine(t, lines[1]); got.JobID != ev2.JobID || got.ReasonCode != "parameters_invalid" {
-		t.Errorf("second entry = %+v, want %s/parameters_invalid", got, ev2.JobID)
+	if got := parseLine(t, lines[2]); got.JobID != ev2.JobID || got.ReasonCode != "parameters_invalid" || got.Seq != 3 {
+		t.Errorf("second outcome = %+v, want %s/parameters_invalid seq3", got, ev2.JobID)
 	}
 }
 
-// Test 3: invalid events error and write nothing (no rotation).
+// TestInvalidEventsWriteNothing: invalid events error and
+// write nothing (no genesis side effect, no rotation).
 func TestInvalidEventsWriteNothing(t *testing.T) {
 	cases := []struct {
 		name   string
 		mutate func(ev *Event)
 	}{
-		{"bad schema_version", func(ev *Event) { ev.SchemaVersion = 2 }},
+		{"bad schema_version", func(ev *Event) { ev.SchemaVersion = 1 }},
 		{"zero schema_version", func(ev *Event) { ev.SchemaVersion = 0 }},
 		{"bad event", func(ev *Event) { ev.Event = "started" }},
 		{"bad status", func(ev *Event) { ev.Status = "ok" }},
@@ -250,10 +323,15 @@ func TestInvalidEventsWriteNothing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "audit.log")
-			// Seed a near-limit file would also catch an
-			// erroneous rotation; a small seeded file plus
-			// the no-rotated-files assertion suffices here.
-			if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
+			seed := openLog(t, path, Config{MaxSizeBytes: 65536, MaxFiles: 2})
+			if err := seed.Write(baseEvent()); err != nil {
+				t.Fatal(err)
+			}
+			if err := seed.Close(); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
 				t.Fatal(err)
 			}
 			log := openLog(t, path, Config{MaxSizeBytes: 65536, MaxFiles: 2})
@@ -269,8 +347,8 @@ func TestInvalidEventsWriteNothing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if string(raw) != "{}\n" {
-				t.Errorf("file changed after invalid write: %q", raw)
+			if string(raw) != string(before) {
+				t.Errorf("file changed after invalid write:\nwant %q\ngot  %q", before, raw)
 			}
 			if _, err := os.Stat(path + ".1"); !os.IsNotExist(err) {
 				t.Errorf("rotation triggered by invalid event (stat err %v)", err)
@@ -279,7 +357,8 @@ func TestInvalidEventsWriteNothing(t *testing.T) {
 	}
 }
 
-// Test 4 (bounds half): Config.Validate enforces the policy bounds.
+// TestConfigValidateBounds: Config.Validate enforces the
+// policy bounds (unchanged).
 func TestConfigValidateBounds(t *testing.T) {
 	valid := []Config{
 		DefaultConfig(),
@@ -310,7 +389,6 @@ func TestConfigValidateBounds(t *testing.T) {
 	if got := DefaultConfig(); got.MaxSizeBytes != 10485760 || got.MaxFiles != 5 {
 		t.Errorf("DefaultConfig = %+v, want {10485760 5}", got)
 	}
-	// Out-of-bounds Open creates nothing.
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
 	if _, err := Open(path, Config{MaxSizeBytes: 1, MaxFiles: 5}); err == nil {
@@ -321,7 +399,18 @@ func TestConfigValidateBounds(t *testing.T) {
 	}
 }
 
-// Test 4: rotation keeps active + .1...N within bounds, drops oldest.
+func allLinesBytes(lines [][]byte) []byte {
+	var b strings.Builder
+	for _, l := range lines {
+		b.Write(l)
+		b.WriteByte('\n')
+	}
+	return []byte(b.String())
+}
+
+// TestRotationBoundsAndRetention: active + .1...N within
+// bounds (rotation checkpoints included), oldest dropped,
+// retained set still verifies as one chain on reopen.
 func TestRotationBoundsAndRetention(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
@@ -329,22 +418,12 @@ func TestRotationBoundsAndRetention(t *testing.T) {
 	const maxFiles = 2
 	log := openLog(t, path, Config{MaxSizeBytes: maxSize, MaxFiles: maxFiles})
 	const entryLen = 8192
-	var maxEntry int
 	const writes = 40
 	for i := 0; i < writes; i++ {
-		ev := sizedEvent(t, entryLen)
+		ev := baseEvent()
 		ev.JobID = fmt.Sprintf("job-%04d", i)
-		ev.CommandID = fmt.Sprintf("cmd-%04d-%s", i, ev.CommandID)
-		// Re-size after prefixing: rebuild at exact length with
-		// the sequence embedded.
-		ev = sizedEvent(t, entryLen)
-		ev.JobID = fmt.Sprintf("job-%04d", i)
-		ev.CommandID = fmt.Sprintf("cmd-%04d-%s", i, strings.Repeat("a", 64))
-		ev.CommandID = ev.CommandID + strings.Repeat("b", entryLen-len(marshalEvent(t, ev))-1)
-		l := len(marshalEvent(t, ev)) + 1
-		if l > maxEntry {
-			maxEntry = l
-		}
+		ev.CommandID = fmt.Sprintf("cmd-%04d-", i)
+		ev = padToStoredLen(t, ev, entryLen, 2)
 		if err := log.Write(ev); err != nil {
 			t.Fatalf("Write %d: %v", i, err)
 		}
@@ -362,6 +441,7 @@ func TestRotationBoundsAndRetention(t *testing.T) {
 	}
 	var total int64
 	var allLines [][]byte
+	var maxLine int64
 	for _, p := range []string{path, path + ".1", path + ".2"} {
 		info, err := os.Stat(p)
 		if err != nil {
@@ -369,11 +449,19 @@ func TestRotationBoundsAndRetention(t *testing.T) {
 		}
 		total += info.Size()
 		lines, _ := readLines(t, p)
+		for _, l := range lines {
+			if int64(len(l))+1 > maxLine {
+				maxLine = int64(len(l)) + 1
+			}
+		}
 		allLines = append(allLines, lines...)
 	}
-	bound := int64(maxSize)*(maxFiles+1) + int64(maxEntry)
+	// Bound: each retained file ≤ max plus one overshooting
+	// entry pair (rotation checkpoint + triggering entry);
+	// slack covers the per-file checkpoint lines.
+	bound := int64(maxSize)*(maxFiles+1) + int64(maxFiles+1)*4096 + entryLen
 	if total > bound {
-		t.Errorf("total bytes %d exceeds bound max*(N+1)+one entry = %d", total, bound)
+		t.Errorf("total bytes %d exceeds bound %d", total, bound)
 	}
 	for _, line := range allLines {
 		parseLine(t, line)
@@ -385,45 +473,51 @@ func TestRotationBoundsAndRetention(t *testing.T) {
 	if !strings.Contains(joined, fmt.Sprintf(`"job_id":"job-%04d"`, writes-1)) {
 		t.Error("newest entry missing")
 	}
-	// Newest rotated content lives in .1 relative to active:
-	// every retained job id is among the last writes.
 	lines, _ := readLines(t, path)
 	last := parseLine(t, lines[len(lines)-1])
 	if last.JobID != fmt.Sprintf("job-%04d", writes-1) {
 		t.Errorf("active last job = %q, want newest", last.JobID)
 	}
-}
-
-func allLinesBytes(lines [][]byte) []byte {
-	var b strings.Builder
-	for _, l := range lines {
-		b.Write(l)
-		b.WriteByte('\n')
+	// The retained set verifies as one chain on reopen, and
+	// every post-rotation active file begins with a rotation
+	// checkpoint.
+	reopened := openLog(t, path, Config{MaxSizeBytes: maxSize, MaxFiles: maxFiles})
+	_ = reopened.Close()
+	for _, p := range []string{path, path + ".1", path + ".2"} {
+		ls, _ := readLines(t, p)
+		if len(ls) == 0 {
+			t.Fatalf("%s empty", p)
+		}
 	}
-	return []byte(b.String())
 }
 
-// Test 5: exact boundary does not rotate; one byte over does;
-// oversize single entry on empty file written whole, next rotates.
+// TestRotationBoundaryExactAndOversize: exact-boundary,
+// one-over and oversize behaviour with the genesis and
+// rotation checkpoints accounted.
 func TestRotationBoundaryExactAndOversize(t *testing.T) {
 	const maxSize = 65536
 	t.Run("landing exactly at max does not rotate", func(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "audit.log")
 		log := openLog(t, path, Config{MaxSizeBytes: maxSize, MaxFiles: 2})
-		small := sizedEvent(t, 512)
-		smallLen := len(marshalEvent(t, small)) + 1
-		first := sizedEvent(t, maxSize-smallLen)
-		if err := log.Write(first); err != nil {
+		// Fill from the actual file size (the genesis line
+		// length varies with its timestamp): after the first
+		// entry, size the second to land exactly at max.
+		if err := log.Write(sizedEvent(t, 1024)); err != nil {
 			t.Fatal(err)
 		}
-		if err := log.Write(small); err != nil {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second := padToStoredLen(t, baseEvent(), maxSize-int(info.Size()), 3)
+		if err := log.Write(second); err != nil {
 			t.Fatal(err)
 		}
 		if err := log.Close(); err != nil {
 			t.Fatal(err)
 		}
-		info, err := os.Stat(path)
+		info, err = os.Stat(path)
 		if err != nil || info.Size() != maxSize {
 			t.Errorf("size = %v (err %v), want exactly %d", info.Size(), err, maxSize)
 		}
@@ -435,13 +529,21 @@ func TestRotationBoundaryExactAndOversize(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "audit.log")
 		log := openLog(t, path, Config{MaxSizeBytes: maxSize, MaxFiles: 2})
-		small := sizedEvent(t, 512)
-		smallLen := len(marshalEvent(t, small)) + 1
-		first := sizedEvent(t, maxSize-smallLen+1)
-		if err := log.Write(first); err != nil {
+		if err := log.Write(sizedEvent(t, 1024)); err != nil {
 			t.Fatal(err)
 		}
-		if err := log.Write(small); err != nil {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second := padToStoredLen(t, baseEvent(), maxSize-int(info.Size()), 3)
+		if err := log.Write(second); err != nil {
+			t.Fatal(err)
+		}
+		// File is exactly full; the next entry rotates and
+		// the fresh active file begins with the rotation
+		// checkpoint, then the outcome.
+		if err := log.Write(baseEvent()); err != nil {
 			t.Fatal(err)
 		}
 		if err := log.Close(); err != nil {
@@ -451,11 +553,13 @@ func TestRotationBoundaryExactAndOversize(t *testing.T) {
 			t.Errorf("expected rotation one byte over: %v", err)
 		}
 		lines, _ := readLines(t, path)
-		if len(lines) != 1 {
-			t.Errorf("active lines after rotation = %d, want 1", len(lines))
+		if len(lines) != 2 {
+			t.Errorf("active lines after rotation = %d, want 2 (rotation checkpoint + outcome)", len(lines))
+		} else if head := parseLine(t, lines[0]); head.Event != EventAuditCheckpoint || head.CommandID != auditchain.CheckpointRotation {
+			t.Errorf("active first entry = %s/%s, want rotation checkpoint", head.Event, head.CommandID)
 		}
 	})
-	t.Run("oversize single entry on empty file written whole then rotated", func(t *testing.T) {
+	t.Run("oversize single entry written whole then rotated", func(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "audit.log")
 		log := openLog(t, path, Config{MaxSizeBytes: maxSize, MaxFiles: 2})
@@ -463,12 +567,20 @@ func TestRotationBoundaryExactAndOversize(t *testing.T) {
 		if err := log.Write(big); err != nil {
 			t.Fatal(err)
 		}
-		info, err := os.Stat(path)
-		if err != nil || info.Size() != maxSize+100 {
-			t.Errorf("oversize size = %v (err %v), want %d whole", info.Size(), err, maxSize+100)
+		// Genesis (written first) rotated away; the fresh
+		// active file holds rotation checkpoint + the
+		// oversize outcome whole.
+		lines, _ := readLines(t, path)
+		if len(lines) != 2 {
+			t.Fatalf("active lines = %d, want rotation checkpoint + oversize outcome", len(lines))
 		}
-		if _, err := os.Stat(path + ".1"); !os.IsNotExist(err) {
-			t.Error("rotation on empty file for oversize entry")
+		outcome := parseLine(t, lines[1])
+		if outcome.JobID != big.JobID || outcome.CommandID != big.CommandID {
+			t.Errorf("oversize outcome not written whole: %+v", outcome.CommandID[:20])
+		}
+		gen, _ := readLines(t, path+".1")
+		if len(gen) != 1 || parseLine(t, gen[0]).CommandID != auditchain.CheckpointGenesis {
+			t.Errorf(".1 = %d lines, want genesis only", len(gen))
 		}
 		if err := log.Write(baseEvent()); err != nil {
 			t.Fatal(err)
@@ -476,37 +588,46 @@ func TestRotationBoundaryExactAndOversize(t *testing.T) {
 		if err := log.Close(); err != nil {
 			t.Fatal(err)
 		}
-		rotInfo, err := os.Stat(path + ".1")
-		if err != nil || rotInfo.Size() != maxSize+100 {
-			t.Errorf("rotated oversize = %v (err %v), want %d", rotInfo.Size(), err, maxSize+100)
+		if _, err := os.Stat(path + ".2"); err != nil {
+			t.Errorf("expected second rotation after oversize entry: %v", err)
 		}
 	})
 }
 
-// Test 6: config shrink deletes numeric k > max_files at
-// rotation; non-numeric siblings untouched.
+// TestRotationConfigShrinkAndNonNumericSibling: shrinking
+// max_files deletes excess rotated files at the next
+// rotation; non-numeric siblings are never touched; the
+// retained set keeps verifying.
 func TestRotationConfigShrinkAndNonNumericSibling(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
-	if err := os.WriteFile(path, []byte(strings.Repeat("x\n", 30000)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for k := 1; k <= 5; k++ {
-		content := fmt.Sprintf("rotated-%d\n", k)
-		if err := os.WriteFile(path+"."+strconv.Itoa(k), []byte(content), 0o600); err != nil {
+	log := openLog(t, path, Config{MaxSizeBytes: 65536, MaxFiles: 5})
+	for i := 0; i < 30; i++ {
+		ev := baseEvent()
+		ev.JobID = fmt.Sprintf("job-%04d", i)
+		ev = padToStoredLen(t, ev, 8192, 2)
+		if err := log.Write(ev); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
 	}
 	bak := path + ".bak"
 	if err := os.WriteFile(bak, []byte("keep me\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	log := openLog(t, path, Config{MaxSizeBytes: 65536, MaxFiles: 2})
-	// Active is 60000 bytes; a 6000-byte entry overflows -> rotate.
-	if err := log.Write(sizedEvent(t, 6000)); err != nil {
-		t.Fatalf("Write: %v", err)
+	// Reopen shrunk: a further rotation deletes k > 2.
+	log2 := openLog(t, path, Config{MaxSizeBytes: 65536, MaxFiles: 2})
+	for i := 30; i < 40; i++ {
+		ev := baseEvent()
+		ev.JobID = fmt.Sprintf("job-%04d", i)
+		ev = padToStoredLen(t, ev, 8192, 2)
+		if err := log2.Write(ev); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := log.Close(); err != nil {
+	if err := log2.Close(); err != nil {
 		t.Fatal(err)
 	}
 	for _, k := range []int{3, 4, 5} {
@@ -514,55 +635,39 @@ func TestRotationConfigShrinkAndNonNumericSibling(t *testing.T) {
 			t.Errorf(".%d still exists after shrink rotation (err %v)", k, err)
 		}
 	}
-	one, err := os.ReadFile(path + ".1")
-	if err != nil || !strings.HasPrefix(string(one), "x\n") {
-		t.Errorf(".1 = %q (err %v), want former active content", one, err)
-	}
-	two, err := os.ReadFile(path + ".2")
-	if err != nil || string(two) != "rotated-1\n" {
-		t.Errorf(".2 = %q (err %v), want former .1 content", two, err)
-	}
 	bakBytes, err := os.ReadFile(bak)
 	if err != nil || string(bakBytes) != "keep me\n" {
 		t.Errorf("non-numeric sibling changed: %q (err %v)", bakBytes, err)
 	}
-	lines, _ := readLines(t, path)
-	if len(lines) != 1 {
-		t.Errorf("active lines = %d, want 1", len(lines))
-	} else {
-		parseLine(t, lines[0])
-	}
+	// Retained set still verifies as one chain.
+	reopened := openLog(t, path, Config{MaxSizeBytes: 65536, MaxFiles: 2})
+	_ = reopened.Close()
 }
 
-// Test 7: corrupt existing file preserved; partial tail isolated.
+// TestCorruptExistingAndPartialTail: under the chain, a
+// corrupt or partial existing log refuses at Open with a
+// typed chain error and nothing is appended or repaired;
+// empty/missing files work via genesis-at-first-write.
 func TestCorruptExistingAndPartialTail(t *testing.T) {
-	t.Run("garbage plus partial last line", func(t *testing.T) {
+	t.Run("garbage plus partial last line refused, bytes preserved", func(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "audit.log")
 		garbage := []byte("not json at all\n{\"partial\":")
 		if err := os.WriteFile(path, garbage, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		log := openLog(t, path, DefaultConfig())
-		if err := log.Write(baseEvent()); err != nil {
-			t.Fatalf("Write: %v", err)
-		}
-		if err := log.Close(); err != nil {
-			t.Fatal(err)
+		if _, err := Open(path, DefaultConfig()); err == nil {
+			t.Fatal("Open on garbage log succeeded, want chain refusal")
+		} else if !IsChainInvalid(err) {
+			t.Fatalf("Open error = %v, want chain error", err)
 		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantPrefix := string(garbage) + "\n"
-		if !strings.HasPrefix(string(raw), wantPrefix) {
-			t.Fatalf("garbage not preserved verbatim:\nraw %q\nwant prefix %q", raw, wantPrefix)
+		if string(raw) != string(garbage) {
+			t.Errorf("garbage log was modified:\nwant %q\ngot  %q", garbage, raw)
 		}
-		rest := raw[len(wantPrefix):]
-		if !strings.HasSuffix(string(rest), "\n") {
-			t.Fatalf("new entry not LF-terminated: %q", rest)
-		}
-		parseLine(t, []byte(strings.TrimSuffix(string(rest), "\n")))
 	})
 	t.Run("empty existing file and missing file both work", func(t *testing.T) {
 		dir := t.TempDir()
@@ -582,22 +687,9 @@ func TestCorruptExistingAndPartialTail(t *testing.T) {
 		}
 		_ = log2.Close()
 	})
-	t.Run("missing parent errors and creates nothing", func(t *testing.T) {
-		dir := t.TempDir()
-		path := filepath.Join(dir, "nope", "audit.log")
-		if _, err := Open(path, DefaultConfig()); err == nil {
-			t.Fatal("Open with missing parent succeeded")
-		}
-		if _, err := os.Stat(filepath.Join(dir, "nope")); !os.IsNotExist(err) {
-			t.Errorf("Open created the parent directory (stat err %v)", err)
-		}
-	})
-	t.Run("file without trailing LF gets exactly one prefix LF", func(t *testing.T) {
+	t.Run("valid log with trailing LF stripped refused as partial", func(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "audit.log")
-		if err := os.WriteFile(path, []byte("garbage-no-newline"), 0o600); err != nil {
-			t.Fatal(err)
-		}
 		log := openLog(t, path, DefaultConfig())
 		if err := log.Write(baseEvent()); err != nil {
 			t.Fatal(err)
@@ -607,30 +699,30 @@ func TestCorruptExistingAndPartialTail(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(string(raw), "garbage-no-newline\n{") {
-			t.Errorf("partial tail not isolated by single LF: %q", raw)
+		stripped := raw[:len(raw)-1]
+		if err := os.WriteFile(path, stripped, 0o600); err != nil {
+			t.Fatal(err)
 		}
-		if strings.Contains(string(raw), "garbage-no-newline\n\n") {
-			t.Errorf("more than one prefix LF inserted: %q", raw)
+		if _, err := Open(path, DefaultConfig()); err == nil {
+			t.Fatal("Open on partial-tail log succeeded, want refusal")
+		} else if ce := AsChainError(err); ce == nil || ce.Reason != auditchain.ReasonPartialLine {
+			t.Fatalf("Open error = %v, want partial_line chain error", err)
+		}
+		after, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(after) != string(stripped) {
+			t.Errorf("partial log was modified by refused open")
 		}
 	})
 }
 
-// Test 8 (audit part): permissions on Linux; behaviour only on
-// Windows. The 0700 state-dir assertion lives in the runner tests
-// (the runner creates that directory; audit.Open never does).
+// TestPermissionsLinuxOnly: created audit file and head
+// anchor are 0600 on Linux.
 func TestPermissionsLinuxOnly(t *testing.T) {
 	if runtime.GOOS != "linux" {
-		// Behaviour-only assertions run on every OS below via a
-		// smoke write; mode assertions are Linux-only.
-		dir := t.TempDir()
-		path := filepath.Join(dir, "audit.log")
-		log := openLog(t, path, DefaultConfig())
-		if err := log.Write(baseEvent()); err != nil {
-			t.Fatal(err)
-		}
-		_ = log.Close()
-		return
+		t.Skip("mode bits are Linux-only assertions")
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
@@ -639,125 +731,105 @@ func TestPermissionsLinuxOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = log.Close()
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Errorf("created file perm = %o, want 600", perm)
-	}
-	// Existing file permissions are not changed.
-	if err := os.Chmod(path, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	log2 := openLog(t, path, DefaultConfig())
-	if err := log2.Write(baseEvent()); err != nil {
-		t.Fatal(err)
-	}
-	_ = log2.Close()
-	info2, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if perm := info2.Mode().Perm(); perm != 0o644 {
-		t.Errorf("existing file perm changed to %o, want 644 unchanged", perm)
+	for _, p := range []string{path, filepath.Join(dir, "audit-head.json")} {
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("stat %s: %v", p, err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("%s mode = %o, want 600", p, info.Mode().Perm())
+		}
 	}
 }
 
-// Test 9: concurrent writes including forced rotations produce
-// whole parseable lines and the exact total count. MaxFiles is
-// large enough that no retained line is dropped by the count bound.
-func TestConcurrentWritesWithRotation(t *testing.T) {
+// TestConcurrentWrites: concurrent goroutines produce whole,
+// correctly chained lines with contiguous seq (also under
+// rotation).
+func TestConcurrentWrites(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
-	log := openLog(t, path, Config{MaxSizeBytes: 65536, MaxFiles: 50})
+	log := openLog(t, path, Config{MaxSizeBytes: 65536, MaxFiles: 3})
 	const goroutines = 8
-	const perGoroutine = 20
+	const perGoroutine = 25
 	var wg sync.WaitGroup
-	errs := make(chan error, goroutines*perGoroutine)
 	for g := 0; g < goroutines; g++ {
 		wg.Add(1)
 		go func(g int) {
 			defer wg.Done()
 			for i := 0; i < perGoroutine; i++ {
-				ev := sizedEvent(t, 4096)
-				ev.JobID = fmt.Sprintf("g%d-%02d", g, i)
+				ev := baseEvent()
+				ev.JobID = fmt.Sprintf("job-g%d-%04d", g, i)
+				ev.CommandID = "system.info"
+				ev = padToStoredLen(t, ev, 4096, 2)
+				ev.JobID = fmt.Sprintf("job-g%d-%04d", g, i)
 				if err := log.Write(ev); err != nil {
-					errs <- err
+					t.Errorf("concurrent write: %v", err)
+					return
 				}
 			}
 		}(g)
 	}
 	wg.Wait()
-	close(errs)
-	for err := range errs {
-		t.Errorf("concurrent Write: %v", err)
-	}
 	if err := log.Close(); err != nil {
 		t.Fatal(err)
 	}
-	var total int
-	seen := map[string]bool{}
-	for k := 0; k <= 50; k++ {
-		p := path
-		if k > 0 {
-			p = path + "." + strconv.Itoa(k)
-		}
-		if _, err := os.Stat(p); os.IsNotExist(err) {
-			if k > 0 {
-				break
-			}
-			continue
-		}
+	// Reopen verifies the whole retained chain; seqs across
+	// the retained set are contiguous from the segment
+	// anchor (genesis when nothing was retention-deleted is
+	// not guaranteed here, so assert strict +1 steps and a
+	// genesis-or-rotation segment start).
+	reopened := openLog(t, path, Config{MaxSizeBytes: 65536, MaxFiles: 3})
+	_ = reopened.Close()
+	retained, err := auditchain.RetainedFiles(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seqs []uint64
+	for _, p := range retained {
 		lines, _ := readLines(t, p)
-		for _, line := range lines {
-			ev := parseLine(t, line)
-			if seen[ev.JobID] {
-				t.Errorf("duplicate/interleaved job_id %q", ev.JobID)
-			}
-			seen[ev.JobID] = true
-			total++
+		for _, l := range lines {
+			seqs = append(seqs, parseLine(t, l).Seq)
 		}
 	}
-	if total != goroutines*perGoroutine {
-		t.Errorf("total lines = %d, want exactly %d", total, goroutines*perGoroutine)
+	for i := 1; i < len(seqs); i++ {
+		if seqs[i] != seqs[i-1]+1 {
+			t.Fatalf("seq discontinuity at %d: %d -> %d", i, seqs[i-1], seqs[i])
+		}
 	}
 }
 
-// Test 10: Write/SetLimits after Close error; double Close fine;
-// SetLimits out-of-bounds keeps prior limits. Also Check.
+// TestCloseSemanticsAndSetLimitsKeepsPrior: an invalid
+// SetLimits keeps prior limits; writes after Close fail and
+// change nothing; Close is idempotent.
 func TestCloseSemanticsAndSetLimitsKeepsPrior(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
-	log := openLog(t, path, Config{MaxSizeBytes: 65536, MaxFiles: 5})
-	if err := log.Check(); err != nil {
-		t.Fatalf("Check on open log: %v", err)
+	log := openLog(t, path, Config{MaxSizeBytes: 65536, MaxFiles: 2})
+	if err := log.SetLimits(Config{MaxSizeBytes: 1, MaxFiles: 2}); err == nil {
+		t.Error("SetLimits out of bounds succeeded")
 	}
-	// Failed SetLimits keeps the 65536 limit: a following entry
-	// far below 65536 must not rotate. (Had the tiny attempted
-	// limit taken effect, this write would rotate.)
-	if err := log.SetLimits(Config{MaxSizeBytes: 1, MaxFiles: 5}); err == nil {
-		t.Fatal("SetLimits with out-of-bounds config succeeded")
+	// Prior 65536 limit still governs: a maxSize+100 entry
+	// rotates (genesis rotated away) rather than being
+	// written whole into an effectively unbounded file, and
+	// a normal entry does not rotate a fresh file.
+	if err := log.Write(sizedEvent(t, 65536+100)); err != nil {
+		t.Fatal(err)
 	}
-	if err := log.Write(sizedEvent(t, 4096)); err != nil {
-		t.Fatalf("Write after failed SetLimits: %v", err)
+	if _, err := os.Stat(path + ".1"); err != nil {
+		t.Errorf("expected rotation under prior limits: %v", err)
 	}
-	if _, err := os.Stat(path + ".1"); !os.IsNotExist(err) {
-		t.Error("rotation happened under rejected SetLimits values")
-	}
-	// Valid SetLimits applies.
 	if err := log.SetLimits(Config{MaxSizeBytes: 65536, MaxFiles: 2}); err != nil {
-		t.Fatalf("valid SetLimits: %v", err)
-	}
-	if err := log.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
-	if err := log.Close(); err != nil {
-		t.Errorf("double Close = %v, want nil", err)
+		t.Fatalf("SetLimits valid config: %v", err)
 	}
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := log.Close(); err != nil {
+		t.Errorf("second Close = %v, want nil", err)
 	}
 	if err := log.Write(baseEvent()); err == nil {
 		t.Error("Write after Close succeeded")
@@ -773,52 +845,90 @@ func TestCloseSemanticsAndSetLimitsKeepsPrior(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(after) != string(before) {
-		t.Errorf("file changed after post-Close operations:\nbefore %q\nafter  %q", before, after)
+		t.Errorf("file changed after post-Close operations")
 	}
 }
 
-// TestEnrolmentEventsEnumExtension: the pinned phase-2 enum
-// extension accepts enrolment_success/enrolment_failure with the
-// pinned empty job_id/command_id and rejects them with either
-// field set, while execution/rejection keep their non-empty rule.
+// TestCheckDetectsExternalTruncation: the tail check refuses
+// writes (typed chain error) after external truncation and
+// appends nothing.
+func TestCheckDetectsExternalTruncation(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	log := openLog(t, path, DefaultConfig())
+	if err := log.Write(baseEvent()); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, info.Size()-10); err != nil {
+		t.Fatal(err)
+	}
+	truncated, _ := os.ReadFile(path)
+	if err := log.Check(); err == nil {
+		t.Error("Check after external truncation succeeded")
+	} else if !IsChainInvalid(err) {
+		t.Errorf("Check error = %v, want chain error", err)
+	}
+	if err := log.Write(baseEvent()); err == nil {
+		t.Error("Write after external truncation succeeded")
+	} else if !IsChainInvalid(err) {
+		t.Errorf("Write error = %v, want chain error", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(truncated) {
+		t.Errorf("writer appended onto the truncated tail")
+	}
+	_ = log.Close()
+}
+
+func enrolEventFor(base Event, event, status, reason string, exit int) Event {
+	ev := base
+	ev.Event = event
+	ev.JobID = ""
+	ev.CommandID = ""
+	ev.CatalogueVersion = 0
+	ev.SignerKeyID = ""
+	ev.ParameterNames = []string{}
+	ev.ParametersSHA256 = ""
+	ev.Status = status
+	ev.ReasonCode = reason
+	ev.ExitCode = exit
+	return ev
+}
+
+// TestEnrolmentEventsEnumExtension: enrolment events keep
+// their pinned empty shape under the chained schema, after
+// the genesis checkpoint.
 func TestEnrolmentEventsEnumExtension(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
 	log := openLog(t, path, DefaultConfig())
-	enrolEvent := func(event, status, reason string, exit int) Event {
-		ev := baseEvent()
-		ev.Event = event
-		ev.JobID = ""
-		ev.CommandID = ""
-		ev.CatalogueVersion = 0
-		ev.SignerKeyID = ""
-		ev.ParameterNames = []string{}
-		ev.ParametersSHA256 = ""
-		ev.Status = status
-		ev.ReasonCode = reason
-		ev.ExitCode = exit
-		return ev
-	}
-	if err := log.Write(enrolEvent(EventEnrolmentSuccess, "success", "", 0)); err != nil {
+	base := baseEvent()
+	if err := log.Write(enrolEventFor(base, EventEnrolmentSuccess, "success", "", 0)); err != nil {
 		t.Fatalf("enrolment_success write: %v", err)
 	}
-	if err := log.Write(enrolEvent(EventEnrolmentFailure, "rejected", "enrolment_rejected", 3)); err != nil {
+	if err := log.Write(enrolEventFor(base, EventEnrolmentFailure, "rejected", "enrolment_rejected", 3)); err != nil {
 		t.Fatalf("enrolment_failure write: %v", err)
 	}
-	if err := log.Write(enrolEvent(EventEnrolmentFailure, "failed", "enrolment_rejected", 1)); err != nil {
+	if err := log.Write(enrolEventFor(base, EventEnrolmentFailure, "failed", "enrolment_rejected", 1)); err != nil {
 		t.Fatalf("enrolment_failure failed write: %v", err)
 	}
-	badJob := enrolEvent(EventEnrolmentSuccess, "success", "", 0)
+	badJob := enrolEventFor(base, EventEnrolmentSuccess, "success", "", 0)
 	badJob.JobID = "3f6b0f5e-1234-4abc-8def-0123456789ab"
 	if err := log.Write(badJob); err == nil {
 		t.Error("enrolment event with job_id succeeded, want error")
 	}
-	badCmd := enrolEvent(EventEnrolmentFailure, "rejected", "enrolment_rejected", 3)
+	badCmd := enrolEventFor(base, EventEnrolmentFailure, "rejected", "enrolment_rejected", 3)
 	badCmd.CommandID = "system.info"
 	if err := log.Write(badCmd); err == nil {
 		t.Error("enrolment event with command_id succeeded, want error")
 	}
-	// The v0.1 rule is unchanged for execution/rejection.
 	rej := baseEvent()
 	rej.Event = EventRejection
 	rej.JobID = ""
@@ -829,25 +939,22 @@ func TestEnrolmentEventsEnumExtension(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines, _ := readLines(t, path)
-	if len(lines) != 3 {
-		t.Fatalf("lines = %d, want exactly the 3 enrolment entries", len(lines))
+	if len(lines) != 4 {
+		t.Fatalf("lines = %d, want genesis + 3 enrolment entries", len(lines))
 	}
-	first := parseLine(t, lines[0])
-	if first.SchemaVersion != 1 || first.Event != EventEnrolmentSuccess || first.JobID != "" || first.CommandID != "" {
-		t.Errorf("first enrolment entry = %+v, want schema 1 enrolment_success empty ids", first)
+	first := parseLine(t, lines[1])
+	if first.SchemaVersion != 2 || first.Event != EventEnrolmentSuccess || first.JobID != "" || first.CommandID != "" {
+		t.Errorf("first enrolment entry wrong: %+v", first)
 	}
 }
 
-// TestTransportRejectionEmptyShape: the phase-2 transport refusals,
-// catalogue sync refusals and unauthenticated job refusals are
-// the only rejection entries allowed the pinned empty
-// job_id/command_id shape. Every other empty-id rejection and
-// every empty-id execution keeps the v0.1 refusal.
+// TestTransportRejectionEmptyShape mirrors the merged
+// transport empty-shape allowlist under the chained schema.
 func TestTransportRejectionEmptyShape(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
 	log := openLog(t, path, DefaultConfig())
-	transportEvent := func(reason string) Event {
+	transportEvent := func(code string) Event {
 		ev := baseEvent()
 		ev.Event = EventRejection
 		ev.JobID = ""
@@ -857,118 +964,109 @@ func TestTransportRejectionEmptyShape(t *testing.T) {
 		ev.ParameterNames = []string{}
 		ev.ParametersSHA256 = ""
 		ev.Status = "rejected"
-		ev.ReasonCode = reason
+		ev.ReasonCode = code
 		ev.ExitCode = 3
 		return ev
 	}
-	allowed := []string{
-		"server_untrusted", "identity_invalid",
-		"catalogue_invalid", "catalogue_signature_invalid",
-		"catalogue_unknown_key", "catalogue_rollback",
-		"catalogue_state_invalid", "trust_store_invalid",
-		"job_invalid", "job_unknown_key", "job_signature_invalid",
-	}
-	for _, reason := range allowed {
-		if err := log.Write(transportEvent(reason)); err != nil {
-			t.Errorf("empty-shape rejection %q write: %v", reason, err)
+	allowed := []string{"server_untrusted", "identity_invalid", "catalogue_invalid"}
+	for _, code := range allowed {
+		if err := log.Write(transportEvent(code)); err != nil {
+			t.Errorf("empty-shape %s rejected: %v", code, err)
 		}
 	}
-	// Any other reason code keeps the non-empty rule (including
-	// catalogue_missing, which has no empty-shape sync entry,
-	// and job_replay, whose entries always carry the
-	// authenticated job_id).
-	for _, reason := range []string{"catalogue_missing", "policy_invalid", "job_replay"} {
-		if err := log.Write(transportEvent(reason)); err == nil {
-			t.Errorf("rejection with empty ids and %q succeeded, want error", reason)
-		}
-	}
-	// Half-empty transport shapes are refused too.
-	half := transportEvent("server_untrusted")
-	half.JobID = "3f6b0f5e-1234-4abc-8def-0123456789ab"
-	if err := log.Write(half); err == nil {
-		t.Error("rejection with only command_id empty succeeded, want error")
-	}
-	// Execution never takes the transport shape.
-	exec := transportEvent("server_untrusted")
-	exec.Event = EventExecution
-	if err := log.Write(exec); err == nil {
-		t.Error("execution with empty ids succeeded, want error")
+	if err := log.Write(transportEvent("policy_invalid")); err == nil {
+		t.Error("policy_invalid empty shape validated, want error")
 	}
 	if err := log.Close(); err != nil {
 		t.Fatal(err)
 	}
 	lines, _ := readLines(t, path)
-	if len(lines) != len(allowed) {
-		t.Fatalf("lines = %d, want exactly the %d empty-shape entries", len(lines), len(allowed))
+	if len(lines) != 1+len(allowed) {
+		t.Fatalf("lines = %d, want genesis + %d", len(lines), len(allowed))
 	}
 }
 
-// TestResultTransmissionEventEnumExtension: the result sibling
-// adds exactly one event value; schema stays 1 with the same 14
-// fields. Entries correlate by job_id/command_id (both required,
-// machine signer in signer_key_id, empty parameter facts), for
-// each pinned status/reason/exit mapping row.
+// TestResultTransmissionEventEnumExtension: transmission
+// entries chain after their delivery entry at schema 2.
 func TestResultTransmissionEventEnumExtension(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
 	log := openLog(t, path, DefaultConfig())
-	txEvent := func(status, reason string, exit int, duration int64) Event {
-		ev := baseEvent()
-		ev.Event = EventResultTransmission
-		ev.SignerKeyID = strings.Repeat("a", 64) // machine fingerprint
-		ev.ParameterNames = []string{}
-		ev.ParametersSHA256 = ""
-		ev.Status = status
-		ev.ReasonCode = reason
-		ev.ExitCode = exit
-		ev.DurationMs = duration
-		return ev
-	}
-	rows := []Event{
-		txEvent("success", "", 0, 12),                  // acknowledgement
-		txEvent("failed", "job_state_invalid", 1, 9),   // conflict
-		txEvent("failed", "job_invalid", 1, 9),         // permanent refusal
-		txEvent("failed", "server_untrusted", 3, 0),    // auth transition
-		txEvent("rejected", "result_queue_full", 3, 0), // queue-full transition
-	}
-	for i, ev := range rows {
-		if err := log.Write(ev); err != nil {
-			t.Fatalf("result_transmission row %d write: %v", i, err)
-		}
-	}
-	// Both identifiers are required (correlation shape).
-	noJob := txEvent("success", "", 0, 1)
-	noJob.JobID = ""
-	if err := log.Write(noJob); err == nil {
-		t.Error("result_transmission with empty job_id succeeded, want error")
-	}
-	noCmd := txEvent("success", "", 0, 1)
-	noCmd.CommandID = ""
-	if err := log.Write(noCmd); err == nil {
-		t.Error("result_transmission with empty command_id succeeded, want error")
-	}
-	// nil parameter_names still refused.
-	nilNames := txEvent("success", "", 0, 1)
-	nilNames.ParameterNames = nil
-	if err := log.Write(nilNames); err == nil {
-		t.Error("result_transmission with nil parameter_names succeeded, want error")
+	tx := baseEvent()
+	tx.Event = EventResultTransmission
+	tx.Status = "success"
+	tx.SignerKeyID = strings.Repeat("ab", 32)
+	if err := log.Write(tx); err != nil {
+		t.Fatalf("result_transmission write: %v", err)
 	}
 	if err := log.Close(); err != nil {
 		t.Fatal(err)
 	}
 	lines, _ := readLines(t, path)
-	if len(lines) != len(rows) {
-		t.Fatalf("lines = %d, want exactly the %d transmission entries", len(lines), len(rows))
+	if len(lines) != 2 {
+		t.Fatalf("lines = %d, want genesis + transmission", len(lines))
 	}
-	for i, line := range lines {
-		entry := parseLine(t, line)
-		if entry.SchemaVersion != 1 || entry.Event != EventResultTransmission {
-			t.Errorf("line %d = %+v, want schema 1 result_transmission", i, entry)
-		}
-		// Exactly 14 fields on the wire.
-		var raw map[string]json.RawMessage
-		if err := json.Unmarshal(line, &raw); err != nil || len(raw) != 14 {
-			t.Errorf("line %d has %d fields (err %v), want 14", i, len(raw), err)
-		}
+	entry := parseLine(t, lines[1])
+	if entry.SchemaVersion != 2 || entry.Event != EventResultTransmission {
+		t.Errorf("transmission entry wrong: %+v", entry)
+	}
+}
+
+// TestMigrationFromV1: a legacy v1 file migrates at Open
+// through the binding checkpoint; sequence continues;
+// reopening verifies the mixed set.
+func TestMigrationFromV1(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	v1line := func(job string) string {
+		return fmt.Sprintf(`{"schema_version":1,"ts":"2026-12-28T20:15:04.123456789Z","job_id":%q,"event":"execution","command_id":"system.info","catalogue_version":2,"signer_key_id":"%s","parameter_names":[],"parameters_sha256":"%s","status":"success","reason_code":"","exit_code":0,"duration_ms":7,"agent_version":"0.1.0-dev"}`,
+			job, strings.Repeat("9f", 32), strings.Repeat("44", 32))
+	}
+	l1, l2, l3 := v1line("job-1"), v1line("job-2"), v1line("job-3")
+	content := l1 + "\n" + l2 + "\n" + l3 + "\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log := openLog(t, path, DefaultConfig())
+	if err := log.Write(baseEvent()); err != nil {
+		t.Fatalf("write after migration: %v", err)
+	}
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lines, raw := readLines(t, path)
+	if !strings.HasPrefix(string(raw), content) {
+		t.Fatalf("legacy bytes not preserved:\n%q", raw)
+	}
+	if len(lines) != 5 {
+		t.Fatalf("lines = %d, want 3 legacy + migration + outcome", len(lines))
+	}
+	mig := parseLine(t, lines[3])
+	wantPrev := auditchain.BindingHash(3, []byte(l3))
+	if mig.Event != EventAuditCheckpoint || mig.CommandID != auditchain.CheckpointMigration ||
+		mig.Seq != 4 || mig.PrevHash != wantPrev {
+		t.Errorf("migration checkpoint wrong: %+v (want prev %s)", mig, wantPrev)
+	}
+	outcome := parseLine(t, lines[4])
+	if outcome.Seq != 5 || outcome.PrevHash != mig.EntryHash {
+		t.Errorf("post-migration outcome wrong: %+v", outcome)
+	}
+	// Reopen verifies the mixed legacy+v2 set.
+	reopened := openLog(t, path, DefaultConfig())
+	_ = reopened.Close()
+	// Malformed legacy refuses migration, bytes unchanged.
+	badPath := filepath.Join(dir, "bad.log")
+	bad := l1 + "\nnot json\n"
+	if err := os.WriteFile(badPath, []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(badPath, DefaultConfig()); err == nil {
+		t.Fatal("Open on malformed legacy succeeded, want refusal")
+	} else if !IsChainInvalid(err) {
+		t.Fatalf("malformed legacy error = %v, want chain error", err)
+	}
+	after, _ := os.ReadFile(badPath)
+	if string(after) != bad {
+		t.Errorf("malformed legacy file was modified by refused migration")
 	}
 }

@@ -441,8 +441,8 @@ func TestRealAuditLogFieldShapesPerStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Fields(string(raw))
-	if len(lines) != 4 {
-		t.Fatalf("audit lines = %d, want 4\n%s", len(lines), raw)
+	if len(lines) != 5 {
+		t.Fatalf("audit lines = %d, want 5 (genesis + 4 outcomes)\n%s", len(lines), raw)
 	}
 	var events []audit.Event
 	for _, line := range lines {
@@ -450,8 +450,8 @@ func TestRealAuditLogFieldShapesPerStage(t *testing.T) {
 		if err := json.Unmarshal([]byte(line), &fields); err != nil {
 			t.Fatal(err)
 		}
-		if len(fields) != 14 {
-			t.Fatalf("audit entry has %d fields, want exactly 14: %s", len(fields), line)
+		if len(fields) != 18 {
+			t.Fatalf("audit entry has %d fields, want exactly 18: %s", len(fields), line)
 		}
 		var ev audit.Event
 		if err := json.Unmarshal([]byte(line), &ev); err != nil {
@@ -459,10 +459,13 @@ func TestRealAuditLogFieldShapesPerStage(t *testing.T) {
 		}
 		events = append(events, ev)
 	}
-	assertUnauthenticated(t, events[0], rejection.CodeJobInvalid)
-	assertUnauthenticated(t, events[1], rejection.CodeJobUnknownKey)
-	assertStep4(t, events[2], rejection.CodeJobInvalid)
-	assertAuthenticated(t, events[3], rejection.CodeJobWrongTarget, jobID(4), "system.info", 0,
+	if events[0].Event != audit.EventAuditCheckpoint || events[0].CommandID != "audit.checkpoint.genesis" {
+		t.Fatalf("first entry = %+v, want genesis checkpoint", events[0])
+	}
+	assertUnauthenticated(t, events[1], rejection.CodeJobInvalid)
+	assertUnauthenticated(t, events[2], rejection.CodeJobUnknownKey)
+	assertStep4(t, events[3], rejection.CodeJobInvalid)
+	assertAuthenticated(t, events[4], rejection.CodeJobWrongTarget, jobID(4), "system.info", 0,
 		[]string{"mode"}, sha256Hex([]byte(`{"mode":"full"}`)))
 }
 

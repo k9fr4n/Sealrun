@@ -200,7 +200,7 @@ func (s *auditSession) write(outcome failure, success bool) error {
 	}
 	s.done = true
 	ev := audit.Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               s.nowFn().UTC().Format(time.RFC3339Nano),
 		JobID:            "",
 		CommandID:        "",
@@ -236,7 +236,33 @@ func openAuditLog(opts Options, stateDir string) (auditWriter, error) {
 	if opts.openAudit != nil {
 		return opts.openAudit(path)
 	}
-	return audit.Open(path, audit.DefaultConfig())
+	// Phase-3 audit chain: genesis is deferred to the first
+	// write, by which time enrolment has ensured the identity
+	// (success path) or found the pre-existing one, so the
+	// signer reloads from the state directory at write time
+	// and a fresh enrol-then-serve never bricks itself on an
+	// unsigned genesis.
+	return audit.OpenWithOptions(path, audit.DefaultConfig(), audit.OpenOptions{
+		Keys: identity.PublicKeyHistory(stateDir),
+		ReloadSigner: func() (ed25519.PrivateKey, string, bool) {
+			id, err := identity.Load(stateDir)
+			if err != nil {
+				return nil, "", false
+			}
+			return id.PrivateKey, id.Fingerprint, true
+		},
+		AgentVersion: opts.agentVersion(),
+	})
+}
+
+// auditWriteCode maps an audit open/write failure to its
+// result code: a broken chain is audit_chain_invalid, every
+// other failure keeps the merged audit_unavailable.
+func auditWriteCode(err error) string {
+	if audit.IsChainInvalid(err) {
+		return rejection.CodeAuditChainInvalid
+	}
+	return rejection.CodeAuditUnavailable
 }
 
 // Run executes one enrolment attempt in the pinned order. It is a
@@ -272,7 +298,7 @@ func Run(ctx context.Context, opts Options) Result {
 				werr := sess.write(fail, false)
 				_ = log.Close()
 				if werr != nil {
-					return Result{Status: "rejected", Code: rejection.CodeAuditUnavailable, Message: msgAuditWriteFailed, ExitCode: 1}
+					return Result{Status: "rejected", Code: auditWriteCode(werr), Message: msgAuditWriteFailed, ExitCode: 1}
 				}
 			}
 		}
@@ -289,14 +315,14 @@ func Run(ctx context.Context, opts Options) Result {
 	// not been read yet, so it is not consumed.
 	auditLog, err := openAuditLog(opts, stateDir)
 	if err != nil {
-		return Result{Status: "rejected", Code: rejection.CodeAuditUnavailable, Message: msgAuditUnavailable, ExitCode: 3}
+		return Result{Status: "rejected", Code: auditWriteCode(err), Message: msgAuditUnavailable, ExitCode: 3}
 	}
 	sess := &auditSession{log: auditLog, start: start, agent: opts.agentVersion(), nowFn: nowFn}
 	defer func() { _ = auditLog.Close() }()
 
 	finishFailure := func(fail failure) Result {
 		if werr := sess.write(fail, false); werr != nil {
-			return Result{Status: "rejected", Code: rejection.CodeAuditUnavailable, Message: msgAuditWriteFailed, ExitCode: 1}
+			return Result{Status: "rejected", Code: auditWriteCode(werr), Message: msgAuditWriteFailed, ExitCode: 1}
 		}
 		return Result{Status: "rejected", Code: fail.code, Message: fail.message, ExitCode: fail.exit}
 	}

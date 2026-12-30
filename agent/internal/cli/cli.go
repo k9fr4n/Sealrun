@@ -28,6 +28,7 @@ import (
 
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
+	"github.com/k9fr4n/sealrun/agent/internal/commands/servicerestart"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/systeminfo"
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/runner"
@@ -127,8 +128,14 @@ func run(args []string, stdout, stderr io.Writer, goos, goarch string) int {
 
 // registerCommands wires the implemented commands explicitly. No init()
 // self-registration, blank imports, reflection or plugin loading.
+// service.restart's entry is inert in the agent process (its
+// Execute always fails closed); sensitive dispatch goes only
+// through the step-21 executor in managed serve wiring.
 func registerCommands(reg *commands.Registry) error {
-	return reg.Register(systeminfo.New())
+	if err := reg.Register(systeminfo.New()); err != nil {
+		return err
+	}
+	return reg.Register(servicerestart.New())
 }
 
 func runFull(args []string, stdout, stderr io.Writer, goos, goarch string,

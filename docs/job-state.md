@@ -77,11 +77,14 @@ bounded by the caps below.
   work. At a hard cap with nothing prunable, acceptance is
   refused `job_state_invalid` (row 6 below).
 
-## Record schema (exact, 19 fields)
+## Record schema (exact, 21 fields since issue #41)
 
 One JSON object, strict decoding (`DisallowUnknownFields`,
 duplicate keys rejected, no trailing data), fields in this
-order when written:
+order when written. The two issue-#41 fields
+(`authorisation_id`, `dispatch_intent_at`) are additive:
+records written before #41 lack them and still load (both
+decode as `null`); every field written since carries them:
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -102,6 +105,8 @@ order when written:
 | `result` | object or `null` | exact v0.1 envelope (below) |
 | `audit_recorded` | bool | delivery audit entry durably appended |
 | `result_acked_at` | RFC 3339 UTC or `null` | written only by the result sibling |
+| `authorisation_id` | UUIDv4 or `null` | operator authorisation the job was admitted under (#41 sensitive jobs; `null` for read-only) |
+| `dispatch_intent_at` | RFC 3339 UTC or `null` | fsynced dispatch intent written before helper IPC (#41); equals `started_at` when set |
 | `updated_at` | RFC 3339 UTC | last persisted transition |
 
 The stored `result` is the exact v0.1 envelope (`job_id`,

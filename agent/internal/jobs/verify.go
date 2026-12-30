@@ -17,7 +17,10 @@
 //	  command_not_allowed
 //	11b sensitive + mode not operate    policy_sensitive_not_authorised
 //	12 parameters satisfy the schema    parameters_invalid
-//	  (+ canonical digest for sensitive commands)
+//	  (+ canonical digest for sensitive commands;
+//	  service.restart: service_name grammar)
+//	12b service.restart exact           policy_sensitive_not_authorised
+//	  sensitive_services membership
 //	13 authorisation presence           missing / mismatch
 //	14-19 envelope, anchor, signature,  invalid / unknown_key /
 //	  payload, binding, temporal        revoked / mismatch / expired
@@ -45,6 +48,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
 	"github.com/k9fr4n/sealrun/agent/internal/cataloguesync"
+	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
 	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
 	"github.com/k9fr4n/sealrun/agent/internal/policy"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
@@ -431,6 +435,16 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 		return r
 	}
+	// Issue #41 defence in depth: a service.restart declaration
+	// that diverges from the compiled-in contract (accepted
+	// under an older binary, before acceptance enforced it) is
+	// refused here and never honoured, whatever its risk label.
+	if payload.CommandID == catalogue.ServiceRestartCommandID &&
+		!catalogue.ValidServiceRestartDeclaration(catCmd) {
+		r := reject(rejection.CodeCommandNotInCatalogue, 8)
+		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+		return r
+	}
 	if catCmd.Risk == "sensitive" {
 		// From here the catalogue risk is known: a sensitive
 		// job's audit digest is the canonical effective-
@@ -531,6 +545,27 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		canonicalBytes = canonical
 		payload.ParametersSHA256 = digest
 	}
+	// Steps 12 (grammar) and 12b (exact sensitive_services),
+	// service.restart only, after schema validation and the
+	// canonical digest, before any authorisation presence
+	// check: the local veto still precedes operator
+	// verification. The service name is extracted strictly
+	// (exactly one string field) and judged by the shared
+	// pinned grammar; the allowlist comparison is exact byte
+	// equality, never normalised.
+	if payload.CommandID == catalogue.ServiceRestartCommandID {
+		serviceName, ok := serviceRestartName(payload.Parameters)
+		if !ok || !helperipc.ServiceNameValid(serviceName) {
+			r := reject(rejection.CodeParametersInvalid, 12)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
+		}
+		if !pol.SensitiveServiceAllowed(serviceName) {
+			r := reject(rejection.CodePolicySensitiveNotAuthorised, 12)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
+		}
+	}
 	// Step 13: authorisation presence. Read-only with an
 	// authorisation is a mismatch (never silently ignored);
 	// sensitive without one is missing. Null already failed
@@ -586,6 +621,7 @@ func (p *Poller) verifiedSensitive(payload *jobPayload, env *envelope, snap *cat
 	ap := verified.Payload
 	return &operatorauth.VerifiedSensitive{
 		JobID:                  payload.JobID,
+		JobNonce:               payload.Nonce,
 		MachineID:              payload.MachineID,
 		CommandID:              payload.CommandID,
 		Parameters:             append(json.RawMessage(nil), payload.Parameters...),
@@ -634,6 +670,27 @@ func (p *Poller) verifiedJob(payload *jobPayload, env *envelope, snap *catalogue
 		EffectiveTimeout:    effective,
 		ReceivedAt:          now,
 	}
+}
+
+// serviceRestartName strictly extracts service_name from a
+// schema-validated service.restart parameter object: exactly
+// one field, a string. Duplicate keys cannot survive (step 4
+// scanned the whole payload), and the canonical digest above
+// commits to the same effective value.
+func serviceRestartName(raw json.RawMessage) (string, bool) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil || len(obj) != 1 {
+		return "", false
+	}
+	field, present := obj["service_name"]
+	if !present {
+		return "", false
+	}
+	var name string
+	if err := json.Unmarshal(field, &name); err != nil {
+		return "", false
+	}
+	return name, true
 }
 
 func platformSupported(goos string, cmd catalogue.Command) bool {

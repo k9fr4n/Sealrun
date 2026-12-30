@@ -15,8 +15,10 @@ import (
 // %ProgramData%\Sealrun\helper, state+audit under its state
 // subdirectory, pipe \\.\pipe\sealrun-helper, agent service
 // SID resolved from the NT SERVICE\Sealrun account name at
-// startup. The production controller is nil here, which
-// installs the fail-closed controller in NewServer.
+// startup. The production controller is the real SCM backend
+// (issue #41): stdlib lazy-DLL bindings, minimal rights, and
+// typed fail-closed outcomes until Windows packaging (#43)
+// installs the service identity and SCM rights.
 func ProductionConfig() (*Config, error) {
 	configDir, err := paths.HelperConfigDir()
 	if err != nil {
@@ -38,5 +40,6 @@ func ProductionConfig() (*Config, error) {
 		PipeName:          helperipc.WindowsPipePath,
 		AgentSID:          agentSID,
 		ExpectedImageName: "sealrun.exe",
+		Controller:        newSCMController(),
 	}, nil
 }

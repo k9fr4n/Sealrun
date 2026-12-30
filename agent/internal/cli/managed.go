@@ -30,6 +30,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/cataloguesync"
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
 	"github.com/k9fr4n/sealrun/agent/internal/config"
+	"github.com/k9fr4n/sealrun/agent/internal/helperclient"
 	"github.com/k9fr4n/sealrun/agent/internal/identity"
 	"github.com/k9fr4n/sealrun/agent/internal/jobs"
 	"github.com/k9fr4n/sealrun/agent/internal/jobstate"
@@ -39,6 +40,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 	"github.com/k9fr4n/sealrun/agent/internal/results"
 	"github.com/k9fr4n/sealrun/agent/internal/runner"
+	"github.com/k9fr4n/sealrun/agent/internal/servicerestart"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
 )
 
@@ -828,11 +830,26 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 	// from <config>/operator-trust.json (absent = no anchor;
 	// malformed = flagged invalid, read-only continues) and the
 	// persistent replay store under the state directory
-	// (corrupt = flagged, read-only continues). No sensitive
-	// next stage is wired in production in this issue: the
-	// production registry implements no sensitive command, so
-	// sensitive jobs refuse before dispatch, and a verified
-	// sensitive job would still execute nothing here.
+	// (corrupt = flagged, read-only continues). The sensitive
+	// next stage (issue #41) is wired only through the typed
+	// helper client to the pinned helper endpoint: the agent
+	// never restarts a service itself.
+	sensitiveExec, err := servicerestart.New(servicerestart.Config{
+		Store:      pre.store,
+		Client:     helperclient.NewClient(),
+		AuditWrite: deps.Audit.Write,
+		AuditCheck: adapter.auditCheck,
+		Enqueue: func(rec *jobstate.Record) error {
+			if adapter.transmitter == nil {
+				return nil
+			}
+			return adapter.transmitter.Enqueue(recordViewFromRecord(rec))
+		},
+		Stderr: deps.Stderr,
+	})
+	if err != nil {
+		return nil, err
+	}
 	operatorTrustPath := filepath.Join(deps.ConfigDir, paths.OperatorTrustFileName)
 	anchorLoader := func() *operatorauth.AnchorStore {
 		// Reloaded fresh once per batch by the poller (like
@@ -868,6 +885,7 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 		GracePeriod:          deps.GracePeriod,
 		OperatorAnchorLoader: anchorLoader,
 		OperatorReplay:       operatorReplay,
+		SensitiveNext:        sensitiveExec,
 	})
 	if err != nil {
 		return nil, err

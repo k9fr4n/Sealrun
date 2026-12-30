@@ -243,15 +243,21 @@ never reset, repaired or deleted.
 ## 7. Service controller
 
 One interface method: restart the named service under a
-context deadline, returning a typed outcome (`restarted` /
-`not found` / `failed`) with no OS error text. The production
-controller in this issue always refuses (`failed` →
-`failed`/`helper_rejected`; startup and the refusing call
-state on stderr that no platform controller is installed).
-Tests inject fakes. No `systemctl`, `sc.exe`, shell or
-`os/exec` exists anywhere in helper or client (production or
-their tests). Real D-Bus/SCM controllers are packaging
-siblings (#41 semantics, #42/#43 privilege).
+context deadline, returning a typed internal outcome (kind +
+closed detail enum + prior state, issue #41) with no OS error
+text. The production controllers are real since #41: systemd
+over a stdlib-only D-Bus wire client on Linux (`RestartUnit`
+only, plus read-only existence/state/masked checks; polkit
+denial is a typed outcome) and the Windows SCM via stdlib
+lazy-DLL bindings (minimal rights, stop→wait→start→wait, no
+force-kill). Outcomes map in the pipeline to the closed codes
+(`execution_failed` / `execution_timeout` /
+`helper_rejected`); detail never crosses IPC. Until packaging
+(#42/#43) installs the polkit rule / SCM rights, a production
+helper fails closed through those typed outcomes. Tests
+inject fakes. No `systemctl`, `sc.exe`, shell or `os/exec`
+exists anywhere in helper or client (production or their
+tests). See [`docs/sensitive-commands.md`](sensitive-commands.md).
 
 ## 8. Audit (exact)
 
@@ -292,15 +298,22 @@ it, checks version + echoed `request_id`, and maps
 connect/missing/timeout/EOF/malformed/oversized/mismatch/crash
 to `helper_unavailable` (a `rejection.Error` with that code),
 preserves explicit `rejected`/`failed` reason codes in the
-returned result, and never retries. It is a library only in
-this issue: not wired to job execution, no new heartbeat
-capability, read-only behaviour unchanged.
+returned result, and never retries. Since issue #41 it is
+wired to production job execution through the sensitive
+executor (`agent/internal/servicerestart`): `sealrun serve`
+dispatches verified `service.restart` jobs only through this
+client to the pinned endpoint, maps transport failures to
+`helper_unavailable` terminal results, and never touches a
+service itself. No new heartbeat capability; read-only
+behaviour unchanged.
 
 ## 10. Deferred (explicitly not claimed)
 
 End-to-end `service.restart` through a server job and result
-reporting (#41); installed service accounts, socket/pipe
-permissions, polkit/D-Bus and SCM controllers (#42/#43);
+reporting landed in #41 (proven against fakes; see
+[`docs/sensitive-commands.md`](sensitive-commands.md));
+installed service accounts, socket/pipe permissions, and the
+polkit rule / SCM rights/ACLs (#42/#43);
 rotation/revocation distribution; audit hash chaining; signed
 update; compromised-agent/server production proof (phase-3
 hardening issue). Known sibling divergences are disclosed in

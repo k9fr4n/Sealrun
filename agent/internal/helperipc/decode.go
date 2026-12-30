@@ -63,9 +63,13 @@ var responseFields = map[string]bool{
 
 // emittableReasonCodes is the set of reason codes a conforming
 // helper of this protocol version can send: authorisation
-// verification refusals plus helper_rejected. helper_unavailable
-// is a client-side mapping only and never crosses the wire. A
-// response carrying any other code is malformed.
+// verification refusals plus helper_rejected, and (since issue
+// #41 wired the real backends) execution_failed and
+// execution_timeout for typed backend failures. Backend detail
+// never crosses the wire; only these closed codes do.
+// helper_unavailable is a client-side mapping only and never
+// crosses the wire. A response carrying any other code is
+// malformed.
 var emittableReasonCodes = map[string]bool{
 	rejection.CodeOperatorAuthorisationInvalid:    true,
 	rejection.CodeOperatorAuthorisationUnknownKey: true,
@@ -74,6 +78,8 @@ var emittableReasonCodes = map[string]bool{
 	rejection.CodeOperatorAuthorisationReplayed:   true,
 	rejection.CodeTrustAnchorRevoked:              true,
 	rejection.CodeHelperRejected:                  true,
+	rejection.CodeExecutionFailed:                 true,
+	rejection.CodeExecutionTimeout:                true,
 }
 
 // EmittableReasonCode reports whether code is a reason code a

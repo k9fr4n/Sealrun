@@ -44,6 +44,13 @@ const (
 // message for a job interrupted by a crash, pinned by the issue.
 const InterruptedResultMessage = "job interrupted by agent restart; not re-executed"
 
+// OutcomeUnknownResultMessage is the synthesised-result error
+// message for a sensitive job interrupted after its dispatch
+// intent was persisted (issue #41): the restart may or may not
+// have happened, the outcome is unknown, and the job is never
+// re-dispatched automatically.
+const OutcomeUnknownResultMessage = "outcome unknown after dispatch intent; not re-dispatched"
+
 // Pinned store bounds (docs/job-state.md).
 const (
 	MaxRecords        = 10000
@@ -104,6 +111,15 @@ type Record struct {
 	Result           *Result `json:"result"`
 	AuditRecorded    bool    `json:"audit_recorded"`
 	ResultAckedAt    *string `json:"result_acked_at"`
+	// AuthorisationID and DispatchIntentAt are the issue-#41
+	// additive sensitive-command fields: the operator
+	// authorisation this job was admitted under (null for
+	// read-only jobs, which have none) and the fsynced dispatch
+	// intent timestamp written before any helper IPC (null
+	// until then). Records written before this issue lack both
+	// fields; decoding accepts their absence (nil here).
+	AuthorisationID  *string `json:"authorisation_id"`
+	DispatchIntentAt *string `json:"dispatch_intent_at"`
 	UpdatedAt        string  `json:"updated_at"`
 }
 
@@ -117,7 +133,15 @@ var recordFields = []string{
 	"command_id", "machine_id", "signer_key_id", "catalogue_version",
 	"issued_at", "expires_at", "state", "received_at", "started_at",
 	"finished_at", "rejection_code", "result", "audit_recorded",
-	"result_acked_at", "updated_at",
+	"result_acked_at", "authorisation_id", "dispatch_intent_at",
+	"updated_at",
+}
+
+// optionalRecordFields may be absent in records written before
+// issue #41; every other pinned field is required.
+var optionalRecordFields = map[string]bool{
+	"authorisation_id":   true,
+	"dispatch_intent_at": true,
 }
 
 var resultFields = []string{
@@ -125,9 +149,13 @@ var resultFields = []string{
 	"stdout", "stderr", "data", "agent_version",
 }
 
-// pinnedCodes is the closed phase-2 reason-code set (19 v0.1 plus
-// 14 phase-2 codes). A record's rejection_code, and a stored
-// result error code, must be in this set.
+// pinnedCodes is the closed reason-code set a stored record may
+// carry (19 v0.1 plus 14 phase-2 codes, plus the phase-3 codes
+// a sensitive terminal result can carry since issue #41: the
+// six operator_authorisation_* codes, trust_anchor_revoked,
+// helper_unavailable and helper_rejected). A record's
+// rejection_code, and a stored result error code, must be in
+// this set.
 var pinnedCodes = func() map[string]bool {
 	codes := []string{
 		rejection.CodeCatalogueMissing, rejection.CodeCatalogueInvalid,
@@ -147,6 +175,15 @@ var pinnedCodes = func() map[string]bool {
 		rejection.CodeJobUnknownKey, rejection.CodeJobWrongTarget,
 		rejection.CodeJobExpired, rejection.CodeJobReplay,
 		rejection.CodeJobStateInvalid, rejection.CodeResultQueueFull,
+		rejection.CodeOperatorAuthorisationMissing,
+		rejection.CodeOperatorAuthorisationInvalid,
+		rejection.CodeOperatorAuthorisationUnknownKey,
+		rejection.CodeOperatorAuthorisationExpired,
+		rejection.CodeOperatorAuthorisationMismatch,
+		rejection.CodeOperatorAuthorisationReplayed,
+		rejection.CodeTrustAnchorRevoked,
+		rejection.CodeHelperUnavailable,
+		rejection.CodeHelperRejected,
 	}
 	m := make(map[string]bool, len(codes))
 	for _, c := range codes {
@@ -240,7 +277,8 @@ func isCommandID(s string) bool {
 }
 
 // decodeRecordBytes strictly decodes one record file's bytes:
-// exactly the 19 pinned fields, no unknown fields, no duplicate
+// exactly the pinned fields (the two issue-#41 fields may be
+// absent in pre-#41 records), no unknown fields, no duplicate
 // keys at any depth, no trailing data, null only where nullable.
 func decodeRecordBytes(data []byte) (*Record, error) {
 	if err := scanDuplicateKeys(data); err != nil {
@@ -254,16 +292,24 @@ func decodeRecordBytes(data []byte) (*Record, error) {
 	if err := decTrailing(dec); err != nil {
 		return nil, err
 	}
-	if len(top) != len(recordFields) {
+	if len(top) < len(recordFields)-len(optionalRecordFields) || len(top) > len(recordFields) {
 		return nil, invalid("record does not have exactly the pinned fields")
+	}
+	for name := range top {
+		if !containsString(recordFields, name) {
+			return nil, invalid("record has unknown field %q", name)
+		}
 	}
 	for _, name := range recordFields {
 		raw, ok := top[name]
 		if !ok {
+			if optionalRecordFields[name] {
+				continue
+			}
 			return nil, invalid("record is missing field %q", name)
 		}
 		switch name {
-		case "started_at", "finished_at", "result", "result_acked_at":
+		case "started_at", "finished_at", "result", "result_acked_at", "authorisation_id", "dispatch_intent_at":
 			// Nullable.
 		default:
 			if string(bytes.TrimSpace(raw)) == "null" {
@@ -482,6 +528,27 @@ func validateRecord(rec *Record, fileStem, machineID string) error {
 			return invalid("record result_acked_at is before finished_at")
 		}
 	}
+	if rec.AuthorisationID != nil && !isUUIDv4(*rec.AuthorisationID) {
+		return invalid("record authorisation_id is not a canonical UUIDv4")
+	}
+	if rec.DispatchIntentAt != nil {
+		t, ok := parseRecordTime(*rec.DispatchIntentAt)
+		if !ok {
+			return invalid("record dispatch_intent_at is not RFC 3339 UTC")
+		}
+		if t.Before(receivedAt) {
+			return invalid("record dispatch_intent_at is before received_at")
+		}
+		if updatedAt.Before(t) {
+			return invalid("record updated_at is before dispatch_intent_at")
+		}
+		if rec.State == StateReceived {
+			return invalid("record dispatch_intent_at is set on a received record")
+		}
+		if startedAt == nil || !t.Equal(*startedAt) {
+			return invalid("record dispatch_intent_at must equal started_at")
+		}
+	}
 	switch rec.State {
 	case StateReceived:
 		if startedAt != nil || finishedAt != nil || rec.Result != nil {
@@ -596,6 +663,8 @@ func (r *Record) clone() *Record {
 	out.StartedAt = cloneStrPtr(r.StartedAt)
 	out.FinishedAt = cloneStrPtr(r.FinishedAt)
 	out.ResultAckedAt = cloneStrPtr(r.ResultAckedAt)
+	out.AuthorisationID = cloneStrPtr(r.AuthorisationID)
+	out.DispatchIntentAt = cloneStrPtr(r.DispatchIntentAt)
 	if r.Result != nil {
 		res := *r.Result
 		res.Data = append(json.RawMessage(nil), r.Result.Data...)

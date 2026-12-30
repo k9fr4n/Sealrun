@@ -325,8 +325,13 @@ func TestRecordSchemaAndPermissions(t *testing.T) {
 	if err := json.Unmarshal(data, &top); err != nil {
 		t.Fatal(err)
 	}
-	if len(top) != 19 {
-		t.Errorf("record has %d fields, want exactly 19: %v", len(top), keys(top))
+	// 19 phase-2 fields plus the two issue-#41 additive fields
+	// (authorisation_id, dispatch_intent_at), both null here.
+	if len(top) != 21 {
+		t.Errorf("record has %d fields, want exactly 21: %v", len(top), keys(top))
+	}
+	if string(top["authorisation_id"]) != "null" || string(top["dispatch_intent_at"]) != "null" {
+		t.Errorf("sensitive fields = %s/%s, want null/null for a read-only job", top["authorisation_id"], top["dispatch_intent_at"])
 	}
 	if rec.State != StateReceived || rec.CatalogueVersion != 0 || rec.StartedAt != nil ||
 		rec.FinishedAt != nil || rec.Result != nil || rec.AuditRecorded || rec.ResultAckedAt != nil {

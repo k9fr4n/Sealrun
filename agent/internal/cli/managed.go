@@ -1089,6 +1089,10 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 		Registry:          registry,
 		AgentVersion:      buildinfo.Version,
 		RevocationRevoked: revocationRevokedFn,
+		// Post-rotation catalogue verification must use the
+		// same effective anchor set as catalogue sync, not
+		// only the bootstrap trust directory.
+		TrustStoreFunc: wiring.effectiveCatalogueTrustStore,
 		ReadOnlyOK: func() bool {
 			st := activeRevStore.Load()
 			if st == nil {

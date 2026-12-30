@@ -22,6 +22,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/k9fr4n/sealrun/agent/internal/auditchain"
@@ -415,7 +416,13 @@ type OpenOptions struct {
 type Log struct {
 	w    *auditchain.Writer
 	path string
-	cfg  Config
+	// mu serialises SetLimits calls so concurrent callers
+	// (the runner applies policy limits per execution, and
+	// executions may run concurrently) cannot race the cfg
+	// replacement below; the writer's own mutex continues to
+	// serialise writes and its internal limit fields.
+	mu  sync.Mutex
+	cfg Config
 }
 
 // Open validates cfg, opens/creates the file at path with
@@ -523,6 +530,8 @@ func (l *Log) SetLimits(cfg Config) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if err := l.w.SetLimits(cfg.MaxSizeBytes, cfg.MaxFiles); err != nil {
 		return err
 	}

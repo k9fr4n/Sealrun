@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"protocol_version\":\"1\",\"role\":\"catalogue\",\"bundle_version\":1,\"issued_at\":\"2026-01-01T00:00:00Z\",\"expires_at\":\"2026-02-01T00:00:00Z\",\"keys\":[{\"key_id\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"public_key\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\",\"not_before\":\"2026-01-01T00:00:00Z\",\"not_after\":\"2027-01-01T00:00:00Z\",\"status\":\"active\"}]}")

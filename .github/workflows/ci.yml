@@ -66,9 +66,9 @@ jobs:
           CGO_ENABLED: "0"
         run: go test ./... -count=1
 
-      - name: Race tests (rotation, audit and signed-update packages)
+      - name: Race tests (pinned concurrency-sensitive packages)
         if: runner.os == 'Linux'
-        run: go test -race -count=1 ./agent/internal/renewal/ ./agent/internal/trustsync/ ./agent/internal/trustanchor/ ./agent/internal/transport/ ./agent/internal/cli/ ./agent/internal/revocation/... ./agent/internal/audit/ ./agent/internal/auditchain/ ./agent/internal/helper/... ./agent/internal/update/ ./agent/internal/updateverify/
+        run: go test -race -count=1 ./agent/internal/renewal/ ./agent/internal/trustsync/ ./agent/internal/trustanchor/ ./agent/internal/transport/ ./agent/internal/cli/ ./agent/internal/revocation/... ./agent/internal/audit/ ./agent/internal/auditchain/ ./agent/internal/helper/... ./agent/internal/helperipc/ ./agent/internal/helperclient/ ./agent/internal/update/ ./agent/internal/updateverify/ ./agent/internal/jobs/ ./agent/internal/results/ ./agent/internal/cataloguesync/ ./agent/internal/servicerestart/ ./agent/internal/runner/ ./agent/internal/jobstate/ ./agent/internal/operatorauth/
 
       - name: Smoke test binary
         shell: bash
@@ -349,6 +349,56 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
         run: |
           "$(go env GOPATH)/bin/staticcheck" ./...
+
+  # Bounded fuzz campaign (production security tests): each
+  # target runs a pinned 10-second campaign on Linux, 16
+  # targets total, so the step adds at most about three
+  # minutes of fuzzing plus build time. Seed corpora are
+  # committed under each package's testdata/fuzz directory
+  # and replayed as ordinary tests in the test job; a crash
+  # found here fails the job and its minimised input is
+  # committed to the corpus, never deleted to go green.
+  fuzz:
+    name: fuzz (bounded campaigns)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+
+      - name: Fuzz campaigns (10s per target)
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -e
+          fuzz_one() {
+            pkg="$1"
+            target="$2"
+            echo "fuzz $target ($pkg) for 10s"
+            go test -run '^$' -fuzz "^${target}$" -fuzztime=10s "./${pkg}/"
+          }
+          fuzz_one agent/internal/catalogue FuzzCatalogueEnvelopeDecode
+          fuzz_one agent/internal/jobs FuzzJobEnvelopeDecode
+          fuzz_one agent/internal/jobs FuzzJobBatchDecode
+          fuzz_one agent/internal/operatorauth FuzzOperatorAuthorisationDecode
+          fuzz_one agent/internal/results FuzzResultEnvelopeDecode
+          fuzz_one agent/internal/results FuzzResultAckDecode
+          fuzz_one agent/internal/helperipc FuzzHelperIPCRequestDecode
+          fuzz_one agent/internal/helperipc FuzzHelperIPCResponseDecode
+          fuzz_one agent/internal/config FuzzConfigStrictDecode
+          fuzz_one agent/internal/auditchain FuzzAuditLineParse
+          fuzz_one agent/internal/transport FuzzHeartbeatResponseDecode
+          fuzz_one agent/internal/trustanchor FuzzTrustBundleDecode
+          fuzz_one agent/internal/revocation FuzzRevocationsResponseDecode
+          fuzz_one agent/internal/revocation/verify FuzzRevocationListDecode
+          fuzz_one agent/internal/enrol FuzzEnrolmentStateDecode
+          fuzz_one agent/internal/updateverify FuzzDecodePayload
 
   linux-packages:
     name: linux-packages

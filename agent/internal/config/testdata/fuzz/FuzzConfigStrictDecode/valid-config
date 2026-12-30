@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("version: 1\nserver:\n  url: https://localhost\n  ca_fingerprint: \"0000000000000000000000000000000000000000000000000000000000000000\"\n")

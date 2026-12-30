@@ -152,7 +152,7 @@ func (r *Runner) RunJob(ctx context.Context, req JobRequest) JobOutcome {
 	if err := os.MkdirAll(r.cfg.StateDir, 0o700); err != nil {
 		return rejected(rejection.CodeCatalogueStateInvalid)
 	}
-	trustStore, trustErr := catalogue.LoadTrustStore(r.cfg.TrustDir)
+	trustStore, trustErr := r.loadTrustStore()
 	if trustErr != nil {
 		switch rejection.CodeOf(trustErr) {
 		case rejection.CodeTrustStoreInvalid:

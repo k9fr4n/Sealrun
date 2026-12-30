@@ -41,6 +41,13 @@ const pinnedIssuedAt = "2026-01-01T00:00:00Z"
 // TestMain for the whole package.
 var binaryUnderTest string
 
+// binaryUnderTestUpdate is a second build of the same binary
+// stamped with a release version and build number, for the
+// signed-update scenarios whose coordinator refuses to run
+// from a development build. It is built by TestMain from the
+// same source tree as binaryUnderTest.
+var binaryUnderTestUpdate string
+
 // TestMain builds the real sealrun binary once for the whole package,
 // located from this file's location (never from the working
 // directory), into a temporary directory that is removed afterwards.
@@ -74,6 +81,24 @@ func TestMain(m *testing.M) {
 	buildOutput, buildErr := buildCmd.CombinedOutput()
 	if buildErr != nil {
 		fmt.Fprintf(os.Stderr, "e2e: building the sealrun binary failed: %v\n%s\n", buildErr, buildOutput)
+		_ = os.RemoveAll(tmpDir)
+		os.Exit(1)
+	}
+
+	updateName := "sealrun-update"
+	if runtime.GOOS == "windows" {
+		updateName = "sealrun-update.exe"
+	}
+	binaryUnderTestUpdate = filepath.Join(tmpDir, updateName)
+	updateLdflags := "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=0.1.0" +
+		" -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.BuildNumber=1000" +
+		" -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=" + stampedCommit
+	updateCmd := exec.Command("go", "build", "-trimpath", "-ldflags", updateLdflags, "-o", binaryUnderTestUpdate, "./agent/cmd/sealrun")
+	updateCmd.Dir = repoRoot
+	updateCmd.Env = buildEnvironment()
+	updateOutput, updateErr := updateCmd.CombinedOutput()
+	if updateErr != nil {
+		fmt.Fprintf(os.Stderr, "e2e: building the update-stamped sealrun binary failed: %v\n%s\n", updateErr, updateOutput)
 		_ = os.RemoveAll(tmpDir)
 		os.Exit(1)
 	}

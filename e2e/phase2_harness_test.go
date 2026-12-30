@@ -80,6 +80,18 @@ type p2Agent struct {
 	exited    bool
 	exitCode  int
 	serveArgv []string
+
+	// binary, when set, replaces binaryUnderTest for enrol,
+	// serve and one-shot runs of this fixture (the signed
+	// update suite needs a build-number-stamped binary).
+	binary string
+}
+
+func (ag *p2Agent) binaryPath() string {
+	if ag.binary != "" {
+		return ag.binary
+	}
+	return binaryUnderTest
 }
 
 func yamlDoubleQuote(s string) string {
@@ -151,7 +163,7 @@ func runBinaryOnce(t *testing.T, ag *p2Agent, argv []string) (int, string, strin
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binaryUnderTest, argv...)
+	cmd := exec.CommandContext(ctx, ag.binaryPath(), argv...)
 	cmd.Dir = ag.dir
 	cmd.Env = runEnvironment()
 	var stdoutBuf, stderrBuf bytes.Buffer
@@ -291,8 +303,8 @@ func (ag *p2Agent) startServe() {
 		ag.t.Fatalf("%s: serve already running", ag.t.Name())
 	}
 	argv := []string{"serve", "--config", ag.configPath}
-	ag.serveArgv = append([]string{binaryUnderTest}, argv...)
-	cmd := exec.Command(binaryUnderTest, argv...)
+	ag.serveArgv = append([]string{ag.binaryPath()}, argv...)
+	cmd := exec.Command(ag.binaryPath(), argv...)
 	cmd.Dir = ag.dir
 	cmd.Env = runEnvironment()
 	stdout := &lockedBuffer{}
@@ -748,6 +760,10 @@ type p2JobPayload struct {
 	Nonce                   string          `json:"nonce"`
 	CatalogueVersion        uint64          `json:"catalogue_version"`
 	RequestedTimeoutSeconds *int            `json:"requested_timeout_seconds,omitempty"`
+	// OperatorAuthorisation is the additive phase-3 carriage:
+	// the complete DSSE envelope as a raw JSON value, present
+	// only on sensitive jobs that carry one.
+	OperatorAuthorisation json.RawMessage `json:"operator_authorisation,omitempty"`
 }
 
 type p2JobSpec struct {
@@ -759,6 +775,9 @@ type p2JobSpec struct {
 	ExpiresAt        time.Time
 	Nonce            string
 	CatalogueVersion uint64
+	// OperatorAuthorisation, when non-nil, is embedded
+	// verbatim as the job payload carriage field.
+	OperatorAuthorisation json.RawMessage
 }
 
 // buildJobPayload serialises one job payload with the pinned
@@ -793,15 +812,16 @@ func buildJobPayload(t *testing.T, spec p2JobSpec) ([]byte, p2JobSpec) {
 		spec.CatalogueVersion = 1
 	}
 	payload := p2JobPayload{
-		ProtocolVersion:  "1",
-		JobID:            spec.JobID,
-		MachineID:        spec.MachineID,
-		CommandID:        spec.CommandID,
-		Parameters:       spec.Parameters,
-		IssuedAt:         spec.IssuedAt.UTC().Format(time.RFC3339),
-		ExpiresAt:        spec.ExpiresAt.UTC().Format(time.RFC3339),
-		Nonce:            spec.Nonce,
-		CatalogueVersion: spec.CatalogueVersion,
+		ProtocolVersion:       "1",
+		JobID:                 spec.JobID,
+		MachineID:             spec.MachineID,
+		CommandID:             spec.CommandID,
+		Parameters:            spec.Parameters,
+		IssuedAt:              spec.IssuedAt.UTC().Format(time.RFC3339),
+		ExpiresAt:             spec.ExpiresAt.UTC().Format(time.RFC3339),
+		Nonce:                 spec.Nonce,
+		CatalogueVersion:      spec.CatalogueVersion,
+		OperatorAuthorisation: spec.OperatorAuthorisation,
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

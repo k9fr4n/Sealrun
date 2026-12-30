@@ -342,6 +342,16 @@ type refServer struct {
 	heartbeats      []refHeartbeatLog
 	resultAttempts  []refResultAttempt
 
+	// Phase-3 publication surfaces (bytes set only by harness
+	// mutation controls, never signed by handlers): revocation
+	// lists, trust-anchor bundles, the update manifest and
+	// update artefacts. Nil means the route answers 404, which
+	// the agent loops treat as courier absence (backoff).
+	servedRevocations    [][]byte
+	servedBundles        map[string][]byte
+	servedUpdateManifest []byte
+	servedArtefacts      map[string][]byte
+
 	srvMu   sync.Mutex
 	httpSrv *http.Server
 	done    chan error
@@ -391,6 +401,10 @@ func newRefServer(t *testing.T) *refServer {
 	mux.HandleFunc("GET /v1/catalogue", s.handleCatalogue)
 	mux.HandleFunc("GET /v1/jobs", s.handleJobs)
 	mux.HandleFunc("POST /v1/jobs/{job_id}/result", s.handleResult)
+	mux.HandleFunc("GET /v1/revocations", s.handleRevocations)
+	mux.HandleFunc("GET /v1/trust-anchors", s.handleTrustAnchors)
+	mux.HandleFunc("GET /v1/update/manifest.json", s.handleUpdateManifest)
+	mux.HandleFunc("GET /v1/update/{path...}", s.handleUpdateArtefact)
 	s.handler = mux
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"protocol_version\":\"1\",\"machine_id\":\"00000000-0000-4000-8000-0000000000aa\",\"server_url\":\"https://localhost\",\"ca_fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"job_signing_public_key\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\",\"job_signing_key_id\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"enrolled_at\":\"2026-01-01T00:00:00Z\"}")

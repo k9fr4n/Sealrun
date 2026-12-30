@@ -362,9 +362,10 @@ beyond this issue are named so no sibling invents a code:
 | `helper_unavailable`, `helper_rejected` | privileged-helper sibling |
 | `certificate_revoked` | revocation sibling |
 | `update_invalid`, `update_rollback` | signed-update sibling |
-| `audit_chain_invalid` | audit-chain sibling |
+| `audit_chain_invalid` | audit hash chain (see [`docs/audit-log.md`](audit-log.md)) |
 
-- Audit: existing schema, no new fields. Exactly one rejection entry
+- Audit: schema version 2 with the phase-3 hash chain (see
+  [`docs/audit-log.md`](audit-log.md)); this sibling adds no fields. Exactly one rejection entry
   per refused sensitive job: `event` rejection, `status` rejected,
   `exit_code` 3, authenticated `job_id`/`command_id`, catalogue
   snapshot version, `signer_key_id` = the **job** signer (the operator
@@ -414,6 +415,6 @@ Privileged helper and typed IPC with independent re-verification
 (helper sibling); the first sensitive command `service.restart`
 (service sibling); Linux/Windows packaging installing the pinned
 locations and permissions above; anchor/certificate rotation and
-revocation distribution; audit hash chaining; signed update;
+revocation distribution; signed update;
 production compromised-server proof. Sensitive commands remain NOT
 executable end-to-end after this issue.

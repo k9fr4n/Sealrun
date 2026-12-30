@@ -251,7 +251,8 @@ Timers are monotonic (`time.Timer`).
 
 ## Audit behaviour
 
-The 14-field JSONL schema is unchanged. Transport refusal entries
+The JSONL audit schema is version 2 with the phase-3 hash chain (see
+[`docs/audit-log.md`](audit-log.md)); transport adds no fields. Transport refusal entries
 are `event: "rejection"`, `status: "rejected"`, `exit_code: 3`,
 with `job_id: ""`, `command_id: ""`, `catalogue_version: 0`,
 `signer_key_id: ""`, `parameter_names: []`,

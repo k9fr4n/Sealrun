@@ -322,12 +322,12 @@ invented agent-side. Failures carry the mapped closed code
 above.
 
 Audit: exactly one agent entry per terminal outcome in the
-existing 14-field schema (`command_id: "service.restart"`,
+existing audit schema (version 2, hash-chained; see [`docs/audit-log.md`](audit-log.md)) (`command_id: "service.restart"`,
 `parameter_names: ["service_name"]`, `parameters_sha256` the
 canonical digest, job signer key id). **The service name
 never appears in agent audit or stderr**; the signed result
 payload is the one place it is returned, to the server that
-asked for it. The helper writes its eighteen-field entries
+asked for it. The helper writes its twenty-two-field entries
 (refusal, or intent + outcome, or idempotent retry), which
 include `service_name` only after grammar validation. Time
 honesty applies on both sides: local clocks, 120-second skew,

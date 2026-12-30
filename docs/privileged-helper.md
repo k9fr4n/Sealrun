@@ -289,28 +289,96 @@ inject fakes. No `systemctl`, `sc.exe`, shell or `os/exec`
 exists anywhere in helper or client (production or their
 tests). See [`docs/sensitive-commands.md`](sensitive-commands.md).
 
-## 8. Audit (exact)
+## 8. Audit (exact, hash-chained)
 
 Own append-only JSONL log in the helper state location
-(`audit.log`), one object per entry, exactly 18 fields:
-`schema_version` (**1**, pinned here), `ts`, `audit_id`,
+(`audit.log`), one object per entry, exactly 22 fields:
+`schema_version` (**2**, pinned here), `ts`, `audit_id`,
 `request_id`, `job_id`, `operation`, `command_id`,
 `service_name`, `catalogue_version`, `operator_key_id`,
 `authorisation_id`, `parameters_sha256`, `peer`, `event`,
-`status`, `reason_code`, `duration_ms`, `helper_version`.
-Events: `refusal`, `intent`, `outcome`, `idempotent_retry`.
+`status`, `reason_code`, `duration_ms`, `helper_version`,
+then the phase-3 chain fields in the agent log's order —
+`seq`, `prev_hash`, `checkpoint_signature`, `entry_hash` —
+with the identical canonical bytes, SHA-256 hash chain,
+signed checkpoints, rotation checkpoints, head anchor
+(`audit-head.json` beside the log), genesis/migration and
+empty-file rules as the agent log (see
+[`docs/audit-log.md`](audit-log.md) for the shared
+constructions; they are not restated here). Events:
+`refusal`, `intent`, `outcome`, `idempotent_retry`, plus
+`audit_checkpoint` for writer-generated checkpoints.
 Unauthenticated identifiers are empty/zero: `job_id`,
 `authorisation_id`, `operator_key_id` and
 `parameters_sha256` are recorded only after the signed
-payload verifies and binds; `request_id` only once it decoded
-as UUIDv4; `service_name` only after grammar validation;
-`peer` always carries the (`uid:N` | `sid:… pid:N`) identity,
-including for peer refusals. Accounting: exactly one refusal
-entry per refused request (peer refusals get no response,
-authenticated refusals get the pinned response); intent before
-+ outcome after every dispatch; one `idempotent_retry` entry
-naming the original `audit_id` for an exact retry. No
-rotation, truncation or hash chain in this issue.
+payload verifies and binds; `request_id` only once it
+decoded as UUIDv4; `service_name` only after grammar
+validation; `peer` always carries the (`uid:N` |
+`sid:… pid:N`) identity, including for peer refusals
+(checkpoint entries carry `peer: ""`). Accounting: exactly
+one refusal entry per refused request (peer refusals get no
+response, authenticated refusals get the pinned response);
+intent before + outcome after every dispatch; one
+`idempotent_retry` entry naming the original `audit_id`
+for an exact retry.
+
+**Helper checkpoint form.** `audit_id` generated as for
+other entries; `request_id`, `job_id`, `operation`,
+`service_name`, `authorisation_id`, `parameters_sha256` and
+`peer` all `""`; `command_id` the checkpoint kind
+(`audit.checkpoint.genesis` / `.migration` / `.rotation` /
+`.startup` — a startup checkpoint once per helper start,
+after chain verification and before accepting requests);
+`catalogue_version` 0; `operator_key_id` the helper
+audit-signing fingerprint (the checkpoint signer field for
+checkpoint entries); `event` `audit_checkpoint`; `status`
+`success`; `reason_code ""`; `duration_ms` 0;
+`helper_version` current. No other field values are
+permitted for a helper checkpoint entry.
+
+**Rotation.** The same size limit and retention count as
+the agent log defaults (10 MiB, 5 files), the same file
+naming (`audit.log.1`, …) and oversize-entry rule, with a
+signed rotation checkpoint first in each fresh active file
+and the retained set verifying as one chain (sibling b
+deferred rotation to the audit-chain issue, which pins it
+here).
+
+**Signing key and publication.** Checkpoints are signed by
+a helper audit-signing Ed25519 key generated on first start
+inside helper state (`audit-signing.key`, Linux `0600` in
+the helper-owned directory; the agent has no access to the
+private key). It authorises nothing, is distinct from every
+trust root, and its fingerprint is reported at startup on
+stderr (`audit signing key_id <hex>`) so an administrator
+can pin it out of band. The public key is published
+atomically, in canonical base64 form (44 characters + LF),
+at the agent-readable location — Linux
+`/var/lib/sealrun-helper-public/audit-public-key.pub`
+(directory `sealrun-helper:sealrun` 0750, file 0640),
+Windows `%ProgramData%\Sealrun\helper-public\
+audit-public-key.pub` (SYSTEM/Administrators full, agent
+Read) — created by packaging with exactly those ACLs,
+preserved on upgrade, removed only on purge. The helper
+verifies at every start that the published key matches its
+private key and republishes atomically if missing; a
+mismatch is an audit failure, never silently overwritten
+with a different key. Helper checkpoints are never
+unsigned. `sealrun audit verify --audit-log <helper path>`
+takes the key from that location or `--public-key`; helper
+export bundles carry it under
+`machine-public-keys/<signer_key_id>.pub`.
+
+**Failure.** A chain that fails verification at startup, a
+published-key mismatch, or any audit write failure means
+the helper exits 3 (before accepting requests at startup;
+immediately on a mid-run failure) reporting
+`audit_chain_invalid` in its own reporting; the agent
+observes `helper_unavailable` exactly as merged
+audit-failure behaviour presents. Read-only agent work
+that never touches the helper is unaffected. Recovery is
+the same administrator procedure as the agent log (see
+[`docs/audit-log.md`](audit-log.md)).
 
 ## 9. Agent-side client
 

@@ -222,6 +222,8 @@ the SCM dispatcher, never assumed from arguments.
     state\               helper replay/nonce state and audit
       state.json         seeded exact bytes only if absent, never overwritten
       audit.log          helper audit JSONL (inside helper state)
+  helper-public\         agent-readable helper audit public key (phase 3)
+    audit-public-key.pub helper audit-signing public key, published atomically by the helper
 ```
 
 Principals: `SY` = `S-1-5-18` (LocalSystem), `BA` =
@@ -250,6 +252,7 @@ ACEs, which is precisely the intended access.
 | `trust\` and its files | `SY` Full `(OI)(CI)`; `BA` Full `(OI)(CI)`; agent ReadAndExecute `(OI)(CI)` |
 | `state\` and below (incl. `catalogue.json`, `audit.log`) | `SY` Full `(OI)(CI)`; `BA` Full `(OI)(CI)`; agent Modify `(OI)(CI)` (mask `0x001301BF`: read, write, execute, delete; not change-permissions, not take-ownership) |
 | `helper\`, `helper\state\` and their files (incl. examples, seeded `state.json`, `audit.log`) | `SY` Full `(OI)(CI)`; `BA` Full `(OI)(CI)`; agent and `BU` no ACE at all |
+| `helper-public\` and its files (incl. `audit-public-key.pub`) | `SY` Full `(OI)(CI)`; `BA` Full `(OI)(CI)`; agent ReadAndExecute `(OI)(CI)`; `BU` no ACE (the helper runs as LocalSystem, so SYSTEM Full covers its pinned Modify) |
 
 Masks used above: Full `0x001F01FF`, ReadAndExecute
 `0x001200A9`, Modify `0x001301BF`, generic read

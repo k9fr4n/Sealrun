@@ -553,6 +553,9 @@ func readAuditEvents(t *testing.T, path string) []audit.Event {
 		if err := json.Unmarshal([]byte(line), &ev); err != nil {
 			t.Fatalf("audit line does not parse: %v\nline: %q", err, line)
 		}
+		if ev.Event == audit.EventAuditCheckpoint {
+			continue // phase-3 genesis/checkpoints: outcome counting skips them
+		}
 		events = append(events, ev)
 	}
 	return events
@@ -575,11 +578,11 @@ func splitLines(s string) []string {
 
 // assertTransportAuditShape checks the pinned empty-field shape of
 // a transport rejection entry (issue #24) field by field, including
-// the exact 14-field count.
+// the exact 18-field count.
 func assertTransportAuditShape(t *testing.T, ev audit.Event, wantReason string) {
 	t.Helper()
-	if ev.SchemaVersion != 1 {
-		t.Errorf("schema_version = %d, want 1", ev.SchemaVersion)
+	if ev.SchemaVersion != 2 {
+		t.Errorf("schema_version = %d, want 2", ev.SchemaVersion)
 	}
 	if ev.Event != audit.EventRejection {
 		t.Errorf("event = %q, want rejection", ev.Event)
@@ -620,7 +623,7 @@ func assertTransportAuditShape(t *testing.T, ev audit.Event, wantReason string) 
 }
 
 // assertAuditFieldCount re-reads the raw audit file and proves
-// every entry carries exactly the 14 pinned fields.
+// every entry carries exactly the 18 pinned fields.
 func assertAuditFieldCount(t *testing.T, path string) {
 	t.Helper()
 	raw, err := os.ReadFile(path)
@@ -635,8 +638,8 @@ func assertAuditFieldCount(t *testing.T, path string) {
 		if err := json.Unmarshal([]byte(line), &fields); err != nil {
 			t.Fatalf("audit line does not parse: %v", err)
 		}
-		if len(fields) != 14 {
-			t.Errorf("audit entry has %d fields, want exactly 14: %v", len(fields), fields)
+		if len(fields) != 18 {
+			t.Errorf("audit entry has %d fields, want exactly 18: %v", len(fields), fields)
 		}
 	}
 }

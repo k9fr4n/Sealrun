@@ -316,6 +316,11 @@ func parseAuditBytes(t *testing.T, raw []byte) []audit.Event {
 		if err := json.Unmarshal([]byte(line), &ev); err != nil {
 			t.Fatalf("audit line does not parse: %v (%q)", err, line)
 		}
+		if ev.Event == audit.EventAuditCheckpoint {
+			// Phase-3 genesis/checkpoint lines: outcome
+			// counting helpers skip them.
+			continue
+		}
 		entries = append(entries, ev)
 	}
 	return entries
@@ -352,8 +357,8 @@ func sha256Hex(s string) string {
 // pinned outcome values.
 func assertEntry(t *testing.T, ev audit.Event, res Result, wantEvent, wantStatus, wantCode string, wantExit int, wantVersion uint64, wantSigner string) {
 	t.Helper()
-	if ev.SchemaVersion != 1 {
-		t.Errorf("schema_version = %d, want 1", ev.SchemaVersion)
+	if ev.SchemaVersion != 2 {
+		t.Errorf("schema_version = %d, want 2", ev.SchemaVersion)
 	}
 	if ev.JobID != res.JobID {
 		t.Errorf("job_id = %q, want envelope %q", ev.JobID, res.JobID)
@@ -1168,6 +1173,7 @@ func TestReadOnlySnapshotOnlyStateFileWritten(t *testing.T) {
 
 	stateRel := filepath.Join("state", "catalogue-state.json")
 	auditRel := filepath.Join("state", "audit.log")
+	headRel := filepath.Join("state", "audit-head.json")
 	for rel, content := range before {
 		afterContent, ok := after[rel]
 		if !ok {
@@ -1179,8 +1185,8 @@ func TestReadOnlySnapshotOnlyStateFileWritten(t *testing.T) {
 		}
 	}
 	for rel := range after {
-		if _, ok := before[rel]; !ok && rel != stateRel && rel != auditRel {
-			t.Errorf("unexpected new file from run: %s (only %s and %s may appear)", rel, stateRel, auditRel)
+		if _, ok := before[rel]; !ok && rel != stateRel && rel != auditRel && rel != headRel {
+			t.Errorf("unexpected new file from run: %s (only %s, %s and %s may appear)", rel, stateRel, auditRel, headRel)
 		}
 	}
 	if _, ok := after[stateRel]; !ok {
@@ -1578,17 +1584,55 @@ func TestAuditSharedLogAndFailedOpenNotCached(t *testing.T) {
 }
 
 // SetLimits from policy governs the completion entry's rotation;
-// pre-policy rejections are written under the defaults.
+// pre-policy rejections are written under the defaults. The
+// prefill is a valid chained log (the chain refuses garbage
+// seeds), filled near the 65536 policy limit with real writer
+// entries.
 func TestAuditSetLimitsFromPolicy(t *testing.T) {
-	prefill := strings.Repeat("x\n", 32700) // 65400 bytes; one entry overflows 65536
+	prefillValid := func(t *testing.T, f *fixture) {
+		t.Helper()
+		log, err := audit.Open(f.auditPath(), audit.DefaultConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; ; i++ {
+			ev := audit.Event{
+				SchemaVersion:    2,
+				TS:               "2026-12-28T20:15:04.123456789Z",
+				JobID:            fmt.Sprintf("prefill-%d", i),
+				Event:            audit.EventExecution,
+				CommandID:        strings.Repeat("x", 8000),
+				CatalogueVersion: 0,
+				SignerKeyID:      "",
+				ParameterNames:   []string{},
+				ParametersSHA256: "",
+				Status:           "success",
+				ReasonCode:       "",
+				ExitCode:         0,
+				DurationMs:       0,
+				AgentVersion:     "0.1.0-dev",
+			}
+			if err := log.Write(ev); err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(f.auditPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Size() > 65536-1000 {
+				break
+			}
+		}
+		if err := log.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Run("policy limits trigger rotation on completion entry", func(t *testing.T) {
 		f := newFixture(t)
 		f.writeTrustValid(t)
 		f.writeCatalogue(t, 1, "["+systemInfoRaw(`["linux","windows"]`, "read-only", 30)+"]", f.priv)
 		f.writePolicy(t, policyYAML([]string{"system.info"}, 1, 30, 300, 1048576)+"audit:\n  max_size_bytes: 65536\n  max_files: 5\n")
-		if err := os.WriteFile(f.auditPath(), []byte(prefill), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		prefillValid(t, f)
 		fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
 		res := f.run(t, registryWith(t, fake), "system.info", `{}`)
 		assertEnvelope(t, res, "success", 0, "")
@@ -1606,7 +1650,9 @@ func TestAuditSetLimitsFromPolicy(t *testing.T) {
 		if err := os.Remove(f.policyPath); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(f.auditPath(), []byte(prefill), 0o600); err != nil {
+		prefillValid(t, f)
+		prefill, err := os.ReadFile(f.auditPath())
+		if err != nil {
 			t.Fatal(err)
 		}
 		fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
@@ -1619,7 +1665,7 @@ func TestAuditSetLimitsFromPolicy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(string(raw), prefill) {
+		if !strings.HasPrefix(string(raw), string(prefill)) {
 			t.Fatal("prefilled bytes not preserved under default limits")
 		}
 		var last audit.Event

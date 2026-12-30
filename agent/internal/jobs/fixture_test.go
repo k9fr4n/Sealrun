@@ -923,8 +923,8 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 func assertRejectionShape(t *testing.T, ev audit.Event, wantCode string) {
 	t.Helper()
-	if ev.SchemaVersion != 1 || ev.Event != audit.EventRejection || ev.Status != "rejected" {
-		t.Errorf("event shape = %+v, want schema1 rejection/rejected", ev)
+	if ev.SchemaVersion != 2 || ev.Event != audit.EventRejection || ev.Status != "rejected" {
+		t.Errorf("event shape = %+v, want schema2 rejection/rejected", ev)
 	}
 	if ev.ReasonCode != wantCode {
 		t.Errorf("reason_code = %q, want %q", ev.ReasonCode, wantCode)

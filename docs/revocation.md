@@ -228,7 +228,8 @@ grace in the query, and the query performs no I/O or audit.
 
 Six events (`revocation_catalogue`, `revocation_job_signing`,
 `revocation_operator`, `revocation_update`, `revocation_ca`,
-`revocation_emergency`) join the closed enum at schema_version 1:
+`revocation_emergency`) join the closed enum (chained at schema_version 2;
+see [`docs/audit-log.md`](audit-log.md)):
 empty job/command, `catalogue_version` 0, signer = list signer
 (empty for emergency), success/rejected with exit 0/3. Envelopes
 rejected before their role is known use the merged `rejection`

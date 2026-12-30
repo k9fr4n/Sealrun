@@ -13,7 +13,7 @@ func TestRotationEventsValidate(t *testing.T) {
 	}
 	for _, event := range events {
 		ev := Event{
-			SchemaVersion: 1, TS: "2026-12-30T10:00:00Z",
+			SchemaVersion: 2, TS: "2026-12-30T10:00:00Z",
 			Event: event, Status: "success",
 			ParameterNames: []string{},
 		}
@@ -41,7 +41,7 @@ func TestRotationEmptyShapeCodes(t *testing.T) {
 	}
 	for _, code := range codes {
 		ev := Event{
-			SchemaVersion: 1, TS: "2026-12-30T10:00:00Z",
+			SchemaVersion: 2, TS: "2026-12-30T10:00:00Z",
 			Event: EventRejection, Status: "rejected",
 			ReasonCode: code, ParameterNames: []string{},
 		}
@@ -52,7 +52,7 @@ func TestRotationEmptyShapeCodes(t *testing.T) {
 	// A code outside the empty-shape set keeps the
 	// non-empty job/command rule.
 	ev := Event{
-		SchemaVersion: 1, TS: "2026-12-30T10:00:00Z",
+		SchemaVersion: 2, TS: "2026-12-30T10:00:00Z",
 		Event: EventRejection, Status: "rejected",
 		ReasonCode: "catalogue_rollback", ParameterNames: []string{},
 	}

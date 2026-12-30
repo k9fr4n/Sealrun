@@ -329,7 +329,7 @@ func TestHelperAuditFailures(t *testing.T) {
 		server, _ := startTestServer(t, cfg)
 		// Break the audit file handle: the next intent write
 		// fails closed with no dispatch.
-		_ = server.audit.file.Close()
+		_ = server.audit.w.Close()
 		env := validEnvelope(t, clock, "svc1", nil)
 		req := standardRequest(clock, "svc1", env)
 		conn := dialHelper(t, cfg)
@@ -347,8 +347,8 @@ func TestHelperAuditFailures(t *testing.T) {
 		// dispatch: intent succeeded, outcome write fails.
 		var server *Server
 		controller.onCall = func() {
-			if server != nil && server.audit != nil && server.audit.file != nil {
-				_ = server.audit.file.Close()
+			if server != nil && server.audit != nil && server.audit.w != nil {
+				_ = server.audit.w.Close()
 			}
 		}
 		ctx, cancel := context.WithCancel(context.Background())

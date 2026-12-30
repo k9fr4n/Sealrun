@@ -71,6 +71,7 @@ Directories created by the maintainer scripts and tmpfiles:
 | `/etc/sealrun-helper/` | `root:sealrun-helper` | 0750 | helper configuration |
 | `/var/lib/sealrun/` | `sealrun:sealrun` | 0700 | identity, job/replay state, audit |
 | `/var/lib/sealrun-helper/` | `sealrun-helper:sealrun-helper` | 0700 | replay/idempotency state, audit |
+| `/var/lib/sealrun-helper-public/` | `sealrun-helper:sealrun` | 0750 | published helper audit-signing public key (agent-readable; phase 3) |
 | `/run/sealrun-helper/` | `sealrun-helper:sealrun` | 0710 | helper IPC socket directory |
 | `/run/sealrun-helper/helper.sock` | `sealrun-helper:sealrun` | 0660 | IPC socket (created by the running helper) |
 
@@ -92,6 +93,7 @@ writable by either service account:
 | `/etc/sealrun-helper/revocations-operator.json` (helper mirror, administrator ceremony copy) | `root:sealrun-helper` | 0640 |
 | `/var/lib/sealrun-helper/state.json` (seeded empty when absent) | `sealrun-helper:sealrun-helper` | 0600 |
 | audit logs `/var/lib/sealrun/audit.log`, `/var/lib/sealrun-helper/audit.log` | respective service account | 0600 |
+| `/var/lib/sealrun-helper-public/audit-public-key.pub` (published by the helper, canonical base64) | `sealrun-helper:sealrun` | 0640 |
 
 Audit logs live **inside the state directories**, exactly
 where the binaries write them (with the binaries' own
@@ -392,8 +394,8 @@ cannot silently rot. Differences:
 | Upgrade | Configuration, policy, anchors, identity, state, replay stores, and audit logs preserved byte-for-byte; examples refreshed; units try-restarted only if they were running (helper first; stopped stays stopped); modes loosened above the pin restored, modes tightened below the pin preserved |
 | Downgrade | Refused by the maintainer script with `downgrade refused: installed version <installed> is newer than <candidate>` and a non-zero exit; the installed version is untouched. State and replay formats only move forward; a silent downgrade could resurrect spent authorisations |
 | Remove (deb) / erase (rpm) | Units stopped and disabled; binaries, units, fragments, polkit rule, examples removed; `/etc/sealrun`, `/etc/sealrun-helper`, both state directories (identity, state, audit), and both accounts preserved. Reinstalling resumes the same machine identity — remove is not decommissioning |
-| Purge (deb only) | Everything remove does, plus deletion of `/etc/sealrun`, `/etc/sealrun-helper`, `/var/lib/sealrun`, `/var/lib/sealrun-helper` — identity, replay stores, and audit history included. **Purge destroys the machine identity and the audit trail; a purged machine must re-enrol as a new machine.** Accounts remain |
-| RPM purge equivalent | RPM has no purge. After `dnf remove sealrun`, deleting the same four paths by hand is the documented manual equivalent, with the same warning |
+| Purge (deb only) | Everything remove does, plus deletion of `/etc/sealrun`, `/etc/sealrun-helper`, `/var/lib/sealrun`, `/var/lib/sealrun-helper`, `/var/lib/sealrun-helper-public` — identity, replay stores, and audit history included. **Purge destroys the machine identity and the audit trail; a purged machine must re-enrol as a new machine.** Accounts remain |
+| RPM purge equivalent | RPM has no purge. After `dnf remove sealrun`, deleting the same five paths by hand is the documented manual equivalent, with the same warning |
 
 Maintainer scripts are small, idempotent, shellcheck-clean
 root shell: they invoke sysusers and tmpfiles, ensure the

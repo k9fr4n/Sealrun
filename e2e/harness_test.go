@@ -199,23 +199,27 @@ func (out *runOutcome) contextString() string {
 		out.argv, out.exitCode, out.stdout, out.stderr, out.newAuditLines)
 }
 
-// auditEntryBody mirrors the exact #6 audit schema: 14 fields, no
-// omitempty, always in this order.
+// auditEntryBody mirrors the exact audit schema: 18 fields, no
+// omitempty, always in this order (phase-3 chain fields last).
 type auditEntryBody struct {
-	SchemaVersion    int      `json:"schema_version"`
-	TS               string   `json:"ts"`
-	JobID            string   `json:"job_id"`
-	Event            string   `json:"event"`
-	CommandID        string   `json:"command_id"`
-	CatalogueVersion uint64   `json:"catalogue_version"`
-	SignerKeyID      string   `json:"signer_key_id"`
-	ParameterNames   []string `json:"parameter_names"`
-	ParametersSHA256 string   `json:"parameters_sha256"`
-	Status           string   `json:"status"`
-	ReasonCode       string   `json:"reason_code"`
-	ExitCode         int      `json:"exit_code"`
-	DurationMs       int64    `json:"duration_ms"`
-	AgentVersion     string   `json:"agent_version"`
+	SchemaVersion       int      `json:"schema_version"`
+	TS                  string   `json:"ts"`
+	JobID               string   `json:"job_id"`
+	Event               string   `json:"event"`
+	CommandID           string   `json:"command_id"`
+	CatalogueVersion    uint64   `json:"catalogue_version"`
+	SignerKeyID         string   `json:"signer_key_id"`
+	ParameterNames      []string `json:"parameter_names"`
+	ParametersSHA256    string   `json:"parameters_sha256"`
+	Status              string   `json:"status"`
+	ReasonCode          string   `json:"reason_code"`
+	ExitCode            int      `json:"exit_code"`
+	DurationMs          int64    `json:"duration_ms"`
+	AgentVersion        string   `json:"agent_version"`
+	Seq                 uint64   `json:"seq"`
+	PrevHash            string   `json:"prev_hash"`
+	CheckpointSignature string   `json:"checkpoint_signature"`
+	EntryHash           string   `json:"entry_hash"`
 }
 
 // pinnedAuditKeys is the exact key set and order of one audit line.
@@ -223,7 +227,8 @@ var pinnedAuditKeys = []string{
 	"schema_version", "ts", "job_id", "event", "command_id",
 	"catalogue_version", "signer_key_id", "parameter_names",
 	"parameters_sha256", "status", "reason_code", "exit_code",
-	"duration_ms", "agent_version",
+	"duration_ms", "agent_version", "seq", "prev_hash",
+	"checkpoint_signature", "entry_hash",
 }
 
 // catalogueStateBody mirrors the anti-rollback state file.
@@ -677,14 +682,24 @@ func checkTimes(t *testing.T, out *runOutcome, env resultEnvelopeBody) {
 }
 
 // singleAuditEntry asserts exactly one new audit line carrying
-// exactly the 14 pinned keys in the pinned order, and parses it.
+// exactly the 18 pinned keys in the pinned order, and parses it.
 func singleAuditEntry(t *testing.T, out *runOutcome) (auditEntryBody, bool) {
 	t.Helper()
-	if len(out.newAuditLines) != 1 {
-		t.Errorf("%s: got %d new audit lines, want exactly 1: %s", t.Name(), len(out.newAuditLines), out.contextString())
+	// Phase-3 chain checkpoints (genesis on first write) may
+	// precede the outcome in the same invocation; exactly one
+	// outcome entry is still pinned.
+	var outcomeLines []string
+	for _, l := range out.newAuditLines {
+		if strings.Contains(l, `"event":"audit_checkpoint"`) {
+			continue
+		}
+		outcomeLines = append(outcomeLines, l)
+	}
+	if len(outcomeLines) != 1 {
+		t.Errorf("%s: got %d new outcome audit lines, want exactly 1: %s", t.Name(), len(outcomeLines), out.contextString())
 		return auditEntryBody{}, false
 	}
-	raw := out.newAuditLines[0]
+	raw := outcomeLines[0]
 	keys, err := objectKeysInOrder(raw)
 	if err != nil {
 		t.Errorf("%s: audit line keys: %v: %s", t.Name(), err, out.contextString())
@@ -706,8 +721,8 @@ func singleAuditEntry(t *testing.T, out *runOutcome) (auditEntryBody, bool) {
 // every outcome in this suite, correlated with the envelope.
 func checkAuditEnvelope(t *testing.T, out *runOutcome, entry auditEntryBody, env resultEnvelopeBody) {
 	t.Helper()
-	if entry.SchemaVersion != 1 {
-		t.Errorf("%s: audit schema_version %d, want 1: %s", t.Name(), entry.SchemaVersion, out.contextString())
+	if entry.SchemaVersion != 2 {
+		t.Errorf("%s: audit schema_version %d, want 2: %s", t.Name(), entry.SchemaVersion, out.contextString())
 	}
 	if entry.JobID != env.JobID {
 		t.Errorf("%s: audit job_id %q != result job_id %q: %s", t.Name(), entry.JobID, env.JobID, out.contextString())

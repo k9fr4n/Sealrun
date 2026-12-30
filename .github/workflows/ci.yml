@@ -66,9 +66,9 @@ jobs:
           CGO_ENABLED: "0"
         run: go test ./... -count=1
 
-      - name: Race tests (rotation packages, issue #44)
+      - name: Race tests (rotation and audit packages, issues #44/#46)
         if: runner.os == 'Linux'
-        run: go test -race -count=1 ./agent/internal/renewal/ ./agent/internal/trustsync/ ./agent/internal/trustanchor/ ./agent/internal/transport/ ./agent/internal/cli/ ./agent/internal/revocation/...
+        run: go test -race -count=1 ./agent/internal/renewal/ ./agent/internal/trustsync/ ./agent/internal/trustanchor/ ./agent/internal/transport/ ./agent/internal/cli/ ./agent/internal/revocation/... ./agent/internal/audit/ ./agent/internal/auditchain/ ./agent/internal/helper/...
 
       - name: Smoke test binary
         shell: bash
@@ -159,7 +159,8 @@ jobs:
             cat "$smoke_tmp/run.out"
             exit 1
           fi
-          # Audit smoke (#6): exactly one rejection entry at the
+          # Audit smoke (#6 + phase-3 chain): the genesis
+          # checkpoint plus exactly one rejection entry at the
           # default-derived path, correlated by job_id.
           audit_file="$smoke_tmp/state/audit.log"
           if [ ! -f "$audit_file" ]; then
@@ -167,12 +168,22 @@ jobs:
             exit 1
           fi
           audit_lines="$(grep -c '' "$audit_file" || true)"
-          if [ "$audit_lines" != "1" ]; then
-            echo "audit log has $audit_lines lines, want exactly 1:"
+          if [ "$audit_lines" != "2" ]; then
+            echo "audit log has $audit_lines lines, want exactly 2 (genesis checkpoint + rejection):"
             cat "$audit_file"
             exit 1
           fi
           cat "$audit_file"
+          if ! grep -q '"schema_version":2' "$audit_file"; then
+            echo "audit entry is not schema version 2:"
+            cat "$audit_file"
+            exit 1
+          fi
+          if ! grep -q '"event":"audit_checkpoint"' "$audit_file"; then
+            echo "audit genesis checkpoint missing:"
+            cat "$audit_file"
+            exit 1
+          fi
           if ! grep -q '"event":"rejection"' "$audit_file"; then
             echo "audit entry is not a rejection:"
             cat "$audit_file"
@@ -184,7 +195,7 @@ jobs:
             exit 1
           fi
           run_job_id="$(grep -o '"job_id":"[^"]*"' "$smoke_tmp/run.out" | head -n 1)"
-          audit_job_id="$(grep -o '"job_id":"[^"]*"' "$audit_file" | head -n 1)"
+          audit_job_id="$(grep '"event":"rejection"' "$audit_file" | grep -o '"job_id":"[^"]*"' | head -n 1)"
           if [ -z "$run_job_id" ] || [ "$run_job_id" != "$audit_job_id" ]; then
             echo "audit job_id $audit_job_id does not match envelope $run_job_id"
             exit 1

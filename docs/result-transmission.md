@@ -341,7 +341,8 @@ and cannot make the agent forget results.
 
 ## Audit correlation
 
-The audit schema stays the v0.1 14 fields at `schema_version: 1`;
+The audit schema is version 2 (the v0.1 14 fields plus the phase-3
+hash chain; see [`docs/audit-log.md`](audit-log.md));
 the `event` enum gains exactly `result_transmission` (see
 [`docs/audit-log.md`](audit-log.md)). One job's story is its
 single delivery entry (`execution`/`rejection`) followed by zero
@@ -360,7 +361,7 @@ or more `result_transmission` entries with the same `job_id` and
 | retryable attempt failure | no | — | — | — |
 
 Field mapping for every `result_transmission` entry:
-`schema_version: 1`, `ts` RFC 3339Nano UTC, `job_id` and
+`schema_version: 2` (chain fields stamped by the writer), `ts` RFC 3339Nano UTC, `job_id` and
 `command_id` from the queue entry (queue-full: the refused job),
 `catalogue_version` from the payload, `signer_key_id` is the
 **machine** key fingerprint (the result signer — distinct from

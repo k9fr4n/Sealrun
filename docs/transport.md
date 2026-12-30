@@ -194,8 +194,10 @@ Request — exactly these fields, no others:
 | `catalogue_version` | last accepted catalogue version via the status provider, else `0` (hint only) |
 | `uptime_seconds` | whole seconds since this `serve` process started (monotonic, never OS uptime) |
 | `jobs` | `completed_total` / `rejected_total` / `failed_total` since process start (zero in this issue: no jobs run yet) |
-| `capabilities` | `heartbeat.v1`, then `operator-authorisation.v1` only when advertised, then `renewal.v1` and `trust-rotation.v1` unconditionally (issue #44) |
+| `capabilities` | `heartbeat.v1`, then `operator-authorisation.v1` only when advertised, then `renewal.v1`, `trust-rotation.v1`, `revocation.v1` and `signed-update.v1` unconditionally |
 | `trust_bundle_versions` | object with exactly `catalogue`, `job_signing`, `operator`, `update`, `ca` unsigned integers: accepted bundle versions per role, `0` while only bootstrap trust exists (issue #44 amendment H) |
+| `agent_build_number` | monotonic release build counter encoded from `agent_version`, `0` for development builds (signed-update amendment F) |
+| `update_outcome` | last signed-update outcome: exactly one of `none`, `staged`, `held`, `installing`, `committed`, `rolled_back`, `failed`, `rejected` (amendment F) |
 | `sent_at` | RFC 3339 UTC, second precision (informational; the agent never adjusts its clock from the server) |
 
 Nothing else is sent: no hostname, IPs, OS, parameters, secrets
@@ -204,7 +206,8 @@ or enrolment token.
 Response — exactly `protocol_version` and `server_time`
 (required), plus optional `next_heartbeat_seconds`,
 `catalogue_version`, `jobs_available`,
-`trust_bundle_versions`. Rules:
+`trust_bundle_versions`, `revocation_versions`,
+`update_hint`. Rules:
 
 - `protocol_version` must be `"1"`; anything else is a protocol
   violation. Unknown fields, duplicates, wrong types, nulls and
@@ -232,9 +235,36 @@ Response — exactly `protocol_version` and `server_time`
   trust itself); absent means an older server and no hint.
   Certificate renewal is additionally checked before any
   heartbeat once due (see `docs/key-rotation.md`).
+- `update_hint`, when present, is exactly `build_number`
+  (`1..999999999`) and `manifest_sha256` (64 lowercase hex) —
+  never a URL. It is advisory only: at most one clamped
+  fetch-and-verify attempt (≤1 per 300 s, above the local
+  high-water mark), and a fetched manifest with a different
+  payload hash is rejected (see `docs/update.md`). A null or
+  malformed hint rejects the whole response.
 
 Status is memory-only: no status file, no inbound endpoint.
 Operators read transitions from stderr (below).
+
+## Signed-update streaming download
+
+Update artefacts are never buffered in memory: the transport
+streams response bodies directly to staging files while
+hashing. Two modes exist, decided by local configuration
+only. The mTLS mode reuses the pinned client exactly
+(redirects never followed) against `GET
+/v1/update/manifest.json` and `GET /v1/update/<relative-url>`.
+The base-URL mode (`update.base_url`) uses its own explicit
+TLS profile (TLS 1.2+, the same ECDHE+AEAD suites and curves,
+system roots, no client certificate, ALPN `http/1.1`, the
+configured CONNECT proxy only) and follows at most 3
+redirects that stay HTTPS, same host/port, and under the
+configured base path. Bounds: manifest 256 KiB / 30 s;
+artefacts exactly the declared `size_bytes` (at most
+128 MiB, aborted mid-stream past the bound) / 600 s;
+content types exactly `application/json` (manifest, charset
+allowed) and `application/octet-stream` (artefacts). TLS
+authenticates the channel, never the update.
 
 ## Backoff (exact, shared with later loops)
 

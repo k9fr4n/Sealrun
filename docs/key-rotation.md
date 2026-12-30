@@ -186,8 +186,13 @@ key) may sign the next catalogue bundle.
 `<config>/update-trust.json` is a one-time administrator step
 per machine (shipped example `update-trust.json.example`
 beside the operator example). Until it exists, update bundles
-are rejected and updates (issue #47) have no anchor to verify
-against.
+are rejected and signed updates have no anchor to verify
+against. The helper additionally holds its own copy of the
+update anchor (`update-trust.json` beside its allowlist):
+a rotated successor is accepted by the helper only once the
+administrator provisions it into that copy, which is the
+pinned rotation procedure for the update root (see
+[`docs/update.md`](update.md)).
 
 ### Failure bounds (exact)
 
@@ -198,7 +203,7 @@ against.
 | Operator anchor expired/unknown/removed, bundle expired | refused immediately, zero grace | unaffected | continue |
 | Operator bundle 30d stale (after first accepted bundle) | refused until fresh bundle | unaffected | continue; degraded |
 | Catalogue/job-signing anchor past `not_after` | refused | 72h grace (below), then refused | continue while cert valid |
-| Update anchor expired/unknown | unaffected | unaffected | continue; updates refuse in #47 |
+| Update anchor expired/unknown | unaffected | unaffected | continue; signed updates refuse |
 | CA anchor expired, no successor | refused (no trusted channel) | refused for new jobs | `server_untrusted`; no fallback CA, ever |
 | Bundle rollback/bad signature/unknown signer | refused for that role; previous set stays | same per role | continue; audited |
 

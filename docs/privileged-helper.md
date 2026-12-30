@@ -83,13 +83,14 @@ command, unit file, registry key or format string.
 
 ## 3. Request and response (exact fields)
 
-Request — exactly these 11 fields, all required:
+Request — exactly these 11 fields for `restart_service`,
+all required (the `apply_update` shape follows below):
 
 | Field | Rule |
 |---|---|
 | `version` | integer `1`; anything else `helper_rejected` |
 | `request_id` | UUIDv4; the idempotency key; authorises nothing |
-| `operation` | enum with exactly one value: `restart_service` |
+| `operation` | enum with exactly two values: `restart_service`, `apply_update` |
 | `parameters` | exactly `{"service_name": string}` |
 | `job_id`, `machine_id` | UUIDv4; repeat the authorisation bindings |
 | `command_id` | exactly `service.restart` |
@@ -100,10 +101,44 @@ Request — exactly these 11 fields, all required:
 
 `service_name` grammar is
 `^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,127}$`. `restart_service` maps
-only to `service.restart`; any other operation — including
-`apply_update`, which does not exist until its own later
-issue — is `helper_rejected` before authorisation
-verification. There is deliberately no `verified` field.
+only to `service.restart`; any other operation is
+`helper_rejected`. There is deliberately no `verified` field.
+
+**`apply_update` request (signed update, amendment C)** —
+exactly these 8 fields, all required, same framing and
+16,384-byte cap: `version` (integer `1`), `request_id`
+(UUIDv4), `operation` (exactly `apply_update`), `machine_id`
+(UUIDv4), `manifest_payload_sha256` (64 lowercase hex),
+`from_build` and `to_build` (integers `1..999999999`,
+`to_build` strictly greater), `deadline_at` (RFC 3339 UTC,
+future, ≤ acceptance + 30s). No operator envelope, no job
+fields, no path, no service name, no command line: the
+helper derives every path from its own packaged
+configuration and the manifest hash, re-verifies the
+handoff manifest independently (signature, revocation
+mirror plus emergency file, hashes, policy mirror and the
+same approval file), and only then swaps. The decoder
+discriminates on `operation` and rejects any field set that
+is not exactly one of the two pinned shapes. An `ok`
+response means *accepted* (verified, intent persisted);
+the swap and restart proceed asynchronously. Response
+reason codes for `apply_update` stay in the closed set:
+`update_invalid`, `trust_anchor_revoked`, `helper_rejected`
+(allowlist/peer/shape/policy), `audit_chain_invalid`.
+The allowlist must list `apply_update` (opt-in); its
+catalogue-version pin does not apply (there is no catalogue
+version in the request). Helper startup does not fail when
+update material is absent: `apply_update` refuses until
+provisioned and `service.restart` keeps working.
+
+**Rollback mode.** The helper binary also accepts exactly
+one argument form, `sealrun-helper update-rollback`
+(supervisor failure hooks invoke the retained previous
+helper binary with it). Outside a health transition past
+its deadline it changes nothing and exits `0`; otherwise it
+restores the retained pair, restarts the agent, health-
+checks it, and records the outcome. See
+[`docs/update.md`](update.md).
 
 Response — exactly these 6 fields: `version` (1),
 `request_id` (echoed; the zero UUIDv4 form when the frame was
@@ -209,16 +244,23 @@ behaviour); the helper takes no agent verdict as input.
 Allowlist (Linux `/etc/sealrun-helper/allowlist.json`,
 Windows `%ProgramData%\Sealrun\helper\allowlist.json`):
 strict JSON with exactly `version` (1), `machine_id`
-(UUIDv4), `allowed_operations` (subset of the enum, initially
-at most `restart_service`, no duplicates), `allowed_services`
+(UUIDv4), `allowed_operations` (subset of the two-value enum,
+no duplicates), `allowed_services`
 (exact grammar names; wildcard/regex/prefix/duplicate entries
-fail startup validation), and optional `catalogue_version`
-(≥1; exact match when present). Empty `allowed_services` is
-valid and refuses everything.
+fail startup validation), optional `catalogue_version`
+(≥1; exact match when present, `restart_service` only), and
+the signed-update mirror fields `update_mode` (`manual`
+default or `auto`), `update_pinned_build` (default `0`) and
+`update_health_window_seconds` (default `600`, bounds
+180..3600). Empty `allowed_services` is valid and refuses
+every `restart_service`; an allowlist without `apply_update`
+refuses every update while restarts keep working. The
+shipped example lists `restart_service` only.
 
-Anchors: the helper's own administrator-owned copy beside the
-allowlist (`operator-trust.json`, same record format and role
-`operator` as the agent trust store:
+Anchors: the helper's own administrator-owned copies beside
+the allowlist (`operator-trust.json` for the operator role
+and `update-trust.json` for the update role, same record
+format as the agent trust stores:
 `role,key_id,public_key,provisioned_at,revoked`, plus the
 optional issue #44 window fields), provisioned by the
 administrator, never synchronised by agent/server/helper
@@ -419,9 +461,12 @@ packaging has landed per `docs/windows-packaging.md` — MSI,
 service identities, ACL table and pipe DACL smoke-tested on
 Windows CI, with arm64 install and a real service restart
 under the installed SCM rights still unproven);
-rotation/revocation distribution; audit hash chaining; signed
-update; compromised-agent/server production proof (phase-3
-hardening issue). Known sibling divergences are disclosed in
+rotation/revocation distribution; audit hash chaining;
+compromised-agent/server production proof (phase-3
+hardening issue). Signed update has landed (see
+[`docs/update.md`](update.md)); its assembled production
+proof against real packaged services remains with the
+final phase-3 sibling. Known sibling divergences are disclosed in
 the PR body (read-only-with-authorisation code, raw-parameter
 digest vs canonical digest, `deadline_unix_ms`, response
 `detail`, helper-loaded agent policy, grammar first char,

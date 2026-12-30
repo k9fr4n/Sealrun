@@ -36,6 +36,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/identity"
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/k9fr4n/sealrun/agent/internal/winservice"
 )
 
 // Exit codes of the serve command, pinned: 0 clean shutdown, 1
@@ -254,6 +255,7 @@ func (l *Loop) Run(ctx context.Context) int {
 			// cancellation raced the attempt's completion.
 			if failures > 0 {
 				l.logLine("heartbeat recovered")
+				winservice.LogEvent("Sealrun", 1004, winservice.EventInfo, "recovered")
 			}
 			failures = 0
 			delay := JitterTenPercent(result.EffectiveDelay, l.opts.JitterRand)
@@ -263,6 +265,7 @@ func (l *Loop) Run(ctx context.Context) int {
 			}
 			if result.SkewDegraded && !skewDegraded {
 				l.logLine("clock skew beyond 300s (degraded)")
+				winservice.LogEvent("Sealrun", 1003, winservice.EventWarning, "degraded")
 			}
 			skewDegraded = result.SkewDegraded
 			if ctx.Err() != nil {
@@ -309,6 +312,7 @@ func (l *Loop) Run(ctx context.Context) int {
 		}
 		if failures == 1 {
 			l.logLine(fmt.Sprintf("heartbeat degraded (%s)", kind))
+			winservice.LogEvent("Sealrun", 1003, winservice.EventWarning, "degraded")
 		}
 		delay := l.backoff.Delay(failures, retryAfter)
 		l.status.recordFailure(failures, delay)
@@ -456,6 +460,12 @@ type ServeOptions struct {
 	Provider         StatusProvider
 	CatalogueFactory CatalogueLoopFactory
 	Stderr           io.Writer
+	// OnReady, when non-nil, is called exactly once when the
+	// startup sequence has succeeded and the loops are about
+	// to start (never on a refusal path). The Windows
+	// service host uses it to report SERVICE_RUNNING at the
+	// honest moment; it is nil in foreground operation.
+	OnReady func()
 
 	nowFn       func() time.Time
 	backoffRand io.Reader
@@ -479,6 +489,9 @@ func (o ServeOptions) now() time.Time {
 
 func serveRefusalLine(w io.Writer, code, message string) {
 	fmt.Fprintf(w, "sealrun serve: %s: %s\n", code, message)
+	// Event Log 1002 (fail-closed refusal) with the reason
+	// code as the only insertion string — never file content.
+	winservice.LogEvent("Sealrun", 1002, winservice.EventError, code)
 }
 
 // Serve runs the pinned startup sequence and then the heartbeat
@@ -620,6 +633,9 @@ func Serve(ctx context.Context, opts ServeOptions) int {
 	// sync immediately). The heartbeat loop owns the exit code;
 	// the sync loop runs beside it under the same shutdown
 	// context and exits only on cancellation.
+	if opts.OnReady != nil {
+		opts.OnReady()
+	}
 	if catalogueLoop != nil {
 		fmt.Fprintf(stderr, "sealrun serve: started (server %s, heartbeat and catalogue sync)\n", client.ServerName())
 		runCtx, cancelRun := context.WithCancel(ctx)

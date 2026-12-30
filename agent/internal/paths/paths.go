@@ -14,6 +14,7 @@ package paths
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -71,6 +72,106 @@ const (
 // directory (DefaultConfigDir) when they mean the default location.
 func ConfigFile(configDir string) string {
 	return filepath.Join(configDir, ConfigFileName)
+}
+
+// MigrateLegacyCatalogue performs the one-time catalogue
+// location migration (phase 3, issue #43 amendment J'): the
+// signed catalogue moved from the configuration directory to
+// the agent state directory, which is the only directory the
+// agent identity may write (catalogue sync installs it by
+// atomic temp-file-plus-rename). If state/catalogue.json is
+// absent and a legacy config/catalogue.json exists within
+// the 1 MiB catalogue cap, its bytes are copied atomically
+// into the state directory (temp file in the same directory,
+// then link-or-rename that never replaces an existing
+// destination). The legacy file is never deleted (the config
+// directory is read-only to the agent) and an existing state
+// catalogue is never overwritten. Migration grants no trust:
+// callers verify the copied catalogue exactly like a synced
+// one. Best-effort by design: it reports whether a copy was
+// installed and stays silent otherwise, because every caller
+// proceeds to fail closed on a missing or unverifiable state
+// catalogue with its pinned reason. It reports false for
+// empty or identical directories.
+func MigrateLegacyCatalogue(configDir, stateDir string) bool {
+	if configDir == "" || stateDir == "" || configDir == stateDir {
+		return false
+	}
+	dest := filepath.Join(stateDir, CatalogueFileName)
+	if _, err := os.Stat(dest); err == nil {
+		return false
+	} else if !os.IsNotExist(err) {
+		return false
+	}
+	legacy := filepath.Join(configDir, CatalogueFileName)
+	f, err := os.Open(legacy)
+	if err != nil {
+		return false
+	}
+	data, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
+	_ = f.Close()
+	if err != nil || len(data) > 1<<20 {
+		return false
+	}
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return false
+	}
+	tmp, err := os.CreateTemp(stateDir, CatalogueFileName+".tmp-*")
+	if err != nil {
+		return false
+	}
+	tmpName := tmp.Name()
+	fail := func() bool {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return false
+	}
+	if _, err := tmp.Write(data); err != nil {
+		return fail()
+	}
+	if err := tmp.Sync(); err != nil {
+		return fail()
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return false
+	}
+	// Link first: it fails rather than replacing an existing
+	// destination, which is the never-overwrite guarantee
+	// even against a concurrent creator. Filesystems without
+	// hard links fall back to a rename only after re-checking
+	// that the destination is still absent (single-agent
+	// process: the serve lock already serialises writers).
+	if err := os.Link(tmpName, dest); err != nil {
+		if _, serr := os.Stat(dest); serr == nil {
+			_ = os.Remove(tmpName)
+			return false
+		}
+		if err := os.Rename(tmpName, dest); err != nil {
+			_ = os.Remove(tmpName)
+			return false
+		}
+		syncCatalogueDir(stateDir)
+		return true
+	}
+	_ = os.Remove(tmpName)
+	syncCatalogueDir(stateDir)
+	return true
+}
+
+// syncCatalogueDir fsyncs dir where supported (Linux), as in
+// catalogue state persistence. Errors are ignored: the copy
+// has already happened.
+func syncCatalogueDir(dir string) {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return
+	}
+	_ = d.Sync()
+	_ = d.Close()
 }
 
 // IdentityDir returns the machine identity directory inside

@@ -72,7 +72,7 @@ func TestValidNewerCatalogueAcceptedInstalledSwapped(t *testing.T) {
 		st.LastSyncAttemptAt.IsZero() || st.LastSyncSuccessAt.IsZero() {
 		t.Errorf("status = %+v, want accepted v2 fields set", st)
 	}
-	assertNoTempFiles(t, e.configDir)
+	assertNoTempFiles(t, e.stateDir)
 	if !strings.Contains(e.stderr.String(), "catalogue accepted (version 2)") {
 		t.Errorf("stderr lacks first-acceptance line: %q", e.stderr.String())
 	}
@@ -427,7 +427,7 @@ func TestNegativeTable(t *testing.T) {
 			if got := e.syncer.CatalogueVersion(); got != 2 {
 				t.Errorf("snapshot version = %d, want 2 (last-good kept)", got)
 			}
-			assertNoTempFiles(t, e.configDir)
+			assertNoTempFiles(t, e.stateDir)
 			_ = catReqsBefore
 			_ = catReqsAfter
 		})
@@ -589,7 +589,7 @@ func TestInstallFailureAfterStatePersisted(t *testing.T) {
 		t.Fatalf("audit events = %d, want 1", len(events))
 	}
 	assertAuditShape(t, events[0], rejection.CodeCatalogueStateInvalid, 3, keyIDOf(e.catKey))
-	assertNoTempFiles(t, e.configDir)
+	assertNoTempFiles(t, e.stateDir)
 
 	// Unblock and retry: idempotent repair, state bytes unchanged.
 	if err := os.Remove(e.cataloguePath()); err != nil {

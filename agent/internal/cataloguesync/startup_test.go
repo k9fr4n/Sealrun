@@ -5,9 +5,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 )
 
@@ -198,4 +200,47 @@ func TestStartupTrustMissingAuditsUnknownKey(t *testing.T) {
 		t.Fatalf("audit events = %d, want 1", len(events))
 	}
 	assertAuditShape(t, events[0], rejection.CodeCatalogueUnknownKey, 0, "")
+}
+
+// TestStartupMigratesLegacyConfigCatalogue pins amendment
+// J' end to end: a catalogue present only at the legacy
+// config location is atomically copied into the state
+// directory at startup, verified like a synced one, and
+// published; the legacy file remains. When a state
+// catalogue already exists it is never overwritten.
+func TestStartupMigratesLegacyConfigCatalogue(t *testing.T) {
+	e := newEnv(t)
+	envelope := e.envelopeV(t, 2)
+	legacyPath := filepath.Join(e.configDir, paths.CatalogueFileName)
+	if err := os.WriteFile(legacyPath, envelope, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(e.cataloguePath()); !os.IsNotExist(err) {
+		t.Fatalf("state catalogue exists before migration (err %v)", err)
+	}
+	e.syncer.StartupLoad()
+	if got := e.syncer.CatalogueVersion(); got != 2 {
+		t.Fatalf("startup version after migration = %d, want 2", got)
+	}
+	copied, err := os.ReadFile(e.cataloguePath())
+	if err != nil || !bytes.Equal(copied, envelope) {
+		t.Fatalf("migrated state catalogue differs (err %v)", err)
+	}
+	if _, err := os.Stat(legacyPath); err != nil {
+		t.Fatalf("legacy catalogue deleted by migration: %v", err)
+	}
+	// No-overwrite: corrupt the legacy file now; a fresh
+	// syncer's startup must keep publishing the state copy.
+	if err := os.WriteFile(legacyPath, []byte("garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s2 := e.newSyncerOn(t)
+	s2.StartupLoad()
+	if got := s2.CatalogueVersion(); got != 2 {
+		t.Fatalf("second startup version = %d, want 2 from untouched state catalogue", got)
+	}
+	copied, _ = os.ReadFile(e.cataloguePath())
+	if !bytes.Equal(copied, envelope) {
+		t.Fatal("state catalogue changed on second startup")
+	}
 }

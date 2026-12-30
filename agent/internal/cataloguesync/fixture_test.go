@@ -557,7 +557,7 @@ type env struct {
 	cfg         config.Config
 }
 
-func (e *env) cataloguePath() string { return filepath.Join(e.configDir, paths.CatalogueFileName) }
+func (e *env) cataloguePath() string { return filepath.Join(e.stateDir, paths.CatalogueFileName) }
 func (e *env) statePath() string     { return filepath.Join(e.stateDir, paths.CatalogueStateFileName) }
 func (e *env) auditPath() string     { return filepath.Join(e.stateDir, paths.AuditLogFileName) }
 
@@ -732,9 +732,9 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-func assertNoTempFiles(t *testing.T, configDir string) {
+func assertNoTempFiles(t *testing.T, stateDir string) {
 	t.Helper()
-	matches, err := filepath.Glob(filepath.Join(configDir, "catalogue.json.tmp-*"))
+	matches, err := filepath.Glob(filepath.Join(stateDir, "catalogue.json.tmp-*"))
 	if err != nil {
 		t.Fatal(err)
 	}

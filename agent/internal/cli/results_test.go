@@ -279,7 +279,7 @@ func TestPollerSupervisorPausesAndResumesFetching(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	catEnvelope, err := catalogue.ReadEnvelopeFile(filepath.Join(env.configDir, paths.CatalogueFileName))
+	catEnvelope, err := catalogue.ReadEnvelopeFile(filepath.Join(env.stateDir, paths.CatalogueFileName))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +355,7 @@ func TestManagedLoopTransmitsAcknowledgedResult(t *testing.T) {
 	ca := makeManagedCA(t)
 	id := resultTestIdentity(t, managedMachineID)
 	// Catalogue envelope bytes for the sync loop.
-	catBytes, err := os.ReadFile(filepath.Join(env.configDir, paths.CatalogueFileName))
+	catBytes, err := os.ReadFile(filepath.Join(env.stateDir, paths.CatalogueFileName))
 	if err != nil {
 		t.Fatal(err)
 	}

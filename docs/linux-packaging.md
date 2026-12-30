@@ -96,6 +96,22 @@ and no logrotate fragment: a second location would split
 the trail, and external rotation of a self-rotated file
 would corrupt that discipline.
 
+The signed catalogue lives with agent state, not
+configuration: `catalogue.json` is
+`/var/lib/sealrun/catalogue.json` (agent-writable, so
+catalogue sync's atomic temp-file-plus-rename works under
+the unit's `ReadOnlyPaths=/etc/sealrun`; phase-3 amendment
+J' moved it from the legacy `/etc/sealrun/catalogue.json`,
+which the packaged unit previously made unwritable — the
+same defect the Windows ACL pin fixed). One-time
+migration: if the state catalogue is absent and a legacy
+config catalogue exists, the agent copies its bytes
+atomically into state at startup (temp file plus rename,
+never overwriting an existing state catalogue, never
+deleting the legacy file) and then verifies the copy
+exactly like a synced catalogue — migration grants no
+trust. Trust anchors stay in `/etc/sealrun/trust/`.
+
 ## Accounts
 
 Two system accounts are created idempotently by
@@ -245,6 +261,17 @@ and the machine identity exists only after enrolment.
    worse than a visibly stopped agent. The agent exits 3
    with `config_missing` when unconfigured and systemd does
    not restart-loop it (`RestartPreventExitStatus=3`).
+
+   **Windows diverges deliberately.** The Windows MSI
+   registers the two services independently with no
+   agent-to-helper dependency: read-only operation
+   survives a dead helper and sensitive jobs fail closed
+   with `helper_unavailable` (Q5), with the documented
+   start sequence helper first, then agent. Linux pairs
+   the services (`Requires=`); Windows leaves them
+   independent. Both positions are pinned in their
+   packaging documents (`docs/linux-packaging.md` here,
+   `docs/windows-packaging.md` there); neither is a typo.
 
 ### The provisioned-start gate
 

@@ -85,12 +85,35 @@ const (
 	// WindowsPipePath is the pinned production named pipe.
 	WindowsPipePath = `\\.\pipe\sealrun-helper`
 
+	// WindowsPipeAgentAccessMask is the exact access mask
+	// (phase 3, issue #43 amendment D') granted to the agent
+	// service SID in the named-pipe DACL and requested by the
+	// client on open: FILE_READ_DATA | FILE_WRITE_DATA |
+	// FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES |
+	// SYNCHRONIZE. It deliberately excludes
+	// FILE_CREATE_PIPE_INSTANCE (0x0004), so the agent can talk
+	// to the pipe but cannot create a competing instance to
+	// impersonate the helper. Both sides consume this single
+	// constant; tests on both sides pin its value.
+	WindowsPipeAgentAccessMask uint32 = 0x00100183
+
 	// NilUUIDv4 is the request_id echoed when a request frame
 	// was too malformed to carry a valid one. It is a UUIDv4
 	// in form so the response schema stays exact; it
 	// authorises nothing.
 	NilUUIDv4 = "00000000-0000-4000-8000-000000000000"
 )
+
+// WindowsPipeSDDL returns the pinned protected pipe
+// security descriptor (amendment D'): owner and group
+// SYSTEM, exactly three allow ACEs — SYSTEM full,
+// Administrators full, and the agent service SID with
+// exactly WindowsPipeAgentAccessMask. The helper builds
+// its pipe security descriptor from this string; tests
+// pin it byte-for-byte so the packaged DACL cannot drift.
+func WindowsPipeSDDL(agentSID string) string {
+	return fmt.Sprintf("O:SYG:SYD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x%08x;;;%s)", WindowsPipeAgentAccessMask, agentSID)
+}
 
 // RestartServiceParameters is the typed parameter object for
 // restart_service: exactly one field.

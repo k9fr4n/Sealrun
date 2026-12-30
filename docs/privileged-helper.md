@@ -46,10 +46,12 @@ closed and is audited.
   combined state file loads and validates; (5) the audit log's
   existing lines validate and it opens for append; (6) the
   endpoint is created with the pinned permissions and no
-  other instance holds it. Windows file-ACL checks are not
-  claimed here: packaging (#43) installs the ACLs, and the
-  helper states this limit plainly rather than skipping it
-  silently.
+  other instance holds it. The helper does not inspect
+  Windows file DACLs at startup: the MSI-installed ACLs
+  ([`docs/windows-packaging.md`](windows-packaging.md)) are
+  the protection, asserted read-back by the packaging
+  smoke test, and the helper states this limit plainly
+  rather than skipping it silently.
 - Shutdown (SIGINT/SIGTERM; Windows service stop arrives with
   packaging): stop accepting, finish the in-flight request,
   remove the Unix socket file this instance created (matched
@@ -148,7 +150,11 @@ Windows: pipe `\\.\pipe\sealrun-helper`, exactly one instance
 (`PIPE_REJECT_REMOTE_CLIENTS`), security descriptor granting
 access only to SYSTEM, Administrators and the agent service
 SID (SDDL built from the `NT SERVICE\Sealrun` SID resolved at
-startup). After connect, the helper impersonates the client
+startup; the agent ACE mask is exactly `0x00100183` —
+`FILE_READ_DATA|FILE_WRITE_DATA|FILE_READ_ATTRIBUTES|
+FILE_WRITE_ATTRIBUTES|SYNCHRONIZE`, no create-instance bit —
+and the client opens with exactly that mask: amendment D' of
+issue #43, one shared pinned constant on both sides). After connect, the helper impersonates the client
 only to read its token (token user SID must equal
 the agent service SID), obtains the client PID
 (`GetNamedPipeClientProcessId`), verifies the process image
@@ -320,8 +326,11 @@ installed service accounts, socket/pipe permissions, and the
 polkit rule / SCM rights/ACLs (Linux packaging landed —
 accounts, socket permissions, and the polkit rule are
 installed and smoke-tested in containers, with booted-system
-proof deferred per `docs/linux-packaging.md`; Windows ACLs
-remain with the Windows packaging sibling);
+proof deferred per `docs/linux-packaging.md`; Windows
+packaging has landed per `docs/windows-packaging.md` — MSI,
+service identities, ACL table and pipe DACL smoke-tested on
+Windows CI, with arm64 install and a real service restart
+under the installed SCM rights still unproven);
 rotation/revocation distribution; audit hash chaining; signed
 update; compromised-agent/server production proof (phase-3
 hardening issue). Known sibling divergences are disclosed in

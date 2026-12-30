@@ -313,15 +313,19 @@ are the protection; passphrase handling would need a
 secret-delivery design that phase 2 does not have, and it is
 stated as such rather than papered over.
 
-**Windows ACL hardening is not done in this issue.** On Windows,
-file permissions are best-effort via filesystem defaults under
-`%ProgramData%`, and ACL hardening plus service-account packaging
-are deferred to phase 3. Do not read the Linux `0600`/`0700`
-guarantee across to Windows: until packaging fixes the ACLs, the
-effective protection on Windows depends on the `%ProgramData%`
-defaults of the deployment and must be reviewed as such. Linux
-permission enforcement is real and tested; equivalent Windows ACL
-guarantees are explicitly not claimed.
+**Windows ACL hardening is delivered by the phase-3 Windows
+packaging** ([`docs/windows-packaging.md`](windows-packaging.md)):
+the MSI installs protected DACLs with exact ACE sets under
+`%ProgramData%\Sealrun` (owner Administrators), agent state
+grants Modify only to the `NT SERVICE\Sealrun` virtual account
+(plus SYSTEM/Administrators), and provisioned files are set with
+the documented `icacls` steps. That guarantee covers the packaged
+service installation. A standalone foreground run outside the
+packaged tree still gets only the filesystem defaults of wherever
+its files live, and must be reviewed as such — do not read the
+packaged guarantee across to an unpackaged directory. Linux
+`0700`/`0600` enforcement is real and tested for the packaged
+layout and the directories the agent itself creates.
 
 ### Load/Ensure states
 

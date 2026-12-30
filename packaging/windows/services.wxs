@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Services (phase 3, issue #43): Sealrun (agent,
+  NT SERVICE\Sealrun virtual account, never SYSTEM) and
+  SealrunHelper (LocalSystem, the only SYSTEM component).
+  Both automatic delayed start, no interdependency (Q5:
+  the agent never depends on the helper; read-only work
+  survives a dead helper), helper binary path bare with no
+  arguments (amendment C'). Service-object DACL: SYSTEM and
+  Administrators full, Users query-only (0x0002008D).
+
+  Failure actions (restart after 5s, then 15s, then 60s;
+  reset after 86400s; flag off so a clean SERVICE_STOPPED
+  report is never restart-looped), delayed auto-start,
+  and the required-privilege lists use the native
+  registry-value encoding under each service key: the
+  MsiServiceConfig/MsiServiceConfigFailureActions tables
+  were tried first and proved broken at install time
+  (Error 1939, invalid-argument required privileges;
+  warning WIX1149), which is amendment H' fallback
+  trigger. The smoke test reads every setting back
+  (sc.exe qfailure / qprivs, the DelayedAutostart value)
+  and asserts equality with these pins. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <DirectoryRef Id="INSTALLFOLDER">
+
+      <!-- Agent binary + Sealrun service. KeyPath is the
+           agent executable, so ImagePath is the quoted
+           binary plus the serve arguments below. -->
+      <Component Id="CmpSealrunExe">
+        <File Id="SealrunExe" Source="$(var.StageDir)\bin\sealrun.exe" KeyPath="yes" />
+        <ServiceInstall
+            Id="SvcSealrun"
+            Name="Sealrun"
+            DisplayName="Sealrun Agent"
+            Description="Outbound-only managed agent; never runs as SYSTEM"
+            Type="ownProcess"
+            Start="auto"
+            ErrorControl="normal"
+            Vital="yes"
+            Account="NT SERVICE\Sealrun"
+            Arguments="serve --config &quot;[CommonAppDataFolder]Sealrun\config.yaml&quot;">
+          <PermissionEx Sddl="O:S-1-5-18G:S-1-5-18D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)(A;;0x0002008D;;;S-1-5-32-545)" />
+          <!-- Only the service-SID type is taken from the
+               native ServiceConfig table: the required-
+               privileges, delayed-start and failure-action
+               rows of the native tables are broken in
+               practice (Error 1939 / invalid argument at
+               install time, warning WIX1149), so those
+               settings use the native registry encoding
+               below instead (amendment H' fallback). -->
+          <ServiceConfig
+              Id="SvcSealrunCfg"
+              ServiceSid="unrestricted"
+              OnInstall="yes"
+              OnReinstall="yes" />
+        </ServiceInstall>
+        <RegistryKey Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\Sealrun">
+          <RegistryValue Name="DelayedAutostart" Type="integer" Value="1" />
+          <RegistryValue Name="FailureActionsOnNonCrashFailures" Type="integer" Value="0" />
+          <RegistryValue Name="RequiredPrivileges" Type="binary" Value="530065004300680061006E00670065004E006F007400690066007900500072006900760069006C0065006700650000000000" />
+          <RegistryValue Name="FailureActions" Type="binary" Value="8051010000000000000000000300000014000000010000008813000001000000983A00000100000060EA0000" />
+        </RegistryKey>
+        <!-- Stop on install and on removal, remove on
+             uninstall, never start: fresh installs and
+             major upgrades register both services stopped
+             (amendments in sealrun.wxs / docs). -->
+        <ServiceControl
+            Id="SvcSealrunControl"
+            Name="Sealrun"
+            Stop="both"
+            Remove="uninstall"
+            Wait="yes" />
+      </Component>
+
+      <!-- Helper binary + SealrunHelper service. The
+           component KeyPath makes ImagePath the bare
+           binary with no arguments (amendment C'). -->
+      <Component Id="CmpSealrunHelperExe">
+        <File Id="SealrunHelperExe" Source="$(var.StageDir)\bin\sealrun-helper.exe" KeyPath="yes">
+          <!-- The helper binary is inaccessible to the
+               agent account and to Users: only SYSTEM and
+               Administrators hold ACEs (protected DACL). -->
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)" />
+        </File>
+        <ServiceInstall
+            Id="SvcSealrunHelper"
+            Name="SealrunHelper"
+            DisplayName="Sealrun Helper"
+            Description="Minimal privileged helper for operator-authorised sensitive operations"
+            Type="ownProcess"
+            Start="auto"
+            ErrorControl="normal"
+            Vital="yes"
+            Account="LocalSystem">
+          <PermissionEx Sddl="O:S-1-5-18G:S-1-5-18D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)(A;;0x0002008D;;;S-1-5-32-545)" />
+        </ServiceInstall>
+        <RegistryKey Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\SealrunHelper">
+          <RegistryValue Name="DelayedAutostart" Type="integer" Value="1" />
+          <RegistryValue Name="FailureActionsOnNonCrashFailures" Type="integer" Value="0" />
+          <RegistryValue Name="RequiredPrivileges" Type="binary" Value="530065004300680061006E00670065004E006F007400690066007900500072006900760069006C0065006700650000005300650049006D0070006500720073006F006E00610074006500500072006900760069006C0065006700650000000000" />
+          <RegistryValue Name="FailureActions" Type="binary" Value="8051010000000000000000000300000014000000010000008813000001000000983A00000100000060EA0000" />
+        </RegistryKey>
+        <ServiceControl
+            Id="SvcSealrunHelperControl"
+            Name="SealrunHelper"
+            Stop="both"
+            Remove="uninstall"
+            Wait="yes" />
+      </Component>
+
+    </DirectoryRef>
+  </Fragment>
+</Wix>

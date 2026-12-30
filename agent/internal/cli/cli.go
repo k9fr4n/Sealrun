@@ -278,13 +278,28 @@ func resolvePaths(values map[string]string,
 	_, hasTrust := values["trust-dir"]
 	_, hasPolicy := values["policy"]
 	_, hasState := values["state-dir"]
+	if !hasState {
+		stateDir, err := defaultStateDir()
+		if err != nil {
+			return err
+		}
+		values["state-dir"] = stateDir
+	}
 	if !hasCatalogue || !hasTrust || !hasPolicy {
 		configDir, err := defaultConfigDir()
 		if err != nil {
 			return err
 		}
 		if !hasCatalogue {
-			values["catalogue"] = filepath.Join(configDir, paths.CatalogueFileName)
+			// Amendment J': the default catalogue lives in
+			// the (agent-writable) state directory, not the
+			// read-only config directory. A legacy
+			// config-location catalogue is migrated into
+			// state first (verified downstream exactly like
+			// a synced one; never overwriting, never
+			// deleting the legacy file).
+			values["catalogue"] = filepath.Join(values["state-dir"], paths.CatalogueFileName)
+			_ = paths.MigrateLegacyCatalogue(configDir, values["state-dir"])
 		}
 		if !hasTrust {
 			values["trust-dir"] = filepath.Join(configDir, paths.TrustDirName)
@@ -292,13 +307,6 @@ func resolvePaths(values map[string]string,
 		if !hasPolicy {
 			values["policy"] = filepath.Join(configDir, paths.PolicyFileName)
 		}
-	}
-	if !hasState {
-		stateDir, err := defaultStateDir()
-		if err != nil {
-			return err
-		}
-		values["state-dir"] = stateDir
 	}
 	if _, hasAudit := values["audit-log"]; !hasAudit {
 		values["audit-log"] = filepath.Join(values["state-dir"], paths.AuditLogFileName)

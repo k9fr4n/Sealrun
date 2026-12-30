@@ -34,6 +34,10 @@ func TestAgentBinaryPurity(t *testing.T) {
 	forbiddenTokens := []string{
 		"RestartUnit",
 		"OpenSCManager",
+		"OpenServiceW",
+		"ControlService",
+		`"StartServiceW"`,
+		"ChangeServiceConfig",
 		"system_bus_socket",
 		"advapi32",
 		"CreateNamedPipe",
@@ -88,6 +92,17 @@ func TestAgentBinaryPurity(t *testing.T) {
 				t.Fatalf("read %s: %v", filePath, err)
 			}
 			for _, tokenText := range forbiddenTokens {
+				// Amendment F' (issue #43): the winservice
+				// host package binds the service dispatcher
+				// in advapi32 to RECEIVE control for the
+				// agent's own service. That is hosting, not
+				// controlling other services: the tokens
+				// that would let the agent start/stop/
+				// control a service remain forbidden
+				// everywhere, this package included.
+				if tokenText == "advapi32" && rel == "agent/internal/winservice" {
+					continue
+				}
 				if strings.Contains(string(content), tokenText) {
 					t.Errorf("%s/%s contains forbidden agent token %q", rel, name, tokenText)
 				}

@@ -32,11 +32,11 @@ format: [`spec/protocol/`](../spec/protocol/README.md) §2–3, §6 and
 [`spec/catalogue/`](../spec/catalogue/README.md) — reused byte for
 byte, never extended here.
 
-## Local files (unchanged from v0.1)
+## Local files
 
 | File | Default location | Role |
 |---|---|---|
-| Catalogue envelope | `<config>/catalogue.json` | Last accepted DSSE envelope, installed atomically by sync |
+| Catalogue envelope | `<state>/catalogue.json` | Last accepted DSSE envelope, installed atomically by sync (phase-3 amendment J': state, not config, so the agent identity can rename it into place) |
 | Trust directory | `<config>/trust/` | Locally configured catalogue public keys, `<keyid>.pub` |
 | Anti-rollback state | `<state>/catalogue-state.json` | `last_accepted_version`, `catalogue_sha256`, `signer_key_id`, `accepted_at` |
 | Audit log | `<state>/audit.log` | Existing JSONL audit, rotation unchanged |
@@ -46,13 +46,23 @@ and `%ProgramData%\Sealrun\state\` on Windows; `/etc/sealrun/` and
 `/var/lib/sealrun/` on Linux), with `paths.state_dir` from the agent
 configuration overriding the state directory. When `sealrun serve`
 is given an explicit `--config` file outside the default location,
-`<config>` is that file's directory (its sibling `catalogue.json`,
-`trust/` and `policy.yaml`); with no explicit `--config` the
-default location above applies unchanged. Linux: state and
-config directories `0700`, files `0600` at creation. Windows:
-default ACL inheritance — ACL hardening is phase-3 packaging and is
-not claimed here. No environment variable redirects any of these
-paths (other than the OS-defined `ProgramData` location itself).
+`<config>` is that file's directory (its sibling `trust/` and
+`policy.yaml`) while the catalogue lives under the state directory
+(`<state>/catalogue.json`); with no explicit `--config` the
+default locations above apply. One-time migration (amendment J'):
+if `<state>/catalogue.json` is absent and a legacy
+`<config>/catalogue.json` exists, the agent copies its bytes
+atomically into state at startup — never overwriting an existing
+state catalogue, never deleting the legacy file (the config
+directory is read-only to the agent) — and verifies the copy
+exactly like a synced catalogue, so migration grants no trust.
+Trust anchors stay under `<config>/trust/`. Linux packaged modes:
+state and config directories `0700`, files `0600` at creation.
+Windows packaged ACLs: see [`docs/windows-packaging.md`](windows-packaging.md);
+outside a packaged install, only the deployment's default ACLs
+apply and nothing further is claimed. No environment variable
+redirects any of these paths (other than the OS-defined
+`ProgramData` location itself).
 
 ## Trust anchors are local only (absolute)
 
@@ -198,7 +208,7 @@ the v0.1 runner audits it today.
 Installation of an accepted envelope, in exact order:
 
 1. Write the exact received bytes to a temporary file in the
-   config directory (`os.CreateTemp(configDir, "catalogue.json.tmp-*")`,
+   state directory (`os.CreateTemp(stateDir, "catalogue.json.tmp-*")`,
    created `0600`), write fully, fsync the file, close it. On any
    failure remove the temporary file; the existing
    `catalogue.json` is untouched.
@@ -210,7 +220,7 @@ Installation of an accepted envelope, in exact order:
 3. Rename the temporary file over `catalogue.json`
    (`os.Rename` semantics on both operating systems — the same
    primitive v0.1 state persistence already relies on in CI), then
-   fsync the config directory where supported (Linux; skipped on
+   fsync the state directory where supported (Linux; skipped on
    Windows, as in v0.1).
 4. Swap the in-memory snapshot and update status. Only now does
    the new catalogue become visible to heartbeat reporting and,
@@ -450,7 +460,7 @@ pins a channel for it.
 | Stderr line | Meaning | Operator action |
 |---|---|---|
 | `catalogue loaded (version N)` | Startup load published the local catalogue | — |
-| `catalogue startup: no usable catalogue (<code>)` | Startup found nothing usable; agent authorises nothing until a sync verifies | Check `<config>/catalogue.json`, trust directory and state; ensure the server offers a catalogue |
+| `catalogue startup: no usable catalogue (<code>)` | Startup found nothing usable; agent authorises nothing until a sync verifies | Check `<state>/catalogue.json`, trust directory and state; ensure the server offers a catalogue |
 | `catalogue accepted (version N)` | First acceptance | — |
 | `catalogue changed (version A -> B)` | Newer catalogue installed and swapped | — (check the kill-switch semantics if B withdrew commands unexpectedly) |
 | `catalogue sync rejected (<code>)` | One attempt refused, audited once | Investigate per code: forged/downgraded/unknown-key offers, trust directory, or corrupt state (administrator repair; never auto-reset `catalogue-state.json`) |
@@ -462,9 +472,11 @@ pins a channel for it.
 ## Limitations (stated plainly)
 
 - **Not deployable.** No server ships here; certificate renewal is
-  re-enrolment; Windows ACL hardening and service packaging are
-  phase 3. `serve` heartbeats and syncs its catalogue and executes
-  nothing from the network.
+  re-enrolment; Windows service packaging landed in phase 3
+  ([`docs/windows-packaging.md`](windows-packaging.md)), while
+  standalone runs outside the packaged tree keep only the
+  deployment's ACL defaults. `serve` heartbeats and syncs its
+  catalogue and executes nothing from the network.
 - **No catalogue expiry.** Withholding a newer catalogue (including
   a kill-switch) is an accepted residual power; freshness is
   bounded by the sync interval and hints, not by expiry.

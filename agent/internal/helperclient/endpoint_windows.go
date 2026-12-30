@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
 )
 
 // checkEndpointShape (Windows): the endpoint shape is the
@@ -66,7 +68,11 @@ func errnoCode(err error) int {
 }
 
 const (
-	genericReadWrite      = 0x80000000 | 0x40000000
+	// Amendment D': the client requests exactly the pinned
+	// agent mask (0x00100183), never GENERIC_READ/WRITE, so
+	// the open can succeed only against the matching DACL ACE
+	// and carries no create-instance bit.
+	pipeDesiredAccess     = helperipc.WindowsPipeAgentAccessMask
 	openExisting          = 3
 	securitySQOSPresent   = 0x00100000
 	securityImpersonation = 0x00020000
@@ -110,7 +116,7 @@ func createPipeHandle(endpoint string) (uintptr, error) {
 	}
 	r1, _, lerr := procCreateFileW.Call(
 		uintptr(unsafe.Pointer(namePtr)),
-		genericReadWrite,
+		uintptr(pipeDesiredAccess),
 		0, // share mode: none
 		0, // security attributes: none
 		openExisting,

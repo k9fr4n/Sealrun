@@ -493,3 +493,129 @@ jobs:
             -e OLD_VERSION="$OLD_VERSION" \
             "${{ matrix.image }}" \
             bash /repo/packaging/linux/smoke/smoke.sh "${{ matrix.family }}" amd64
+
+  # Windows packaging smoke (phase 3, issue #43): builds
+  # unsigned MSIs with pinned WiX 5.0.2 (CI-only
+  # dotnet tool, package hashes recorded below) and installs
+  # them on this Windows runner, asserting services, ACLs,
+  # the pipe DACL, upgrade/uninstall semantics through
+  # packaging/windows/smoke.ps1. Artefacts are unsigned and
+  # labelled unsigned everywhere (amendment G'); the arm64
+  # MSI is built but only install-attempted (refusal) on
+  # this amd64 runner - arm64 install is unproven here.
+  windows-smoke:
+    name: windows-smoke
+    runs-on: windows-latest
+    timeout-minutes: 35
+    outputs:
+      primary_version: ${{ steps.versions.outputs.primary }}
+      old_version: ${{ steps.versions.outputs.old }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+
+      - name: Determine package versions
+        id: versions
+        shell: bash
+        run: |
+          primary="0.1.0"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            primary="${GITHUB_REF_NAME#v}"
+          fi
+          old="0.0.9"
+          if printf '%s' "$primary" | grep -q '[^0-9A-Za-z.+_~]'; then
+            echo "invalid package version: $primary" >&2
+            exit 1
+          fi
+          echo "primary=$primary" >> "$GITHUB_OUTPUT"
+          echo "old=$old" >> "$GITHUB_OUTPUT"
+          echo "primary=$primary old=$old"
+
+      - name: Build binaries
+        shell: bash
+        env:
+          PRIMARY_VERSION: ${{ steps.versions.outputs.primary }}
+          OLD_VERSION: ${{ steps.versions.outputs.old }}
+        run: |
+          build_one() {
+            version="$1"
+            arch="$2"
+            dest="$3"
+            mkdir -p "$dest"
+            CGO_ENABLED=0 GOOS=windows GOARCH="$arch" go build -trimpath \
+              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
+              -o "$dest/sealrun.exe" ./agent/cmd/sealrun
+            CGO_ENABLED=0 GOOS=windows GOARCH="$arch" go build -trimpath \
+              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
+              -o "$dest/sealrun-helper.exe" ./agent/cmd/sealrun-helper
+          }
+          build_one "$PRIMARY_VERSION" amd64 "dist-bin/$PRIMARY_VERSION/amd64"
+          build_one "$PRIMARY_VERSION" arm64 "dist-bin/$PRIMARY_VERSION/arm64"
+          build_one "$OLD_VERSION" amd64 "dist-bin/$OLD_VERSION/amd64"
+          mkdir -p dist-bin/provision
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
+            -o "dist-bin/provision/sealrun-smokeprovision.exe" ./agent/cmd/sealrun-smokeprovision
+
+      - name: Install pinned WiX Toolset 5.0.2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Package integrity pins (SHA-256 of the NuGet
+          # packages on nuget.org, recorded 2026-12-30):
+          #   WixToolset.Sdk 5.0.2            e0f1f6003babb38772e5791b0f41705dd324c74dced9da5f6e67d20a411867d8
+          #   WixToolset.Util.wixext 5.0.2    dda1cc1b4d3b2305b1246f167c6af6fcded5000be84b3bbff3dda4f442bf4740 (recorded; the sources use core-schema elements only, so the util extension is not added)
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { throw "wix tool install failed $LASTEXITCODE" }
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          $nupkg = Join-Path $env:TEMP 'WixToolset.Sdk.5.0.2.nupkg'
+          Invoke-WebRequest 'https://www.nuget.org/api/v2/package/WixToolset.Sdk/5.0.2' -OutFile $nupkg
+          $hash = (Get-FileHash $nupkg -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "WixToolset.Sdk 5.0.2 nupkg SHA256: $hash"
+          if ($hash -ne 'e0f1f6003babb38772e5791b0f41705dd324c74dced9da5f6e67d20a411867d8') { throw "wix SDK package hash mismatch: $hash" }
+          wix --version
+
+      - name: Build unsigned MSIs
+        shell: pwsh
+        env:
+          PRIMARY_VERSION: ${{ steps.versions.outputs.primary }}
+          OLD_VERSION: ${{ steps.versions.outputs.old }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          & packaging/windows/build-msi.ps1 -Version $env:PRIMARY_VERSION -Arch amd64 -BinDir "dist-bin/$env:PRIMARY_VERSION/amd64" -OutDir 'dist-msi'
+          & packaging/windows/build-msi.ps1 -Version $env:PRIMARY_VERSION -Arch arm64 -BinDir "dist-bin/$env:PRIMARY_VERSION/arm64" -OutDir 'dist-msi'
+          & packaging/windows/build-msi.ps1 -Version $env:OLD_VERSION -Arch amd64 -BinDir "dist-bin/$env:OLD_VERSION/amd64" -OutDir 'dist-msi'
+          Get-ChildItem dist-msi/*.msi | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            Write-Host "UNSIGNED MSI $($_.Name) SHA256 $h"
+            $sig = Get-AuthenticodeSignature $_.FullName
+            Write-Host "UNSIGNED MSI $($_.Name) Authenticode status $($sig.Status)"
+            if ($sig.Status -eq 'Valid') { throw "MSI unexpectedly signed: $($_.Name)" }
+          }
+          'Windows smoke MSIs are UNSIGNED test artefacts (amendment Gprime: no signing identity provisioned).' >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload unsigned MSIs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sealrun-windows-unsigned-${{ steps.versions.outputs.primary }}
+          path: dist-msi
+          if-no-files-found: error
+
+      - name: Smoke test installed MSIs
+        shell: pwsh
+        env:
+          PRIMARY_VERSION: ${{ steps.versions.outputs.primary }}
+          OLD_VERSION: ${{ steps.versions.outputs.old }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $primary = "dist-msi/sealrun-$env:PRIMARY_VERSION-windows-amd64-unsigned.msi"
+          $primaryArm = "dist-msi/sealrun-$env:PRIMARY_VERSION-windows-arm64-unsigned.msi"
+          $old = "dist-msi/sealrun-$env:OLD_VERSION-windows-amd64-unsigned.msi"
+          & packaging/windows/smoke.ps1 -PrimaryMsi $primary -OldMsi $old -Arm64Msi $primaryArm -ProvisionTool 'dist-bin/provision/sealrun-smokeprovision.exe'
+          if (-not $?) { throw 'windows smoke script failed' }

@@ -199,7 +199,7 @@ func TestManagedPollerBatchAuditCounting(t *testing.T) {
 	commandsRaw := "[" + managedCommandRaw("system.info", `["linux","windows"]`, "read-only", 30) + "]"
 	catPayload := managedCataloguePayload(1, commandsRaw)
 	catEnvelope := signDSSE(t, catPriv, catalogue.PayloadType, catPayload)
-	if err := os.WriteFile(filepath.Join(configDir, paths.CatalogueFileName), catEnvelope, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(stateDir, paths.CatalogueFileName), catEnvelope, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	trustStore, err := catalogue.LoadTrustStore(trustDir)
@@ -235,7 +235,7 @@ func TestManagedPollerBatchAuditCounting(t *testing.T) {
 		t.Fatal(err)
 	}
 	runnerInst := runner.New(runner.Config{
-		CataloguePath: filepath.Join(configDir, paths.CatalogueFileName),
+		CataloguePath: filepath.Join(stateDir, paths.CatalogueFileName),
 		TrustDir:      trustDir,
 		PolicyPath:    policyPath,
 		StateDir:      stateDir,

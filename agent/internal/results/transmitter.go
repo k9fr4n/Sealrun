@@ -107,19 +107,28 @@ type AuditAppend func(ev AuditEvent) error
 // transition; it must not block and must not call back into the
 // Transmitter.
 type Config struct {
-	QueueDir     string
-	MachineID    string
-	SigningKey   ed25519.PrivateKey
-	Poster       Poster
-	Source       RecordSource
-	Ack          AckFunc
-	AuditAppend  AuditAppend
-	AgentVersion string
-	Stderr       io.Writer
-	Now          func() time.Time
-	Sleep        func(ctx context.Context, d time.Duration) bool
-	BackoffRand  io.Reader
-	OnFetchPause func(paused bool)
+	QueueDir   string
+	MachineID  string
+	SigningKey ed25519.PrivateKey
+	// SignerProvider, when set (issue #44 amendment I),
+	// supplies the current signing key per Enqueue from
+	// the atomic holder, so signing switches at the
+	// identity commit instant. Nil uses SigningKey exactly
+	// as merged. QueuePubProvider likewise supplies every
+	// acceptable signer pubkey for queue validation
+	// (active plus retiring generation).
+	SignerProvider   func() (ed25519.PrivateKey, error)
+	QueuePubProvider func() []ed25519.PublicKey
+	Poster           Poster
+	Source           RecordSource
+	Ack              AckFunc
+	AuditAppend      AuditAppend
+	AgentVersion     string
+	Stderr           io.Writer
+	Now              func() time.Time
+	Sleep            func(ctx context.Context, d time.Duration) bool
+	BackoffRand      io.Reader
+	OnFetchPause     func(paused bool)
 }
 
 // Transmitter owns the queue, the single in-flight POST loop and
@@ -127,21 +136,22 @@ type Config struct {
 // Reconcile before polling starts, then Run under the serve
 // context. Enqueue is safe for concurrent use by job workers.
 type Transmitter struct {
-	queue       *Queue
-	machineID   string
-	priv        ed25519.PrivateKey
-	pub         ed25519.PublicKey
-	keyID       string
-	poster      Poster
-	source      RecordSource
-	ack         AckFunc
-	auditAppend AuditAppend
-	agentVer    string
-	stderr      io.Writer
-	nowFn       func() time.Time
-	sleepFn     func(ctx context.Context, d time.Duration) bool
-	backoffRand io.Reader
-	onFetch     func(paused bool)
+	queue          *Queue
+	machineID      string
+	priv           ed25519.PrivateKey
+	pub            ed25519.PublicKey
+	keyID          string
+	signerProvider func() (ed25519.PrivateKey, error)
+	poster         Poster
+	source         RecordSource
+	ack            AckFunc
+	auditAppend    AuditAppend
+	agentVer       string
+	stderr         io.Writer
+	nowFn          func() time.Time
+	sleepFn        func(ctx context.Context, d time.Duration) bool
+	backoffRand    io.Reader
+	onFetch        func(paused bool)
 
 	notify chan struct{}
 
@@ -192,12 +202,17 @@ func NewTransmitter(cfg Config) (*Transmitter, error) {
 	if nowFn == nil {
 		nowFn = time.Now
 	}
+	queue := NewQueue(cfg.QueueDir, cfg.MachineID, pub)
+	if cfg.QueuePubProvider != nil {
+		queue.SetPubProvider(cfg.QueuePubProvider)
+	}
 	t := &Transmitter{
-		queue:               NewQueue(cfg.QueueDir, cfg.MachineID, pub),
+		queue:               queue,
 		machineID:           cfg.MachineID,
 		priv:                append(ed25519.PrivateKey(nil), cfg.SigningKey...),
 		pub:                 pub,
 		keyID:               keyID,
+		signerProvider:      cfg.SignerProvider,
 		poster:              cfg.Poster,
 		source:              cfg.Source,
 		ack:                 cfg.Ack,
@@ -308,6 +323,16 @@ func (t *Transmitter) auditLocked(ev AuditEvent) error {
 	ev.Event = "result_transmission"
 	ev.TS = t.now().UTC().Format(time.RFC3339Nano)
 	ev.SignerKeyID = t.keyID
+	if t.signerProvider != nil {
+		// Amendment I: after a key swap the audit signer is
+		// the key that actually signed this result (the
+		// queued envelope's keyid), never a mixed pair.
+		if e := t.queue.entries[ev.JobID]; e != nil {
+			if _, kid, _, derr := decodeEnvelope(e.Envelope); derr == nil {
+				ev.SignerKeyID = kid
+			}
+		}
+	}
 	ev.ParameterNames = []string{}
 	ev.ParametersSHA256 = ""
 	ev.AgentVersion = t.agentVer
@@ -487,7 +512,24 @@ func (t *Transmitter) enqueueRecordLocked(rec RecordView) (bool, error) {
 		}
 		return false, err
 	}
-	envelope, err := signEnvelope(t.priv, t.pub, raw)
+	// Amendment I: the signing key is taken from the
+	// atomic holder per Enqueue when a provider is wired,
+	// so signing switches exactly at the identity commit.
+	signPriv, signPub := t.priv, t.pub
+	if t.signerProvider != nil {
+		provided, perr := t.signerProvider()
+		if perr != nil {
+			t.quarantineInternalLocked(rec)
+			return false, perr
+		}
+		vpub, _, verr := ValidateSigningKey(provided)
+		if verr != nil {
+			t.quarantineInternalLocked(rec)
+			return false, verr
+		}
+		signPriv, signPub = provided, vpub
+	}
+	envelope, err := signEnvelope(signPriv, signPub, raw)
 	if err != nil {
 		t.quarantineInternalLocked(rec)
 		return false, err

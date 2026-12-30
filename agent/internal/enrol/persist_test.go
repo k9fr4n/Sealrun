@@ -182,10 +182,27 @@ func TestHappyPathArtefactsAuditAndRequest(t *testing.T) {
 	if !ok {
 		t.Fatalf("enrolment.json does not validate: %s", mdBytes)
 	}
+	// Amendment C: new enrolments write exactly the seven
+	// static fields; fingerprint/certificate window are not
+	// written (current.json is the authority after migration).
 	if md.MachineID != id.MachineID || md.CAFingerprint != fx.fingerprint() ||
-		md.ServerURL != fx.url() || md.JobSigningKeyID != fx.jobKeyID ||
-		md.MachineFingerprint != id.Fingerprint || md.CertificateNotAfter != res.CertificateNotAfter {
+		md.ServerURL != fx.url() || md.JobSigningKeyID != fx.jobKeyID {
 		t.Errorf("enrolment.json = %+v", md)
+	}
+	if md.hasLegacy {
+		t.Errorf("new enrolment.json carries legacy fields: %+v", md)
+	}
+	var rawMD map[string]any
+	if err := json.Unmarshal(mdBytes, &rawMD); err != nil {
+		t.Fatal(err)
+	}
+	if len(rawMD) != 7 {
+		t.Errorf("enrolment.json field count = %d, want exactly 7 static fields", len(rawMD))
+	}
+	for _, banned := range []string{"machine_fingerprint", "certificate_not_after"} {
+		if _, present := rawMD[banned]; present {
+			t.Errorf("enrolment.json carries superseded field %q", banned)
+		}
 	}
 	crtBytes, _ := os.ReadFile(filepath.Join(paths.EnrolmentDir(stateDir), clientCertName))
 	bundleBytes, _ := os.ReadFile(filepath.Join(paths.EnrolmentDir(stateDir), caBundleName))

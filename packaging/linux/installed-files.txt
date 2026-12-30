@@ -3,6 +3,7 @@ etc/sealrun-helper/operator-trust.json.example
 etc/sealrun/config.yaml.example
 etc/sealrun/operator-trust.json.example
 etc/sealrun/policy.yaml.example
+etc/sealrun/update-trust.json.example
 lib/systemd/system/sealrun-helper.service
 lib/systemd/system/sealrun.service
 usr/bin/sealrun

@@ -2,7 +2,7 @@
   "type": "object",
   "required": ["payloadType", "payload", "signatures"],
   "properties": {
-    "payloadType": {"type": "string", "pattern": "^application/vnd\\.sealrun\\.[a-z]+\\.v1\\+json$"},
+    "payloadType": {"type": "string", "pattern": "^application/vnd\\.sealrun\\.[a-z][a-z-]*\\.v1\\+json$"},
     "payload": {"type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9+/]+={0,2}$"},
     "signatures": {
       "type": "array",

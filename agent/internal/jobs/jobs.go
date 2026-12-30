@@ -150,6 +150,27 @@ type SyncTrigger interface {
 	RequestSync()
 }
 
+// JobSigningKey is one effective job-signing key consulted
+// per batch (issue #44 amendments F/I). HasWindow false
+// means the merged enrolment pin semantics (no window).
+type JobSigningKey struct {
+	KeyID       string
+	PublicKey   ed25519.PublicKey
+	NotBefore   time.Time
+	NotAfter    time.Time
+	HasWindow   bool
+	Retiring    bool
+	RetireAfter *time.Time
+}
+
+// AnchorWindow is a catalogue signer validity window for
+// grace evaluation (issue #44 amendment F).
+type AnchorWindow struct {
+	NotBefore time.Time
+	NotAfter  time.Time
+	HasWindow bool
+}
+
 // Deps carries everything a Poller needs. Production wiring
 // (a later sibling, when a real Store exists) loads
 // JobSigningPublicKey/JobSigningKeyID from the enrolment pin in
@@ -157,7 +178,7 @@ type SyncTrigger interface {
 // Holder and SyncTrigger. In this issue no production wiring
 // constructs a Poller, because no Store exists yet.
 type Deps struct {
-	Client *transport.Client
+	Client transport.ClientOps
 	Store  Store
 	Audit  AuditWriter
 	// MachineID is this machine's enrolled identifier (UUIDv4).
@@ -167,6 +188,16 @@ type Deps struct {
 	// is the lowercase hex SHA-256 of those bytes).
 	JobSigningPublicKey ed25519.PublicKey
 	JobSigningKeyID     string
+	// JobSigningProvider, when set (issue #44 amendment I),
+	// supplies the effective job-signing keys consulted per
+	// batch (bootstrap pin or accepted bundle set with
+	// windows). Nil uses the static pin exactly as merged.
+	JobSigningProvider func() []JobSigningKey
+	// CatalogueAnchorWindow, when set, reports the validity
+	// window of a catalogue signer keyid from the rotation
+	// store (issue #44 amendment F grace bounds). Nil means
+	// catalogue anchors have no window (bootstrap .pub keys).
+	CatalogueAnchorWindow func(keyID string) (AnchorWindow, bool)
 	// Holder supplies catalogue snapshots (required).
 	Holder SnapshotSource
 	// SyncTrigger is optional; nil means a step-8 version
@@ -230,15 +261,17 @@ type Deps struct {
 // any other missing required dependency) is refused with an
 // error, never a panic.
 type Poller struct {
-	client   *transport.Client
-	store    Store
-	audit    AuditWriter
-	machine  string
-	jobPub   ed25519.PublicKey
-	jobKeyID string
-	holder   SnapshotSource
-	trigger  SyncTrigger
-	registry *commands.Registry
+	client                transport.ClientOps
+	store                 Store
+	audit                 AuditWriter
+	machine               string
+	jobPub                ed25519.PublicKey
+	jobKeyID              string
+	jobSigningProvider    func() []JobSigningKey
+	catalogueAnchorWindow func(keyID string) (AnchorWindow, bool)
+	holder                SnapshotSource
+	trigger               SyncTrigger
+	registry              *commands.Registry
 
 	policyPath   string
 	policyLoader func() (*policy.Policy, error)
@@ -267,6 +300,47 @@ type Poller struct {
 
 	statusMu sync.RWMutex
 	status   StatusSnapshot
+}
+
+// currentJobKeys returns the effective job-signing keys
+// for one batch: the provider's set when wired (invalid
+// entries skipped defensively), else the static enrolment
+// pin as a single windowless key exactly as merged.
+func (p *Poller) currentJobKeys() []JobSigningKey {
+	if p.jobSigningProvider == nil {
+		return []JobSigningKey{{KeyID: p.jobKeyID, PublicKey: p.jobPub}}
+	}
+	var out []JobSigningKey
+	for _, k := range p.jobSigningProvider() {
+		if len(k.PublicKey) != ed25519.PublicKeySize || catalogue.KeyID(k.PublicKey) != k.KeyID {
+			continue
+		}
+		k.PublicKey = append(ed25519.PublicKey(nil), k.PublicKey...)
+		out = append(out, k)
+	}
+	return out
+}
+
+// jobKeyUsableAtStep2 reports whether a job-signing key may
+// verify at step 2/3 at t (issue #44 amendment F): retiring
+// keys end at retire_after; windowed keys are accepted
+// through their 72-hour read-only grace (sensitive jobs
+// are refused later, once the catalogue risk is known).
+func jobKeyUsableAtStep2(k JobSigningKey, t time.Time) bool {
+	if k.Retiring {
+		if k.RetireAfter == nil || !t.Before(*k.RetireAfter) {
+			return false
+		}
+	}
+	if k.HasWindow {
+		if t.Before(k.NotBefore) {
+			return false
+		}
+		if t.After(k.NotAfter.Add(72 * time.Hour)) {
+			return false
+		}
+	}
+	return true
 }
 
 // StatusSnapshot is the in-memory, memory-only job poll status:
@@ -353,27 +427,29 @@ func NewPoller(deps Deps) (*Poller, error) {
 	}
 	pub := append(ed25519.PublicKey(nil), deps.JobSigningPublicKey...)
 	p := &Poller{
-		client:       deps.Client,
-		store:        deps.Store,
-		audit:        deps.Audit,
-		machine:      deps.MachineID,
-		jobPub:       pub,
-		jobKeyID:     deps.JobSigningKeyID,
-		holder:       deps.Holder,
-		trigger:      deps.SyncTrigger,
-		registry:     deps.Registry,
-		policyPath:   deps.PolicyPath,
-		policyLoader: deps.PolicyLoader,
-		stderr:       stderr,
-		nowFn:        nowFn,
-		interval:     pollInterval(deps.Config),
-		timeout:      requestTimeout(deps.Config),
-		backoff:      backoff,
-		jitterRand:   deps.JitterRand,
-		minInterval:  defaultPollFloor,
-		goos:         goos,
-		grace:        grace,
-		triggerCh:    make(chan struct{}, 1),
+		client:                deps.Client,
+		store:                 deps.Store,
+		audit:                 deps.Audit,
+		machine:               deps.MachineID,
+		jobPub:                pub,
+		jobKeyID:              deps.JobSigningKeyID,
+		jobSigningProvider:    deps.JobSigningProvider,
+		catalogueAnchorWindow: deps.CatalogueAnchorWindow,
+		holder:                deps.Holder,
+		trigger:               deps.SyncTrigger,
+		registry:              deps.Registry,
+		policyPath:            deps.PolicyPath,
+		policyLoader:          deps.PolicyLoader,
+		stderr:                stderr,
+		nowFn:                 nowFn,
+		interval:              pollInterval(deps.Config),
+		timeout:               requestTimeout(deps.Config),
+		backoff:               backoff,
+		jitterRand:            deps.JitterRand,
+		minInterval:           defaultPollFloor,
+		goos:                  goos,
+		grace:                 grace,
+		triggerCh:             make(chan struct{}, 1),
 
 		operatorAnchors:      deps.OperatorAnchors,
 		operatorAnchorLoader: deps.OperatorAnchorLoader,

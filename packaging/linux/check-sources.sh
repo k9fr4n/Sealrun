@@ -45,6 +45,7 @@ for f in \
     "$PKG/examples/config.yaml.example" \
     "$PKG/examples/policy.yaml.example" \
     "$PKG/examples/operator-trust.json.example" \
+    "$PKG/examples/update-trust.json.example" \
     "$PKG/examples/helper/allowlist.json.example" \
     "$PKG/examples/helper/operator-trust.json.example" \
     "$PKG/deb/control.in" \
@@ -282,7 +283,7 @@ for f in "$PKG/deb/postinst" "$WORKDIR/rpm-post.sh"; do
 done
 # No edits of real configuration, policy, or trust files:
 # no in-place editor, no redirection into the pinned paths.
-if grep -qE '(sed[[:space:]]+-i|>[[:space:]]*/etc/sealrun/(config|policy|operator-trust)|>[[:space:]]*/etc/sealrun-helper/(allowlist|operator-trust))' "$@"; then
+if grep -qE '(sed[[:space:]]+-i|>[[:space:]]*/etc/sealrun/(config|policy|operator-trust|update-trust)|>[[:space:]]*/etc/sealrun-helper/(allowlist|operator-trust))' "$@"; then
     fail "maintainer scripts must not write configuration, policy, or trust files"
 fi
 # Helper state seeding: exact bytes, only when absent.

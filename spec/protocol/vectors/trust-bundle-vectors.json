@@ -1,0 +1,172 @@
+{
+ "description": "Sealrun protocol v1 trust-anchor bundle conformance vectors (issue #44). TEST-ONLY data.",
+ "vectors": [
+  {
+   "description": "GET /v1/trust-anchors response carrying one catalogue bundle.",
+   "expected": {
+    "outcome": "accept"
+   },
+   "kind": "valid",
+   "message": {
+    "bundles": {
+     "catalogue": {
+      "payload": "dGVzdC1idW5kbGUtcGF5bG9hZA==",
+      "payloadType": "application/vnd.sealrun.trust-bundle.v1+json",
+      "signatures": [
+       {
+        "keyid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+       }
+      ]
+     }
+    },
+    "protocol_version": "1"
+   },
+   "name": "valid-trust-anchors-response",
+   "schema": "trust-anchors-response.json"
+  },
+  {
+   "description": "Bundles map carrying an unlisted role name.",
+   "expected": {
+    "code": "server_untrusted",
+    "outcome": "reject"
+   },
+   "kind": "invalid",
+   "message": {
+    "bundles": {
+     "catalogue": {
+      "payload": "dGVzdC1idW5kbGUtcGF5bG9hZA==",
+      "payloadType": "application/vnd.sealrun.trust-bundle.v1+json",
+      "signatures": [
+       {
+        "keyid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+       }
+      ]
+     },
+     "surprise-role": {
+      "payload": "dGVzdC1idW5kbGUtcGF5bG9hZA==",
+      "payloadType": "application/vnd.sealrun.trust-bundle.v1+json",
+      "signatures": [
+       {
+        "keyid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+       }
+      ]
+     }
+    },
+    "protocol_version": "1"
+   },
+   "name": "unknown-role-bundles",
+   "schema": "trust-anchors-response.json"
+  },
+  {
+   "description": "Valid trust-bundle payload with one active and one retiring key.",
+   "expected": {
+    "outcome": "accept"
+   },
+   "kind": "valid",
+   "message": {
+    "bundle_version": 1,
+    "expires_at": "2027-06-28T10:00:00Z",
+    "issued_at": "2026-12-30T10:00:00Z",
+    "keys": [
+     {
+      "key_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "not_after": "2027-12-30T10:00:00Z",
+      "not_before": "2026-12-30T09:00:00Z",
+      "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "status": "active"
+     },
+     {
+      "key_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "not_after": "2027-12-30T10:00:00Z",
+      "not_before": "2026-01-01T09:00:00Z",
+      "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "retire_after": "2027-01-29T10:00:00Z",
+      "status": "retiring"
+     }
+    ],
+    "protocol_version": "1",
+    "role": "catalogue"
+   },
+   "name": "valid-bundle-payload",
+   "schema": "trust-bundle-payload.json"
+  },
+  {
+   "description": "Bundle payload with three keys exceeds the maximum of two.",
+   "expected": {
+    "code": "server_untrusted",
+    "outcome": "reject"
+   },
+   "kind": "invalid",
+   "message": {
+    "bundle_version": 1,
+    "expires_at": "2027-06-28T10:00:00Z",
+    "issued_at": "2026-12-30T10:00:00Z",
+    "keys": [
+     {
+      "key_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "not_after": "2027-12-30T10:00:00Z",
+      "not_before": "2026-12-30T09:00:00Z",
+      "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "status": "active"
+     },
+     {
+      "key_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "not_after": "2027-12-30T10:00:00Z",
+      "not_before": "2026-01-01T09:00:00Z",
+      "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "retire_after": "2027-01-29T10:00:00Z",
+      "status": "retiring"
+     },
+     {
+      "key_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "not_after": "2027-12-30T10:00:00Z",
+      "not_before": "2026-12-30T09:00:00Z",
+      "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "status": "active"
+     }
+    ],
+    "protocol_version": "1",
+    "role": "catalogue"
+   },
+   "name": "bundle-payload-three-keys",
+   "schema": "trust-bundle-payload.json"
+  },
+  {
+   "description": "Bundle payload naming a role outside the pinned five.",
+   "expected": {
+    "code": "server_untrusted",
+    "outcome": "reject"
+   },
+   "kind": "invalid",
+   "message": {
+    "bundle_version": 1,
+    "expires_at": "2027-06-28T10:00:00Z",
+    "issued_at": "2026-12-30T10:00:00Z",
+    "keys": [
+     {
+      "key_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "not_after": "2027-12-30T10:00:00Z",
+      "not_before": "2026-12-30T09:00:00Z",
+      "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "status": "active"
+     },
+     {
+      "key_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "not_after": "2027-12-30T10:00:00Z",
+      "not_before": "2026-01-01T09:00:00Z",
+      "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "retire_after": "2027-01-29T10:00:00Z",
+      "status": "retiring"
+     }
+    ],
+    "protocol_version": "1",
+    "role": "surprise-role"
+   },
+   "name": "bundle-payload-bad-role",
+   "schema": "trust-bundle-payload.json"
+  }
+ ]
+}

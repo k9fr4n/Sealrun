@@ -50,6 +50,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"io"
@@ -57,7 +58,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
@@ -84,6 +87,18 @@ const (
 	machineIDFileName  = "machine-id"
 	privateKeyFileName = "identity.key"
 
+	// Generation layout (issue #44 amendment C): each
+	// generation directory gen-<n> holds exactly these files;
+	// current.json is the single atomic commit point naming
+	// the active generation. The legacy root pair above is
+	// the dual-read migration window.
+	currentFileName    = "current.json"
+	genCertFileName    = "client.crt"
+	genChainFileName   = "chain.pem"
+	genStagingInfix    = ".staging-"
+	maxCurrentBytes    = 8 << 10
+	maxGenCertBytes    = 32 << 10
+	maxGenChainBytes   = 64 << 10
 	maxMachineIDBytes  = 64
 	maxPrivateKeyBytes = 4 << 10 // 4 KiB
 )
@@ -112,6 +127,21 @@ func Load(stateDir string) (Identity, error) {
 	if !insp.dirExists {
 		return Identity{}, identityMissing()
 	}
+	if insp.hasCurrent {
+		// Amendment C: current.json is authoritative for
+		// generation, fingerprint and certificate window; a
+		// leftover legacy root key is ignored for trust.
+		if len(insp.extraNames) > 0 {
+			return Identity{}, identityInvalid("unexpected file in identity directory")
+		}
+		gen, err := loadCurrentGeneration(stateDir)
+		if err != nil {
+			return Identity{}, err
+		}
+		return gen.Identity, nil
+	}
+	// Dual-read migration window: while current.json is
+	// absent the legacy layout is read exactly as merged.
 	if insp.hasMachineID != insp.hasPrivateKey {
 		return Identity{}, identityInvalid("identity is partial")
 	}
@@ -152,6 +182,16 @@ func ensureWithRand(stateDir string, randSrc io.Reader) (Identity, bool, error) 
 	if err != nil {
 		return Identity{}, false, err
 	}
+	if insp.hasCurrent {
+		if len(insp.extraNames) > 0 {
+			return Identity{}, false, identityInvalid("unexpected file in identity directory")
+		}
+		gen, err := loadCurrentGeneration(stateDir)
+		if err != nil {
+			return Identity{}, false, err
+		}
+		return gen.Identity, false, nil
+	}
 	if insp.hasMachineID || insp.hasPrivateKey {
 		if insp.hasMachineID != insp.hasPrivateKey {
 			return Identity{}, false, identityInvalid("identity is partial")
@@ -189,10 +229,16 @@ func ensureWithRand(stateDir string, randSrc io.Reader) (Identity, bool, error) 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Identity{}, false, identityInvalid("identity could not be persisted")
 	}
-	// Clean only our own leftover temp files, and only here,
-	// where no identity files exist.
+	// Clean only our own leftover temp files and staging
+	// generation directories, and only here, where no
+	// identity files exist.
 	for _, name := range insp.ownTempNames {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
+			return Identity{}, false, identityInvalid("identity could not be persisted")
+		}
+	}
+	for _, name := range insp.stagingNames {
+		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
 			return Identity{}, false, identityInvalid("identity could not be persisted")
 		}
 	}
@@ -269,9 +315,12 @@ type inspection struct {
 	dirExists       bool
 	hasMachineID    bool
 	hasPrivateKey   bool
-	extraNames      []string // every entry other than the two identity files
-	ownTempNames    []string // extra regular files matching our *.tmp-* pattern
-	otherExtraNames []string // extra entries that are not own temp files
+	hasCurrent      bool
+	genDirs         map[int]bool // committed generation directories by number
+	stagingNames    []string     // gen-<n>.staging-* directories (never committed)
+	extraNames      []string     // entries other than the allowed legacy/generation names
+	ownTempNames    []string     // extra regular files matching our *.tmp-* pattern
+	otherExtraNames []string     // extra entries that are not own temp files
 }
 
 // scan classifies <stateDir>/identity. A missing identity
@@ -305,25 +354,38 @@ func scan(stateDir string) (inspection, error) {
 		}
 		return inspection{}, identityInvalid("identity directory is invalid")
 	}
-	insp := inspection{dirExists: true}
+	insp := inspection{dirExists: true, genDirs: map[int]bool{}}
 	for _, entry := range entries {
 		name := entry.Name()
 		switch name {
 		case machineIDFileName:
 			insp.hasMachineID = true
+			continue
 		case privateKeyFileName:
 			insp.hasPrivateKey = true
-		default:
-			insp.extraNames = append(insp.extraNames, name)
-			entryInfo, err := os.Lstat(filepath.Join(dir, name))
-			if err != nil {
-				return inspection{}, identityInvalid("unexpected file in identity directory")
-			}
-			if isOwnTempName(name) && entryInfo.Mode().IsRegular() {
-				insp.ownTempNames = append(insp.ownTempNames, name)
-			} else {
-				insp.otherExtraNames = append(insp.otherExtraNames, name)
-			}
+			continue
+		case currentFileName:
+			insp.hasCurrent = true
+			continue
+		}
+		entryInfo, err := os.Lstat(filepath.Join(dir, name))
+		if err != nil {
+			return inspection{}, identityInvalid("unexpected file in identity directory")
+		}
+		isDir := entryInfo.IsDir() && entryInfo.Mode()&os.ModeSymlink == 0
+		if n, ok := parseGenDirName(name); ok && isDir {
+			insp.genDirs[n] = true
+			continue
+		}
+		if isGenStagingName(name) && isDir {
+			insp.stagingNames = append(insp.stagingNames, name)
+			continue
+		}
+		insp.extraNames = append(insp.extraNames, name)
+		if isOwnTempName(name) && entryInfo.Mode().IsRegular() {
+			insp.ownTempNames = append(insp.ownTempNames, name)
+		} else {
+			insp.otherExtraNames = append(insp.otherExtraNames, name)
 		}
 	}
 	return insp, nil
@@ -331,7 +393,40 @@ func scan(stateDir string) (inspection, error) {
 
 func isOwnTempName(name string) bool {
 	return strings.HasPrefix(name, machineIDFileName+".tmp-") ||
-		strings.HasPrefix(name, privateKeyFileName+".tmp-")
+		strings.HasPrefix(name, privateKeyFileName+".tmp-") ||
+		strings.HasPrefix(name, currentFileName+".tmp-")
+}
+
+// genDirName is the canonical directory name for generation n.
+func genDirName(n int) string { return "gen-" + strconv.Itoa(n) }
+
+// parseGenDirName reports whether name is exactly gen-<n>
+// for a canonical non-negative n.
+func parseGenDirName(name string) (int, bool) {
+	rest, ok := strings.CutPrefix(name, "gen-")
+	if !ok || rest == "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(rest)
+	if err != nil || n < 0 || genDirName(n) != name {
+		return 0, false
+	}
+	return n, true
+}
+
+// isGenStagingName reports whether name matches
+// gen-<n>.staging-<suffix> for a canonical n.
+func isGenStagingName(name string) bool {
+	rest, ok := strings.CutPrefix(name, "gen-")
+	if !ok {
+		return false
+	}
+	numText, suffix, ok := strings.Cut(rest, genStagingInfix)
+	if !ok || suffix == "" {
+		return false
+	}
+	n, err := strconv.Atoi(numText)
+	return err == nil && n >= 0 && genDirName(n)+genStagingInfix == name[:len(name)-len(suffix)]
 }
 
 // validatePair reads and validates both identity files together.
@@ -534,4 +629,708 @@ func syncDir(dir string) {
 	}
 	_ = d.Sync()
 	_ = d.Close()
+}
+
+// ---------------------------------------------------------------------
+// Identity generations (issue #44 amendment C). current.json is
+// the single atomic commit point and the authority for the
+// active generation, its fingerprint and its certificate
+// window. machine-id is unchanged. While current.json is
+// absent the legacy root pair is read exactly as merged
+// (dual-read migration window, see MigrateLegacy).
+// ---------------------------------------------------------------------
+
+// Current is the on-disk current.json content: exactly the
+// pinned fields, in this order, strict JSON. PreviousGeneration
+// and RetireAfter are both present (non-null) exactly when a
+// retiring previous generation is retained.
+type Current struct {
+	Version              int     `json:"version"`
+	Generation           int     `json:"generation"`
+	KeyID                string  `json:"key_id"`
+	CertificateNotBefore string  `json:"certificate_not_before"`
+	CertificateNotAfter  string  `json:"certificate_not_after"`
+	IdentityKeySHA256    string  `json:"identity_key_sha256"`
+	CertificateSHA256    string  `json:"certificate_sha256"`
+	ChainSHA256          string  `json:"chain_sha256"`
+	PreviousGeneration   *int    `json:"previous_generation"`
+	RetireAfter          *string `json:"retire_after"`
+}
+
+// Generation is the validated active identity generation.
+// For the legacy dual-read layout Legacy is true, Number is
+// 0 and Certificate is nil (the certificate lives under
+// enrolment/ until migration).
+type Generation struct {
+	Identity
+	Number             int
+	Legacy             bool
+	Certificate        *x509.Certificate
+	ChainPEM           []byte
+	CertNotBefore      time.Time
+	CertNotAfter       time.Time
+	PreviousGeneration *int
+	RetireAfter        *time.Time
+	Current            *Current
+	// PreviousPublicKey is the retiring generation's public
+	// key when its directory is present and parses
+	// (best-effort; nil otherwise). Results signed before
+	// the swap remain verifiable with it during overlap.
+	PreviousPublicKey ed25519.PublicKey
+}
+
+var currentFields = map[string]bool{
+	"version":                true,
+	"generation":             true,
+	"key_id":                 true,
+	"certificate_not_before": true,
+	"certificate_not_after":  true,
+	"identity_key_sha256":    true,
+	"certificate_sha256":     true,
+	"chain_sha256":           true,
+	"previous_generation":    true,
+	"retire_after":           true,
+}
+
+// LoadGeneration reads and validates the active identity
+// generation (or the legacy pair while current.json is
+// absent) without writing anything.
+func LoadGeneration(stateDir string) (Generation, error) {
+	if stateDir == "" {
+		return Generation{}, identityInvalid("state directory is empty")
+	}
+	insp, err := scan(stateDir)
+	if err != nil {
+		return Generation{}, err
+	}
+	if !insp.dirExists {
+		return Generation{}, identityMissing()
+	}
+	if insp.hasCurrent {
+		if len(insp.extraNames) > 0 {
+			return Generation{}, identityInvalid("unexpected file in identity directory")
+		}
+		return loadCurrentGeneration(stateDir)
+	}
+	id, err := Load(stateDir)
+	if err != nil {
+		return Generation{}, err
+	}
+	return Generation{Identity: id, Legacy: true, Number: 0}, nil
+}
+
+func loadCurrentGeneration(stateDir string) (Generation, error) {
+	dir := Dir(stateDir)
+	curBytes, err := readValidatedFile(filepath.Join(dir, currentFileName), maxCurrentBytes)
+	if err != nil {
+		return Generation{}, identityInvalid("current.json file is invalid")
+	}
+	cur, ok := parseCurrent(curBytes)
+	if !ok {
+		return Generation{}, identityInvalid("current.json file is invalid")
+	}
+	machineContent, err := readValidatedFile(filepath.Join(dir, machineIDFileName), maxMachineIDBytes)
+	if err != nil {
+		return Generation{}, identityInvalid("machine-id file is invalid")
+	}
+	machineID, ok := parseMachineID(machineContent)
+	if !ok {
+		return Generation{}, identityInvalid("machine-id file is invalid")
+	}
+	genPath := filepath.Join(dir, genDirName(cur.Generation))
+	info, err := os.Lstat(genPath)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return Generation{}, identityInvalid("active generation directory is invalid")
+	}
+	entries, err := os.ReadDir(genPath)
+	if err != nil || len(entries) != 3 {
+		return Generation{}, identityInvalid("active generation directory is invalid")
+	}
+	seen := map[string]bool{}
+	for _, e := range entries {
+		seen[e.Name()] = true
+	}
+	if !seen[privateKeyFileName] || !seen[genCertFileName] || !seen[genChainFileName] {
+		return Generation{}, identityInvalid("active generation directory is invalid")
+	}
+	keyBytes, err := readValidatedFile(filepath.Join(genPath, privateKeyFileName), maxPrivateKeyBytes)
+	if err != nil || sha256Hex(keyBytes) != cur.IdentityKeySHA256 {
+		return Generation{}, identityInvalid("active generation key is invalid")
+	}
+	priv, pub, ok := parsePrivateKey(keyBytes)
+	if !ok {
+		return Generation{}, identityInvalid("active generation key is invalid")
+	}
+	certBytes, err := readValidatedFile(filepath.Join(genPath, genCertFileName), maxGenCertBytes)
+	if err != nil || sha256Hex(certBytes) != cur.CertificateSHA256 {
+		return Generation{}, identityInvalid("active generation certificate is invalid")
+	}
+	certs, ok := parseCertificatesStrict(certBytes, 1)
+	if !ok || len(certs) != 1 {
+		return Generation{}, identityInvalid("active generation certificate is invalid")
+	}
+	cert := certs[0]
+	if !certBindsKey(cert, machineID, pub) {
+		return Generation{}, identityInvalid("active generation certificate is invalid")
+	}
+	chainBytes, err := readValidatedFile(filepath.Join(genPath, genChainFileName), maxGenChainBytes)
+	if err != nil || sha256Hex(chainBytes) != cur.ChainSHA256 {
+		return Generation{}, identityInvalid("active generation chain is invalid")
+	}
+	if _, ok := parseCertificatesStrict(chainBytes, 8); !ok {
+		return Generation{}, identityInvalid("active generation chain is invalid")
+	}
+	fingerprint := fingerprintOf(pub)
+	if cur.KeyID != fingerprint {
+		return Generation{}, identityInvalid("current.json key_id does not match the active key")
+	}
+	notBefore, ok1 := parseStrictUTCText(cur.CertificateNotBefore)
+	notAfter, ok2 := parseStrictUTCText(cur.CertificateNotAfter)
+	if !ok1 || !ok2 || !notBefore.Equal(cert.NotBefore) || !notAfter.Equal(cert.NotAfter) {
+		return Generation{}, identityInvalid("current.json certificate window is invalid")
+	}
+	gen := Generation{
+		Identity: Identity{
+			MachineID:   machineID,
+			PrivateKey:  priv,
+			PublicKey:   pub,
+			Fingerprint: fingerprint,
+		},
+		Number:             cur.Generation,
+		Certificate:        cert,
+		ChainPEM:           append([]byte(nil), chainBytes...),
+		CertNotBefore:      cert.NotBefore,
+		CertNotAfter:       cert.NotAfter,
+		PreviousGeneration: cur.PreviousGeneration,
+		Current:            cur,
+	}
+	if cur.RetireAfter != nil {
+		retireAfter, ok := parseStrictUTCText(*cur.RetireAfter)
+		if !ok {
+			return Generation{}, identityInvalid("current.json retire_after is invalid")
+		}
+		gen.RetireAfter = &retireAfter
+	}
+	if cur.PreviousGeneration != nil {
+		prevKeyPath := filepath.Join(dir, genDirName(*cur.PreviousGeneration), privateKeyFileName)
+		if prevBytes, err := readValidatedFile(prevKeyPath, maxPrivateKeyBytes); err == nil {
+			if _, prevPub, ok := parsePrivateKey(prevBytes); ok {
+				gen.PreviousPublicKey = prevPub
+			}
+		}
+	}
+	return gen, nil
+}
+
+// parseCurrent strictly decodes current.json: exact field
+// set, plain integer syntax, lowercase-hex hashes, strict UTC
+// windows, and previous_generation/retire_after both present
+// or both null.
+func parseCurrent(data []byte) (*Current, bool) {
+	fields, ok := strictObjectLocal(data, currentFields)
+	if !ok || len(fields) != len(currentFields) {
+		return nil, false
+	}
+	getInt := func(name string) (int, bool) {
+		text := strings.TrimSpace(string(fields[name]))
+		n, err := strconv.Atoi(text)
+		if err != nil || strings.ContainsAny(text, ".eE") {
+			return 0, false
+		}
+		return n, true
+	}
+	getString := func(name string) (string, bool) {
+		return strictStringLocal(fields[name])
+	}
+	cur := &Current{}
+	var ok1 bool
+	if cur.Version, ok1 = getInt("version"); !ok1 || cur.Version != 1 {
+		return nil, false
+	}
+	if cur.Generation, ok1 = getInt("generation"); !ok1 || cur.Generation < 0 {
+		return nil, false
+	}
+	if cur.KeyID, ok1 = getString("key_id"); !ok1 || !isLowerHex64Text(cur.KeyID) {
+		return nil, false
+	}
+	if cur.CertificateNotBefore, ok1 = getString("certificate_not_before"); !ok1 {
+		return nil, false
+	}
+	if _, ok := parseStrictUTCText(cur.CertificateNotBefore); !ok {
+		return nil, false
+	}
+	if cur.CertificateNotAfter, ok1 = getString("certificate_not_after"); !ok1 {
+		return nil, false
+	}
+	if _, ok := parseStrictUTCText(cur.CertificateNotAfter); !ok {
+		return nil, false
+	}
+	for _, name := range []string{"identity_key_sha256", "certificate_sha256", "chain_sha256"} {
+		value, ok := getString(name)
+		if !ok || !isLowerHex64Text(value) {
+			return nil, false
+		}
+		switch name {
+		case "identity_key_sha256":
+			cur.IdentityKeySHA256 = value
+		case "certificate_sha256":
+			cur.CertificateSHA256 = value
+		case "chain_sha256":
+			cur.ChainSHA256 = value
+		}
+	}
+	prevRaw := strings.TrimSpace(string(fields["previous_generation"]))
+	retireRaw := strings.TrimSpace(string(fields["retire_after"]))
+	prevNull := prevRaw == "null"
+	retireNull := retireRaw == "null"
+	if prevNull != retireNull {
+		return nil, false
+	}
+	if !prevNull {
+		n, err := strconv.Atoi(prevRaw)
+		if err != nil || n < 0 || strings.ContainsAny(prevRaw, ".eE") {
+			return nil, false
+		}
+		text, ok := strictStringLocal(fields["retire_after"])
+		if !ok {
+			return nil, false
+		}
+		if _, ok := parseStrictUTCText(text); !ok {
+			return nil, false
+		}
+		cur.PreviousGeneration = &n
+		cur.RetireAfter = &text
+	}
+	return cur, true
+}
+
+// strictObjectLocal decodes data as one JSON object with
+// duplicate-key and unknown-field rejection and no trailing
+// data (the enrolment reader's discipline, local copy).
+func strictObjectLocal(data []byte, allowed map[string]bool) (map[string]json.RawMessage, bool) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, false
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return nil, false
+	}
+	out := map[string]json.RawMessage{}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return nil, false
+		}
+		key, ok := keyTok.(string)
+		if !ok || !allowed[key] {
+			return nil, false
+		}
+		if _, dup := out[key]; dup {
+			return nil, false
+		}
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return nil, false
+		}
+		out[key] = raw
+	}
+	tok, err = dec.Token()
+	if err != nil {
+		return nil, false
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '}' {
+		return nil, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, false
+	}
+	return out, true
+}
+
+func strictStringLocal(raw json.RawMessage) (string, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) < 2 || trimmed[0] != '"' {
+		return "", false
+	}
+	var s string
+	if err := json.Unmarshal(trimmed, &s); err != nil {
+		return "", false
+	}
+	return s, true
+}
+
+func parseStrictUTCText(s string) (time.Time, bool) {
+	if !strings.HasSuffix(s, "Z") {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t.UTC(), true
+}
+
+func isLowerHex64Text(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// certBindsKey is the enrolment binding re-checked for a
+// generation: public key equal, CN exactly machine_id, a
+// single SAN URI urn:sealrun:machine:<machine_id>, no other
+// SANs.
+func certBindsKey(cert *x509.Certificate, machineID string, pub ed25519.PublicKey) bool {
+	certPub, ok := cert.PublicKey.(ed25519.PublicKey)
+	if !ok || len(certPub) != ed25519.PublicKeySize || !bytes.Equal([]byte(certPub), []byte(pub)) {
+		return false
+	}
+	if cert.Subject.CommonName != machineID {
+		return false
+	}
+	if len(cert.URIs) != 1 || cert.URIs[0].String() != "urn:sealrun:machine:"+machineID {
+		return false
+	}
+	if len(cert.DNSNames) != 0 || len(cert.IPAddresses) != 0 || len(cert.EmailAddresses) != 0 {
+		return false
+	}
+	return true
+}
+
+// parseCertificatesStrict parses data as 0..maxBlocks PEM
+// CERTIFICATE blocks with nothing but whitespace between
+// them. Empty (whitespace-only) input yields no certificates.
+func parseCertificatesStrict(data []byte, maxBlocks int) ([]*x509.Certificate, bool) {
+	var certs []*x509.Certificate
+	rest := data
+	for {
+		rest = bytes.TrimLeft(rest, " \t\r\n")
+		if len(rest) == 0 {
+			return certs, true
+		}
+		if !bytes.HasPrefix(rest, []byte("-----BEGIN ")) {
+			return nil, false
+		}
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil || block.Type != "CERTIFICATE" || len(block.Headers) != 0 {
+			return nil, false
+		}
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, false
+		}
+		certs = append(certs, cert)
+		if len(certs) > maxBlocks {
+			return nil, false
+		}
+	}
+}
+
+func canonicalCertPEM(certs []*x509.Certificate) []byte {
+	var out []byte
+	for _, c := range certs {
+		out = append(out, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw})...)
+	}
+	return out
+}
+
+func canonicalKeyPEM(priv ed25519.PrivateKey) ([]byte, bool) {
+	der, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		return nil, false
+	}
+	out := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+	return out, out != nil
+}
+
+// WriteCandidate writes generation n (identity key, issued
+// leaf and chain) via a staging directory on the same
+// filesystem, fsynced and renamed into place. It validates
+// the key/certificate binding against machine-id before
+// writing. It never touches current.json.
+func WriteCandidate(stateDir string, n int, priv ed25519.PrivateKey, certPEM, chainPEM []byte) error {
+	if stateDir == "" || n < 0 {
+		return identityInvalid("generation write is invalid")
+	}
+	if len(priv) != ed25519.PrivateKeySize {
+		return identityInvalid("candidate key is invalid")
+	}
+	pub, ok := priv.Public().(ed25519.PublicKey)
+	if !ok || len(pub) != ed25519.PublicKeySize {
+		return identityInvalid("candidate key is invalid")
+	}
+	dir := Dir(stateDir)
+	machineContent, err := readValidatedFile(filepath.Join(dir, machineIDFileName), maxMachineIDBytes)
+	if err != nil {
+		return identityInvalid("machine-id file is invalid")
+	}
+	machineID, ok := parseMachineID(machineContent)
+	if !ok {
+		return identityInvalid("machine-id file is invalid")
+	}
+	certs, ok := parseCertificatesStrict(certPEM, 1)
+	if !ok || len(certs) != 1 || !certBindsKey(certs[0], machineID, pub) {
+		return identityInvalid("candidate certificate is invalid")
+	}
+	chainCerts, ok := parseCertificatesStrict(chainPEM, 8)
+	if !ok {
+		return identityInvalid("candidate chain is invalid")
+	}
+	keyPEM, ok := canonicalKeyPEM(priv)
+	if !ok {
+		return identityInvalid("candidate key is invalid")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return identityInvalid("candidate generation could not be persisted")
+	}
+	stagingPath := ""
+	for attempts := 0; attempts < 8 && stagingPath == ""; attempts++ {
+		var suffix [8]byte
+		if _, err := rand.Read(suffix[:]); err != nil {
+			return identityInvalid("candidate generation could not be persisted")
+		}
+		candidate := filepath.Join(dir, genDirName(n)+genStagingInfix+hex.EncodeToString(suffix[:]))
+		if err := os.Mkdir(candidate, 0o700); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				continue
+			}
+			return identityInvalid("candidate generation could not be persisted")
+		}
+		stagingPath = candidate
+	}
+	if stagingPath == "" {
+		return identityInvalid("candidate generation could not be persisted")
+	}
+	fail := func() error {
+		_ = os.RemoveAll(stagingPath)
+		return identityInvalid("candidate generation could not be persisted")
+	}
+	files := []struct {
+		name    string
+		content []byte
+	}{
+		{privateKeyFileName, keyPEM},
+		{genCertFileName, canonicalCertPEM(certs)},
+		{genChainFileName, canonicalCertPEM(chainCerts)},
+	}
+	for _, f := range files {
+		if err := writeFileSyncGen(stagingPath, f.name, f.content); err != nil {
+			return fail()
+		}
+	}
+	syncDir(stagingPath)
+	genPath := filepath.Join(dir, genDirName(n))
+	if info, err := os.Lstat(genPath); err == nil && info.IsDir() {
+		return fail()
+	}
+	if err := os.Rename(stagingPath, genPath); err != nil {
+		return fail()
+	}
+	syncDir(dir)
+	return nil
+}
+
+func writeFileSyncGen(dir, name string, content []byte) error {
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(content); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// CommitCurrent atomically replaces current.json (temporary
+// file, fsync, rename, fsync directory where supported).
+// This replace is the identity commit point.
+func CommitCurrent(stateDir string, cur Current) error {
+	if stateDir == "" {
+		return identityInvalid("state directory is empty")
+	}
+	data, err := json.Marshal(cur)
+	if err != nil {
+		return identityInvalid("current.json could not be persisted")
+	}
+	data = append(data, '\n')
+	if err := writeFileAtomic(Dir(stateDir), currentFileName, data); err != nil {
+		return identityInvalid("current.json could not be persisted")
+	}
+	return nil
+}
+
+// CurrentFor builds the Current record for a validated
+// generation from its exact file bytes.
+func CurrentFor(n int, keyID string, cert *x509.Certificate, keyBytes, certBytes, chainBytes []byte, previous *int, retireAfter *time.Time) Current {
+	cur := Current{
+		Version:              1,
+		Generation:           n,
+		KeyID:                keyID,
+		CertificateNotBefore: cert.NotBefore.UTC().Format(time.RFC3339),
+		CertificateNotAfter:  cert.NotAfter.UTC().Format(time.RFC3339),
+		IdentityKeySHA256:    sha256Hex(keyBytes),
+		CertificateSHA256:    sha256Hex(certBytes),
+		ChainSHA256:          sha256Hex(chainBytes),
+		PreviousGeneration:   previous,
+	}
+	if retireAfter != nil {
+		text := retireAfter.UTC().Format(time.RFC3339)
+		cur.RetireAfter = &text
+	}
+	return cur
+}
+
+// DeleteGeneration deletes generation n after overwriting
+// its private key best-effort. Deleting the generation named
+// by current.json is refused.
+func DeleteGeneration(stateDir string, n int) error {
+	if stateDir == "" || n < 0 {
+		return identityInvalid("generation is invalid")
+	}
+	dir := Dir(stateDir)
+	if curBytes, err := readValidatedFile(filepath.Join(dir, currentFileName), maxCurrentBytes); err == nil {
+		if cur, ok := parseCurrent(curBytes); ok && cur.Generation == n {
+			return identityInvalid("cannot delete the active generation")
+		}
+	}
+	genPath := filepath.Join(dir, genDirName(n))
+	removeGenerationDir(genPath)
+	syncDir(dir)
+	return nil
+}
+
+func removeGenerationDir(genPath string) {
+	keyPath := filepath.Join(genPath, privateKeyFileName)
+	if info, err := os.Lstat(keyPath); err == nil && info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
+		if f, err := os.OpenFile(keyPath, os.O_WRONLY, 0); err == nil {
+			zeros := make([]byte, info.Size())
+			_, _ = f.Write(zeros)
+			_ = f.Sync()
+			_ = f.Close()
+		}
+	}
+	_ = os.RemoveAll(genPath)
+}
+
+// RecoverCandidates deletes uncommitted generation
+// directories and staging leftovers at serve startup: with
+// current.json present every gen-<n> other than the active
+// and referenced previous generation is uncommitted; without
+// current.json every gen-<n> is uncommitted (the legacy
+// layout is authoritative in the dual-read window). It is
+// best-effort over an unreadable identity directory: Load
+// surfaces the pinned refusal afterwards.
+func RecoverCandidates(stateDir string) {
+	if stateDir == "" {
+		return
+	}
+	insp, err := scan(stateDir)
+	if err != nil || !insp.dirExists {
+		return
+	}
+	dir := Dir(stateDir)
+	for _, name := range insp.stagingNames {
+		_ = os.RemoveAll(filepath.Join(dir, name))
+	}
+	keep := map[int]bool{}
+	if insp.hasCurrent {
+		if curBytes, err := readValidatedFile(filepath.Join(dir, currentFileName), maxCurrentBytes); err == nil {
+			if cur, ok := parseCurrent(curBytes); ok {
+				keep[cur.Generation] = true
+				if cur.PreviousGeneration != nil {
+					keep[*cur.PreviousGeneration] = true
+				}
+			}
+		}
+	}
+	for n := range insp.genDirs {
+		if !keep[n] {
+			removeGenerationDir(filepath.Join(dir, genDirName(n)))
+		}
+	}
+	syncDir(dir)
+}
+
+// MigrateLegacy performs the one-time generation migration
+// (amendment C) on first serve start after upgrade: when
+// current.json is absent and the legacy pair plus the
+// enrolment certificate exist and bind, the key and
+// certificate are copied into gen-0 (empty chain),
+// current.json is written atomically, the result is
+// verified loadable, and only then is the legacy root key
+// removed. It reports whether migration happened. Any
+// non-migratable state reports false without an error so
+// the caller's Load surfaces the pinned refusal.
+func MigrateLegacy(stateDir string) (bool, error) {
+	if stateDir == "" {
+		return false, nil
+	}
+	if _, err := os.Lstat(filepath.Join(Dir(stateDir), currentFileName)); err == nil {
+		return false, nil
+	}
+	insp, err := scan(stateDir)
+	if err != nil || !insp.dirExists || !insp.hasMachineID || !insp.hasPrivateKey {
+		return false, nil
+	}
+	id, err := validatePair(stateDir)
+	if err != nil {
+		return false, nil
+	}
+	enrolDir := paths.EnrolmentDir(stateDir)
+	certBytes, err := readValidatedFile(filepath.Join(enrolDir, genCertFileName), maxGenCertBytes)
+	if err != nil {
+		return false, nil
+	}
+	certs, ok := parseCertificatesStrict(certBytes, 1)
+	if !ok || len(certs) != 1 || !certBindsKey(certs[0], id.MachineID, id.PublicKey) {
+		return false, nil
+	}
+	// Any gen-0 present without current.json is an
+	// uncommitted candidate from a crashed migration.
+	if insp.genDirs[0] {
+		removeGenerationDir(filepath.Join(Dir(stateDir), genDirName(0)))
+	}
+	keyPEM, ok := canonicalKeyPEM(id.PrivateKey)
+	if !ok {
+		return false, nil
+	}
+	certPEM := canonicalCertPEM(certs)
+	if err := WriteCandidate(stateDir, 0, id.PrivateKey, certPEM, nil); err != nil {
+		return false, err
+	}
+	cur := CurrentFor(0, id.Fingerprint, certs[0], keyPEM, certPEM, nil, nil, nil)
+	if err := CommitCurrent(stateDir, cur); err != nil {
+		return false, err
+	}
+	gen, err := loadCurrentGeneration(stateDir)
+	if err != nil || gen.Number != 0 || gen.Fingerprint != id.Fingerprint {
+		if err == nil {
+			err = identityInvalid("migrated generation did not verify")
+		}
+		return false, err
+	}
+	if err := os.Remove(filepath.Join(Dir(stateDir), privateKeyFileName)); err != nil && !os.IsNotExist(err) {
+		return false, identityInvalid("legacy identity key could not be removed")
+	}
+	syncDir(Dir(stateDir))
+	return true, nil
 }

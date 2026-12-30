@@ -48,6 +48,15 @@ const (
 	// is provisioned (read-only operation continues).
 	OperatorTrustFileName = "operator-trust.json"
 
+	// UpdateTrustFileName is the update trust-anchor store file
+	// inside a configuration directory (phase 3, issue #44
+	// amendment A). It shares the operator anchor record format
+	// with role exactly "update"; packaging ships an .example
+	// beside the operator example. Absence means no update
+	// anchor is provisioned and no update bundle can create the
+	// first anchor.
+	UpdateTrustFileName = "update-trust.json"
+
 	// OperatorReplayFileName is the persistent operator-authorisation
 	// replay store file inside a state directory (phase 3, #39).
 	OperatorReplayFileName = "operator-authorisation-replay.json"

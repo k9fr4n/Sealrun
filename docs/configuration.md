@@ -258,17 +258,26 @@ silently ignored.
 
 ## Machine identity
 
-The identity lives in `<state>/identity/` and consists of exactly
-two files:
+The identity lives in `<state>/identity/`. At creation it
+consists of exactly two files:
 
 | File | Content |
 |---|---|
 | `machine-id` | The `machine_id`: canonical lowercase UUIDv4 plus a single trailing LF, nothing else. |
 | `identity.key` | The Ed25519 private key: one PEM block, type `PRIVATE KEY`, PKCS#8 DER, LF line endings, trailing newline. No passphrase. |
 
+Since issue #44 (amendment C), on first `serve` start after
+upgrade the legacy pair is migrated into a generation layout:
+`machine-id` is unchanged, each generation `gen-<n>/` holds
+`identity.key`, `client.crt` and `chain.pem`, and
+`current.json` is the single atomic commit point naming the
+active generation. While `current.json` is absent the legacy
+pair above is read exactly as merged (dual-read window); the
+legacy root `identity.key` is removed only after the migrated
+generation verifies. See [`docs/key-rotation.md`](key-rotation.md).
+
 There is no public-key file (the public key is always derived from
-the private key, so the two can never disagree), and no certificate
-or CSR file in this issue. Generation is local only:
+the private key, so the two can never disagree). Generation is local only:
 
 - `machine_id` is a fresh UUIDv4 from `crypto/rand` (version and
   variant bits set per RFC 9562, lowercase hyphenated; no UUID

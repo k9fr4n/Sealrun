@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "required": ["protocol_version", "machine_id", "old_key_id", "new_key_id", "csr_sha256", "server_url", "ca_fingerprint", "nonce", "issued_at", "expires_at"],
+  "properties": {
+    "protocol_version": {"const": "1"},
+    "machine_id": {"type": "string", "format": "uuid"},
+    "old_key_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "new_key_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "csr_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "server_url": {"type": "string", "minLength": 1, "maxLength": 2048},
+    "ca_fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "nonce": {"type": "string", "minLength": 1, "maxLength": 128},
+    "issued_at": {"type": "string", "format": "date-time"},
+    "expires_at": {"type": "string", "format": "date-time"}
+  },
+  "additionalProperties": false
+}

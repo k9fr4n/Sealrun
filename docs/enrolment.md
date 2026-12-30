@@ -296,15 +296,21 @@ On `201`, in order, all `enrolment_rejected` exit 3 unless named:
   ca-bundle.pem      PEM CA bundle (LF-normalised)
 ```
 
-`enrolment.json` has exactly `protocol_version`, `machine_id`,
-`server_url` and `ca_fingerprint` (as configured at enrolment),
+`enrolment.json` has exactly the seven static fields
+`protocol_version`, `machine_id`, `server_url` and
+`ca_fingerprint` (as configured at enrolment),
 `job_signing_public_key` (base64 raw 32-byte key — the single
 source; there is no separate `.pub` file),
-`job_signing_key_id`, `machine_fingerprint`, `enrolled_at`
-(RFC 3339 UTC local time at persistence) and
-`certificate_not_after`. Later issues load and re-validate it
-(fingerprint recomputed) on every use; a tampered file is
-`identity_invalid` there and on re-enrolment checks here.
+`job_signing_key_id` and `enrolled_at` (RFC 3339 UTC local
+time at persistence). Identity generation and the
+certificate window live in `identity/current.json`
+(issue #44 amendment C; see [`docs/key-rotation.md`](key-rotation.md)):
+the reader still accepts the legacy nine-field form, whose
+`machine_fingerprint` / `certificate_not_after` are
+format-validated and binding-checked only while
+`current.json` is absent. Later issues load and re-validate
+it on every use; a tampered file is `identity_invalid` there
+and on re-enrolment checks here.
 Permissions on Linux: `enrolment/` `0700`, files `0600`. On
 Windows permissions are best-effort filesystem defaults and ACL
 hardening is deferred to phase-3 packaging — not claimed here.

@@ -24,7 +24,7 @@ applicable, so readers never guess whether a field was forgotten.
 | `schema_version` | int | always `1` |
 | `ts` | string | completion time, UTC, `time.RFC3339Nano` format |
 | `job_id` | string | identical to the result envelope `job_id` (UUIDv4); `""` for enrolment, transport refusal and catalogue sync refusal entries |
-| `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` \| `result_transmission` |
+| `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` \| `result_transmission` \| `certificate_renewal` \| `identity_rotation` \| `trust_rotation_catalogue` \| `trust_rotation_job_signing` \| `trust_rotation_operator` \| `trust_rotation_update` \| `trust_rotation_ca` |
 | `command_id` | string | command ID as requested, verbatim (JSON-escaped); `""` for enrolment entries |
 | `catalogue_version` | uint64 | verified catalogue version, `0` if none verified |
 | `signer_key_id` | string | verified signer `keyid`, `""` if none; on `result_transmission` entries it is the **machine** key fingerprint (the result signer), never a catalogue/job signer |
@@ -204,6 +204,29 @@ transmission pauses, no new jobs are fetched, and the failure
 is reported on stderr until restart. That missing entry is a
 documented honesty limit — see
 [`docs/result-transmission.md`](result-transmission.md).
+
+## Rotation entries (phase 3, issue #44)
+
+Certificate renewal, identity rotation and trust-anchor
+bundle acceptance/rejection add exactly the seven event
+values above, in the unchanged 14-field schema
+(`schema_version` stays 1). They require empty `job_id` /
+`command_id` like enrolment entries. Per-attempt outcome is
+`certificate_renewal`; per swap or rollback (and per
+retirement deletion) is `identity_rotation`; per bundle
+acceptance or rejection is `trust_rotation_<role>`.
+Successful outcomes use the merged `success` status and
+`rejected` with the pinned reason code on failure; there is
+no `accepted` status. `signer_key_id` is the new identity
+key id for renewal/rotation events and the bundle signer
+key id for trust events (certificate-DER hash for `ca`).
+`catalogue_version` is `0` on every rotation event — its
+merged meaning (accepted catalogue version) is never
+repurposed for bundle versions. Transport failures and
+idempotent byte-identical bundle re-fetches produce no
+entry. Exactly one entry per attempt outcome, swap or
+rollback, and bundle acceptance or rejection. See
+[`docs/key-rotation.md`](key-rotation.md).
 
 ## Fail-closed semantics
 

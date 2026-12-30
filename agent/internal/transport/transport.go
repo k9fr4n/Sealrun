@@ -44,6 +44,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/identity"
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/k9fr4n/sealrun/agent/internal/trustanchor"
 )
 
 // Pinned transport timeouts (issue #24, HTTP client profile).
@@ -140,6 +141,14 @@ func LoadMaterial(stateDir string, cfg config.Config, id identity.Identity, now 
 		return Material{}, identityInvalid("enrolment directory is invalid")
 	}
 
+	// Amendment C dual-read gate: once identity/current.json
+	// exists it alone is authoritative for the active
+	// generation, fingerprint and certificate window; the
+	// enrolment certificate and legacy bindings apply only
+	// while it is absent.
+	_, statErr := os.Lstat(filepath.Join(paths.IdentityDir(stateDir), "current.json"))
+	currentExists := statErr == nil
+
 	jsonBytes, missing, ok := readMaterialFile(filepath.Join(dir, enrolmentFileName), maxEnrolmentJSONBytes)
 	if !ok {
 		if missing {
@@ -147,12 +156,15 @@ func LoadMaterial(stateDir string, cfg config.Config, id identity.Identity, now 
 		}
 		return Material{}, identityInvalid("enrolment.json file is invalid")
 	}
-	crtBytes, missing, ok := readMaterialFile(filepath.Join(dir, clientCertName), maxClientCertBytes)
-	if !ok {
-		if missing {
-			return Material{}, identityMissing()
+	var crtBytes []byte
+	if !currentExists {
+		crtBytes, missing, ok = readMaterialFile(filepath.Join(dir, clientCertName), maxClientCertBytes)
+		if !ok {
+			if missing {
+				return Material{}, identityMissing()
+			}
+			return Material{}, identityInvalid("client certificate file is invalid")
 		}
-		return Material{}, identityInvalid("client certificate file is invalid")
 	}
 	bundleBytes, missing, ok := readMaterialFile(filepath.Join(dir, caBundleName), maxCABundleBytes)
 	if !ok {
@@ -166,7 +178,10 @@ func LoadMaterial(stateDir string, cfg config.Config, id identity.Identity, now 
 	if !ok {
 		return Material{}, identityInvalid("enrolment.json file is invalid")
 	}
-	if md.MachineID != id.MachineID || md.MachineFingerprint != id.Fingerprint {
+	if md.MachineID != id.MachineID {
+		return Material{}, identityInvalid("enrolment does not match the machine identity")
+	}
+	if !currentExists && md.hasLegacy && md.MachineFingerprint != id.Fingerprint {
 		return Material{}, identityInvalid("enrolment does not match the machine identity")
 	}
 	if md.ServerURL != cfg.Server.URL {
@@ -185,26 +200,44 @@ func LoadMaterial(stateDir string, cfg config.Config, id identity.Identity, now 
 			return Material{}, identityInvalid("CA bundle file is invalid")
 		}
 	}
-	if !bundleContainsFingerprint(bundle, cfg.Server.CAFingerprint) {
+	// Amendment D: once a CA bundle is accepted the root
+	// pool is exactly the bundle's certificates and the
+	// config fingerprint (the recorded bootstrap v0 anchor)
+	// is no longer required to be present. Corrupt rotation
+	// state fails closed here as identity_invalid.
+	pool, caAccepted, perr := trustanchor.Store{StateDir: stateDir}.EffectiveCA(bundle)
+	if perr != nil {
+		return Material{}, identityInvalid("rotation trust state is invalid")
+	}
+	if !caAccepted && !bundleContainsFingerprint(bundle, cfg.Server.CAFingerprint) {
 		return Material{}, identityInvalid("CA bundle does not contain the configured CA")
 	}
 
-	certs, ok := parsePEMCertificates(crtBytes, 1)
-	if !ok || len(certs) != 1 {
-		return Material{}, identityInvalid("client certificate file is invalid")
+	var cert *x509.Certificate
+	if currentExists {
+		gen, gerr := identity.LoadGeneration(stateDir)
+		if gerr != nil || gen.Certificate == nil {
+			return Material{}, identityInvalid("active identity generation is invalid")
+		}
+		cert = gen.Certificate
+	} else {
+		certs, ok := parsePEMCertificates(crtBytes, 1)
+		if !ok || len(certs) != 1 {
+			return Material{}, identityInvalid("client certificate file is invalid")
+		}
+		cert = certs[0]
 	}
-	cert := certs[0]
 	if !certBindsIdentity(cert, id) {
 		return Material{}, identityInvalid("client certificate does not match the machine identity")
 	}
-	if cert.NotAfter.UTC().Format(time.RFC3339) != md.CertificateNotAfter {
+	if !currentExists && md.hasLegacy && cert.NotAfter.UTC().Format(time.RFC3339) != md.CertificateNotAfter {
 		return Material{}, identityInvalid("client certificate does not match enrolment metadata")
 	}
 	if now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
 		return Material{}, identityInvalid("client certificate is expired or not yet valid")
 	}
-	if !verifyClientChain(cert, bundle, now) {
-		return Material{}, identityInvalid("client certificate does not chain to the pinned CA bundle")
+	if !verifyClientChain(cert, pool, now) {
+		return Material{}, identityInvalid("client certificate does not chain to the effective CA pool")
 	}
 
 	jobKeyBytes, err := base64.StdEncoding.DecodeString(md.JobSigningPublicKey)
@@ -219,7 +252,7 @@ func LoadMaterial(stateDir string, cfg config.Config, id identity.Identity, now 
 			Leaf:        cert,
 		},
 		Leaf:                cert,
-		Bundle:              bundle,
+		Bundle:              pool,
 		JobSigningPublicKey: ed25519.PublicKey(jobKeyBytes),
 		JobSigningKeyID:     md.JobSigningKeyID,
 	}, nil
@@ -255,9 +288,10 @@ func readMaterialFile(path string, maxBytes int64) (data []byte, missing bool, o
 	return data, false, true
 }
 
-// enrolmentFile is the on-disk enrolment.json metadata: exactly
-// the nine fields the enrolment issue persists, re-validated here
-// on every load (see docs/enrolment.md).
+// enrolmentFile is the on-disk enrolment.json metadata:
+// the seven static fields new enrolments write, plus the
+// two legacy nine-field values (dual-read, amendment C),
+// re-validated here on every load (see docs/enrolment.md).
 type enrolmentMetadata struct {
 	ProtocolVersion     string
 	MachineID           string
@@ -268,6 +302,17 @@ type enrolmentMetadata struct {
 	MachineFingerprint  string
 	EnrolledAt          string
 	CertificateNotAfter string
+	hasLegacy           bool
+}
+
+var enrolmentStaticMetadataFields = []string{
+	"protocol_version",
+	"machine_id",
+	"server_url",
+	"ca_fingerprint",
+	"job_signing_public_key",
+	"job_signing_key_id",
+	"enrolled_at",
 }
 
 var enrolmentMetadataFields = map[string]bool{
@@ -284,7 +329,17 @@ var enrolmentMetadataFields = map[string]bool{
 
 func parseEnrolmentJSON(data []byte) (enrolmentMetadata, bool) {
 	fields, ok := strictObject(data, enrolmentMetadataFields)
-	if !ok || len(fields) != len(enrolmentMetadataFields) {
+	if !ok {
+		return enrolmentMetadata{}, false
+	}
+	for _, name := range enrolmentStaticMetadataFields {
+		if _, present := fields[name]; !present {
+			return enrolmentMetadata{}, false
+		}
+	}
+	_, hasFingerprint := fields["machine_fingerprint"]
+	_, hasNotAfter := fields["certificate_not_after"]
+	if hasFingerprint != hasNotAfter {
 		return enrolmentMetadata{}, false
 	}
 	get := func(name string) (string, bool) { return strictStringField(fields[name]) }
@@ -316,20 +371,23 @@ func parseEnrolmentJSON(data []byte) (enrolmentMetadata, bool) {
 	if hex.EncodeToString(sum[:]) != md.JobSigningKeyID {
 		return enrolmentMetadata{}, false
 	}
-	if md.MachineFingerprint, ok1 = get("machine_fingerprint"); !ok1 || !isLowerHex64(md.MachineFingerprint) {
-		return enrolmentMetadata{}, false
-	}
 	if md.EnrolledAt, ok1 = get("enrolled_at"); !ok1 {
 		return enrolmentMetadata{}, false
 	}
 	if _, ok := parseStrictUTC(md.EnrolledAt); !ok {
 		return enrolmentMetadata{}, false
 	}
-	if md.CertificateNotAfter, ok1 = get("certificate_not_after"); !ok1 {
-		return enrolmentMetadata{}, false
-	}
-	if _, ok := parseStrictUTC(md.CertificateNotAfter); !ok {
-		return enrolmentMetadata{}, false
+	if hasFingerprint {
+		md.hasLegacy = true
+		if md.MachineFingerprint, ok1 = get("machine_fingerprint"); !ok1 || !isLowerHex64(md.MachineFingerprint) {
+			return enrolmentMetadata{}, false
+		}
+		if md.CertificateNotAfter, ok1 = get("certificate_not_after"); !ok1 {
+			return enrolmentMetadata{}, false
+		}
+		if _, ok := parseStrictUTC(md.CertificateNotAfter); !ok {
+			return enrolmentMetadata{}, false
+		}
 	}
 	return md, true
 }

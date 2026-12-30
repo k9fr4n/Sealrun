@@ -1,0 +1,142 @@
+{
+ "description": "Sealrun protocol v1 certificate-renewal conformance vectors (issue #44). TEST-ONLY data; no key material is needed for this family.",
+ "vectors": [
+  {
+   "description": "Valid POST /v1/renew request with two-signature proof envelope.",
+   "expected": {
+    "outcome": "accept"
+   },
+   "kind": "valid",
+   "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+   "message": {
+    "csr_pem": "-----BEGIN CERTIFICATE REQUEST-----\nVEVTVC1PTkxZ\n-----END CERTIFICATE REQUEST-----\n",
+    "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+    "proof": {
+     "payload": "dGVzdC1wcm9vZi1wYXlsb2Fk",
+     "payloadType": "application/vnd.sealrun.identity-rotation.v1+json",
+     "signatures": [
+      {
+       "keyid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      },
+      {
+       "keyid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      }
+     ]
+    },
+    "protocol_version": "1"
+   },
+   "name": "valid-request",
+   "schema": "renewal-request.json"
+  },
+  {
+   "description": "Renewal request carrying an unlisted enrolment token field.",
+   "expected": {
+    "code": "identity_invalid",
+    "outcome": "reject"
+   },
+   "kind": "invalid",
+   "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+   "message": {
+    "csr_pem": "-----BEGIN CERTIFICATE REQUEST-----\nVEVTVC1PTkxZ\n-----END CERTIFICATE REQUEST-----\n",
+    "enrolment_token": "TEST-ONLY",
+    "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+    "proof": {
+     "payload": "dGVzdC1wcm9vZi1wYXlsb2Fk",
+     "payloadType": "application/vnd.sealrun.identity-rotation.v1+json",
+     "signatures": [
+      {
+       "keyid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      },
+      {
+       "keyid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "sig": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      }
+     ]
+    },
+    "protocol_version": "1"
+   },
+   "name": "unknown-field-request",
+   "schema": "renewal-request.json"
+  },
+  {
+   "description": "Valid renewal response with leaf and empty chain.",
+   "expected": {
+    "outcome": "accept"
+   },
+   "kind": "valid",
+   "message": {
+    "certificate_pem": "-----BEGIN CERTIFICATE-----\nVEVTVC1PTkxZ\n-----END CERTIFICATE-----\n",
+    "chain_pem": "",
+    "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+    "not_after": "2027-06-30T10:00:00Z",
+    "protocol_version": "1"
+   },
+   "name": "valid-response",
+   "schema": "renewal-response.json"
+  },
+  {
+   "description": "Renewal response whose machine_id is not a UUID.",
+   "expected": {
+    "code": "identity_invalid",
+    "outcome": "reject"
+   },
+   "kind": "invalid",
+   "message": {
+    "certificate_pem": "-----BEGIN CERTIFICATE-----\nVEVTVC1PTkxZ\n-----END CERTIFICATE-----\n",
+    "chain_pem": "",
+    "machine_id": "not-a-uuid",
+    "not_after": "2027-06-30T10:00:00Z",
+    "protocol_version": "1"
+   },
+   "name": "bad-uuid-response",
+   "schema": "renewal-response.json"
+  },
+  {
+   "description": "Valid identity-rotation proof payload (raw-key SHA-256 key ids, amendment B).",
+   "expected": {
+    "outcome": "accept"
+   },
+   "kind": "valid",
+   "message": {
+    "ca_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "csr_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "expires_at": "2026-12-30T10:10:00Z",
+    "issued_at": "2026-12-30T10:00:00Z",
+    "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+    "new_key_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "nonce": "dGVzdC1ub25jZS1vay1mb3ItdGVzdHM",
+    "old_key_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "protocol_version": "1",
+    "server_url": "https://agent.example.invalid"
+   },
+   "name": "valid-proof-payload",
+   "schema": "identity-rotation-proof.json"
+  },
+  {
+   "description": "Proof payload carrying an unlisted hostname field.",
+   "expected": {
+    "code": "identity_invalid",
+    "outcome": "reject"
+   },
+   "kind": "invalid",
+   "message": {
+    "ca_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "csr_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "expires_at": "2026-12-30T10:10:00Z",
+    "hostname": "TEST-ONLY",
+    "issued_at": "2026-12-30T10:00:00Z",
+    "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
+    "new_key_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "nonce": "dGVzdC1ub25jZS1vay1mb3ItdGVzdHM",
+    "old_key_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "protocol_version": "1",
+    "server_url": "https://agent.example.invalid"
+   },
+   "name": "proof-unknown-field",
+   "schema": "identity-rotation-proof.json"
+  }
+ ]
+}

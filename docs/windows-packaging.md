@@ -59,7 +59,7 @@ Installed files are exactly:
 |---|---|
 | `%ProgramFiles%\Sealrun\sealrun.exe` | agent daemon (`serve`) and CLI; inherited DACL from the install directory |
 | `%ProgramFiles%\Sealrun\sealrun-helper.exe` | privileged helper only; protected DACL, agent and Users have no ACE (cannot read or execute it) |
-| `%ProgramData%\Sealrun\config.yaml.example`, `policy.yaml.example`, `operator-trust.json.example` | shipped examples, refreshed on upgrade (byte-identical to the Linux examples) |
+| `%ProgramData%\Sealrun\config.yaml.example`, `policy.yaml.example`, `operator-trust.json.example`, `update-trust.json.example` | shipped examples, refreshed on upgrade (byte-identical to the Linux examples) |
 | `%ProgramData%\Sealrun\helper\allowlist.json.example`, `operator-trust.json.example` | helper examples, refreshed on upgrade |
 | `%ProgramData%\Sealrun\helper\state\state.json` | seeded helper state (below), only if absent |
 
@@ -197,9 +197,11 @@ the SCM dispatcher, never assumed from arguments.
   config.yaml            administrator-owned, agent read-only (provisioned)
   policy.yaml            administrator-owned, agent read-only (provisioned)
   operator-trust.json    agent operator anchors, administrator-owned (provisioned)
+  update-trust.json      agent update anchors, administrator-owned (provisioned)
   config.yaml.example    shipped example, refreshed on upgrade
   policy.yaml.example    shipped example, refreshed on upgrade
   operator-trust.json.example  shipped example, refreshed on upgrade
+  update-trust.json.example    shipped example, refreshed on upgrade
   trust\                 bootstrap trust anchors, administrator-owned, agent read-only
   state\                 agent state, agent Modify; including:
     identity\  enrolment\          machine identity and enrolment material
@@ -237,7 +239,7 @@ ACEs, which is precisely the intended access.
 | `sealrun.exe` | inherited from the install directory (no explicit DACL) |
 | `sealrun-helper.exe` | protected: `SY` Full; `BA` Full; agent and `BU` have no ACE |
 | `%ProgramData%\Sealrun\` | `SY` Full `(OI)(CI)`; `BA` Full `(OI)(CI)`; agent traverse-only this folder (mask `0x001000A0`, no inheritance) |
-| `config.yaml`, `policy.yaml`, `operator-trust.json` (provisioned) | `SY` Full; `BA` Full; agent `FILE_GENERIC_READ` only (set by the documented `icacls` steps) |
+| `config.yaml`, `policy.yaml`, `operator-trust.json`, `update-trust.json` (provisioned) | `SY` Full; `BA` Full; agent `FILE_GENERIC_READ` only (set by the documented `icacls` steps) |
 | `*.example` at the root | `SY` Full; `BA` Full; agent `FILE_GENERIC_READ`; `BU` no ACE |
 | `trust\` and its files | `SY` Full `(OI)(CI)`; `BA` Full `(OI)(CI)`; agent ReadAndExecute `(OI)(CI)` |
 | `state\` and below (incl. `catalogue.json`, `audit.log`) | `SY` Full `(OI)(CI)`; `BA` Full `(OI)(CI)`; agent Modify `(OI)(CI)` (mask `0x001301BF`: read, write, execute, delete; not change-permissions, not take-ownership) |
@@ -421,6 +423,8 @@ identity are valid.
    icacls "$env:ProgramData\Sealrun\policy.yaml" /setowner "*S-1-5-32-544"
    icacls "$env:ProgramData\Sealrun\operator-trust.json" /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" "*S-1-5-80-787705517-2111034572-353041054-934407914-43127423:R"
    icacls "$env:ProgramData\Sealrun\operator-trust.json" /setowner "*S-1-5-32-544"
+   icacls "$env:ProgramData\Sealrun\update-trust.json" /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" "*S-1-5-80-787705517-2111034572-353041054-934407914-43127423:R"
+   icacls "$env:ProgramData\Sealrun\update-trust.json" /setowner "*S-1-5-32-544"
    ```
 
    Helper-owned files (no agent ACE):

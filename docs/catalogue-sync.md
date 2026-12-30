@@ -56,7 +56,15 @@ atomically into state at startup — never overwriting an existing
 state catalogue, never deleting the legacy file (the config
 directory is read-only to the agent) — and verifies the copy
 exactly like a synced catalogue, so migration grants no trust.
-Trust anchors stay under `<config>/trust/`. Linux packaged modes:
+Trust anchors stay under `<config>/trust/`. Once a
+catalogue trust bundle has been accepted (issue #44,
+amendment F), sync consults the effective bundle set per
+attempt instead: any currently trusted key may have signed
+the accepted catalogue, expired bundle anchors are excluded
+(no new catalogue is accepted under an expired catalogue
+key), and bootstrap standby keys not listed in the bundle
+are dropped. See [`docs/key-rotation.md`](key-rotation.md).
+Linux packaged modes:
 state and config directories `0700`, files `0600` at creation.
 Windows packaged ACLs: see [`docs/windows-packaging.md`](windows-packaging.md);
 outside a packaged install, only the deployment's default ACLs

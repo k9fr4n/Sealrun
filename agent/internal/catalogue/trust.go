@@ -161,6 +161,32 @@ func (s *TrustStore) KeyIDs() []string {
 	return ids
 }
 
+// PublicKey returns a copy of the trusted key for keyid
+// (issue #44: building rotated effective sets needs the
+// provisioned keys). A nil store returns false for every id.
+func (s *TrustStore) PublicKey(keyID string) (ed25519.PublicKey, bool) {
+	pub, ok := s.lookup(keyID)
+	if !ok {
+		return nil, false
+	}
+	return append(ed25519.PublicKey(nil), pub...), true
+}
+
+// NewTrustStoreFromKeys builds a store from already-validated
+// keys (issue #44 rotated effective sets). Keys that are not
+// 32-byte Ed25519 public keys are skipped; keyids are always
+// recomputed from the key bytes.
+func NewTrustStoreFromKeys(keys []ed25519.PublicKey) *TrustStore {
+	store := &TrustStore{keys: make(map[string]ed25519.PublicKey, len(keys))}
+	for _, pub := range keys {
+		if len(pub) != ed25519.PublicKeySize {
+			continue
+		}
+		store.keys[KeyID(pub)] = append(ed25519.PublicKey(nil), pub...)
+	}
+	return store
+}
+
 // lookup returns the trusted key for keyid, if present. A nil store
 // behaves as an empty store.
 func (s *TrustStore) lookup(keyID string) (ed25519.PublicKey, bool) {

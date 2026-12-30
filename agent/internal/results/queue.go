@@ -91,8 +91,44 @@ type Queue struct {
 	dir       string
 	machineID string
 	pub       ed25519.PublicKey
-	entries   map[string]*Entry
-	total     int64
+	// pubProvider, when set (issue #44 identity rotation),
+	// supplies every currently acceptable signer public key
+	// (active plus retiring generation), so results signed
+	// before a key swap stay valid and transmissible. Nil
+	// uses the static construction pub exactly as merged.
+	pubProvider func() []ed25519.PublicKey
+	entries     map[string]*Entry
+	total       int64
+}
+
+// SetPubProvider installs the acceptable-signer provider
+// consulted at every validation. It must return 32-byte
+// public keys; anything else is ignored.
+func (q *Queue) SetPubProvider(fn func() []ed25519.PublicKey) {
+	q.pubProvider = fn
+}
+
+// pubs returns the currently acceptable signer keys.
+func (q *Queue) pubs() []ed25519.PublicKey {
+	if q.pubProvider != nil {
+		var out []ed25519.PublicKey
+		seen := map[string]bool{}
+		for _, pub := range q.pubProvider() {
+			if len(pub) != ed25519.PublicKeySize {
+				continue
+			}
+			keyID := KeyIDOf(pub)
+			if !seen[keyID] {
+				seen[keyID] = true
+				out = append(out, append(ed25519.PublicKey(nil), pub...))
+			}
+		}
+		return out
+	}
+	if len(q.pub) == ed25519.PublicKeySize {
+		return []ed25519.PublicKey{q.pub}
+	}
+	return nil
 }
 
 // NewQueue binds the queue directory and this machine's identity.
@@ -150,7 +186,7 @@ func (q *Queue) Load(stderr io.Writer) error {
 	if !isUUIDv4(q.machineID) {
 		return invalidState("queue machine_id is not a canonical UUIDv4")
 	}
-	if len(q.pub) != ed25519.PublicKeySize {
+	if len(q.pubs()) == 0 {
 		return invalidState("queue public key is invalid")
 	}
 	if err := q.ensureDir(); err != nil {
@@ -385,8 +421,25 @@ func (q *Queue) validateEntry(e *Entry, fileStem string) error {
 	if err != nil {
 		return err
 	}
-	if err := verifyEnvelopeSignature(q.pub, payloadBytes, keyID, sig); err != nil {
-		return err
+	// Amendment I overlap: an envelope signed by any
+	// currently acceptable machine key (active or retiring
+	// generation) validates; with no provider this is the
+	// single static key exactly as merged.
+	verified := false
+	var lastErr error
+	for _, pub := range q.pubs() {
+		if err := verifyEnvelopeSignature(pub, payloadBytes, keyID, sig); err == nil {
+			verified = true
+			break
+		} else {
+			lastErr = err
+		}
+	}
+	if !verified {
+		if lastErr != nil {
+			return lastErr
+		}
+		return invalidState("queue public key is invalid")
 	}
 	if payloadSHA256(payloadBytes) != e.ResultSHA256 {
 		return invalidState("queue result_sha256 does not match the payload")

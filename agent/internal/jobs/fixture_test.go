@@ -593,6 +593,9 @@ type env struct {
 	operatorAnchorLoader func() *operatorauth.AnchorStore
 	operatorReplay       *operatorauth.ReplayStore
 	sensitiveNext        operatorauth.NextStage
+	// Issue #44 grace providers; nil keeps merged behaviour.
+	jobSigningProvider    func() []JobSigningKey
+	catalogueAnchorWindow func(keyID string) (AnchorWindow, bool)
 }
 
 const testNowText = "2026-12-29T10:05:00Z"
@@ -740,24 +743,26 @@ func (e *env) buildPollerClient(t *testing.T, client *transport.Client) *Poller 
 		jobPub = e.pollerJobPub
 	}
 	p, err := NewPoller(Deps{
-		Client:               client,
-		Store:                store,
-		Audit:                auditW,
-		MachineID:            machineID,
-		JobSigningPublicKey:  jobPub,
-		JobSigningKeyID:      jobKeyID,
-		Holder:               e.source,
-		SyncTrigger:          e.trigger,
-		Registry:             e.registry,
-		PolicyPath:           e.policyPath,
-		Config:               e.cfg,
-		Stderr:               e.stderr,
-		Now:                  e.nowFn,
-		GOOS:                 e.goos,
-		OperatorAnchors:      e.operatorAnchors,
-		OperatorAnchorLoader: e.operatorAnchorLoader,
-		OperatorReplay:       e.operatorReplay,
-		SensitiveNext:        e.sensitiveNext,
+		Client:                client,
+		Store:                 store,
+		Audit:                 auditW,
+		MachineID:             machineID,
+		JobSigningPublicKey:   jobPub,
+		JobSigningKeyID:       jobKeyID,
+		JobSigningProvider:    e.jobSigningProvider,
+		CatalogueAnchorWindow: e.catalogueAnchorWindow,
+		Holder:                e.source,
+		SyncTrigger:           e.trigger,
+		Registry:              e.registry,
+		PolicyPath:            e.policyPath,
+		Config:                e.cfg,
+		Stderr:                e.stderr,
+		Now:                   e.nowFn,
+		GOOS:                  e.goos,
+		OperatorAnchors:       e.operatorAnchors,
+		OperatorAnchorLoader:  e.operatorAnchorLoader,
+		OperatorReplay:        e.operatorReplay,
+		SensitiveNext:         e.sensitiveNext,
 	})
 	if err != nil {
 		t.Fatal(err)

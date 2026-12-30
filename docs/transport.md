@@ -194,7 +194,8 @@ Request — exactly these fields, no others:
 | `catalogue_version` | last accepted catalogue version via the status provider, else `0` (hint only) |
 | `uptime_seconds` | whole seconds since this `serve` process started (monotonic, never OS uptime) |
 | `jobs` | `completed_total` / `rejected_total` / `failed_total` since process start (zero in this issue: no jobs run yet) |
-| `capabilities` | exactly `["heartbeat.v1"]` |
+| `capabilities` | `heartbeat.v1`, then `operator-authorisation.v1` only when advertised, then `renewal.v1` and `trust-rotation.v1` unconditionally (issue #44) |
+| `trust_bundle_versions` | object with exactly `catalogue`, `job_signing`, `operator`, `update`, `ca` unsigned integers: accepted bundle versions per role, `0` while only bootstrap trust exists (issue #44 amendment H) |
 | `sent_at` | RFC 3339 UTC, second precision (informational; the agent never adjusts its clock from the server) |
 
 Nothing else is sent: no hostname, IPs, OS, parameters, secrets
@@ -202,7 +203,8 @@ or enrolment token.
 
 Response — exactly `protocol_version` and `server_time`
 (required), plus optional `next_heartbeat_seconds`,
-`catalogue_version`, `jobs_available`. Rules:
+`catalogue_version`, `jobs_available`,
+`trust_bundle_versions`. Rules:
 
 - `protocol_version` must be `"1"`; anything else is a protocol
   violation. Unknown fields, duplicates, wrong types, nulls and
@@ -223,6 +225,13 @@ Response — exactly `protocol_version` and `server_time`
   `jobs_available` is recorded in the in-memory status and
   otherwise ignored until the job issue consumes it with its own
   bounds.
+- `trust_bundle_versions`, when present, must be the exact
+  five-role unsigned object or the whole response is a
+  protocol violation. A hint above the accepted version
+  triggers a clamped trust-anchor fetch (never trusted as
+  trust itself); absent means an older server and no hint.
+  Certificate renewal is additionally checked before any
+  heartbeat once due (see `docs/key-rotation.md`).
 
 Status is memory-only: no status file, no inbound endpoint.
 Operators read transitions from stderr (below).

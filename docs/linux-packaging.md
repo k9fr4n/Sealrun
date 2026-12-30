@@ -58,7 +58,7 @@ is the pinned list CI asserts against):
 | `/usr/lib/sysusers.d/sealrun.conf` | `root:root` | 0644 |
 | `/usr/lib/tmpfiles.d/sealrun.conf` | `root:root` | 0644 |
 | `/usr/share/polkit-1/rules.d/50-sealrun-helper.rules` | `root:root` | 0644 |
-| `/etc/sealrun/config.yaml.example`, `policy.yaml.example`, `operator-trust.json.example` | `root:root` | 0644 |
+| `/etc/sealrun/config.yaml.example`, `policy.yaml.example`, `operator-trust.json.example`, `update-trust.json.example` | `root:root` | 0644 |
 | `/etc/sealrun-helper/allowlist.json.example`, `operator-trust.json.example` | `root:root` | 0644 |
 | `/usr/share/doc/sealrun/LICENSE`, `linux-packaging.md` | `root:root` | 0644 |
 
@@ -84,6 +84,7 @@ writable by either service account:
 | `/etc/sealrun/policy.yaml` | `root:sealrun` | 0640 |
 | `/etc/sealrun/trust/*.json` | `root:sealrun` | 0640 |
 | `/etc/sealrun/operator-trust.json` | `root:sealrun` | 0640 |
+| `/etc/sealrun/update-trust.json` | `root:sealrun` | 0640 |
 | `/etc/sealrun-helper/allowlist.json` | `root:sealrun-helper` | 0640 |
 | `/etc/sealrun-helper/operator-trust.json` | `root:sealrun-helper` | 0640 |
 | `/var/lib/sealrun-helper/state.json` (seeded empty when absent) | `sealrun-helper:sealrun-helper` | 0600 |

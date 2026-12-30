@@ -237,12 +237,14 @@ assert_layout() {
     assert_stat /etc/sealrun/config.yaml.example 644 root root
     assert_stat /etc/sealrun/policy.yaml.example 644 root root
     assert_stat /etc/sealrun/operator-trust.json.example 644 root root
+    assert_stat /etc/sealrun/update-trust.json.example 644 root root
     assert_stat /etc/sealrun-helper/allowlist.json.example 644 root root
     assert_stat /etc/sealrun-helper/operator-trust.json.example 644 root root
     # Real configuration must not exist after a fresh install.
     assert_absent /etc/sealrun/config.yaml
     assert_absent /etc/sealrun/policy.yaml
     assert_absent /etc/sealrun/operator-trust.json
+    assert_absent /etc/sealrun/update-trust.json
     assert_absent /etc/sealrun-helper/allowlist.json
     assert_absent /etc/sealrun-helper/operator-trust.json
     # Audit files live inside the state directories only.
@@ -586,6 +588,7 @@ tarball_flow() {
     install -D -m 0644 etc/sealrun/config.yaml.example /etc/sealrun/config.yaml.example
     install -D -m 0644 etc/sealrun/policy.yaml.example /etc/sealrun/policy.yaml.example
     install -D -m 0644 etc/sealrun/operator-trust.json.example /etc/sealrun/operator-trust.json.example
+    install -D -m 0644 etc/sealrun/update-trust.json.example /etc/sealrun/update-trust.json.example
     install -D -m 0644 etc/sealrun-helper/allowlist.json.example /etc/sealrun-helper/allowlist.json.example
     install -D -m 0644 etc/sealrun-helper/operator-trust.json.example /etc/sealrun-helper/operator-trust.json.example
     install -D -m 0644 usr/share/doc/sealrun/LICENSE /usr/share/doc/sealrun/LICENSE

@@ -197,7 +197,13 @@ the catalogue trust directory:
 ```
 
 - Each record contains exactly `role`, `key_id`, `public_key`,
-  `provisioned_at`, `revoked`. `role` is exactly `operator`, distinct
+  `provisioned_at`, `revoked`, plus the optional issue #44
+  window fields `not_before`, `not_after`, `status`
+  (`active`/`retiring`) and `retire_after` (absent means the
+  merged active/no-window semantics; `retiring` requires
+  `retire_after`, `active` forbids it). A revoked, not yet
+  valid, past-`not_after`, or retiring-past-`retire_after`
+  anchor authorises nothing. `role` is exactly `operator`, distinct
   from catalogue, job-signing, CA and identity roles; no key serves two
   roles. The loader recomputes `key_id` from `public_key` and rejects
   the whole store (`trust_store_invalid`, flagged invalid, nothing

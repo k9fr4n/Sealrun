@@ -219,9 +219,14 @@ valid and refuses everything.
 Anchors: the helper's own administrator-owned copy beside the
 allowlist (`operator-trust.json`, same record format and role
 `operator` as the agent trust store:
-`role,key_id,public_key,provisioned_at,revoked`), provisioned
-by the administrator, never synchronised by agent/server/
-helper itself.
+`role,key_id,public_key,provisioned_at,revoked`, plus the
+optional issue #44 window fields), provisioned by the
+administrator, never synchronised by agent/server/helper
+itself. The helper loads anchors once at startup: after
+provisioning a successor operator anchor during rotation,
+restart the helper so it loads the new copy (see
+[`docs/key-rotation.md`](key-rotation.md)); the identical
+window/retire rules are enforced independently here.
 
 State: one JSON file (Linux `/var/lib/sealrun-helper/state.json`,
 Windows `%ProgramData%\Sealrun\helper\state\state.json`):

@@ -144,7 +144,7 @@ type SyncStatus struct {
 // interval. Construct with New; run with Run under the serve
 // shutdown context after StartupLoad.
 type Syncer struct {
-	client *transport.Client
+	client transport.ClientOps
 	audit  AuditWriter
 	stderr io.Writer
 	config config.Config
@@ -174,6 +174,21 @@ type Syncer struct {
 
 	envelopeMu   sync.RWMutex
 	lastEnvelope []byte // exact bytes of the last installed envelope
+
+	// trustStoreFunc, when set (issue #44 amendment I),
+	// supplies the effective catalogue trust store per
+	// attempt (bootstrap .pub set or accepted bundle set).
+	// Nil loads the bootstrap trust directory exactly as
+	// merged.
+	trustStoreFunc func() (*catalogue.TrustStore, error)
+}
+
+// SetTrustStoreFunc installs the effective trust-store
+// consulted on every sync attempt. It must return a store
+// or the pinned load error (catalogue_unknown_key /
+// trust_store_invalid mapping is unchanged).
+func (s *Syncer) SetTrustStoreFunc(fn func() (*catalogue.TrustStore, error)) {
+	s.trustStoreFunc = fn
 }
 
 // New builds a Syncer from the serve dependencies assembled by

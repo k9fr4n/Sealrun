@@ -168,7 +168,7 @@ func setHelperExeDACL(path string) error {
 		seFileObject            = 1
 		daclSecurityInformation = 0x00000004
 	)
-	r1, _, errNo = procSetNamedSecurityInfoW.Call(
+	r1, _, _ = procSetNamedSecurityInfoW.Call(
 		uintptr(unsafe.Pointer(pathPtr)),
 		seFileObject,
 		daclSecurityInformation,

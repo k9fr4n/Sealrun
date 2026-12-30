@@ -310,7 +310,7 @@ func (l *Loop) auditOutcome(oc AcceptOutcome, startedAt time.Time) {
 	}
 	mk := func(event, status, code, signer string, exit int) audit.Event {
 		return audit.Event{
-			SchemaVersion:    1,
+			SchemaVersion:    2,
 			TS:               now.UTC().Format(time.RFC3339Nano),
 			JobID:            "",
 			Event:            event,
@@ -358,7 +358,7 @@ func (l *Loop) auditOutcome(oc AcceptOutcome, startedAt time.Time) {
 
 func (l *Loop) writeRejectionEvent(code, signerKeyID string) {
 	ev := audit.Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               l.nowFn().UTC().Format(time.RFC3339Nano),
 		JobID:            "",
 		Event:            audit.EventRejection,

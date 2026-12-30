@@ -81,6 +81,7 @@ run_tmpfiles() {
     _snap_etc_helper=$(stat -c %a /etc/sealrun-helper 2>/dev/null || true)
     _snap_var_sealrun=$(stat -c %a /var/lib/sealrun 2>/dev/null || true)
     _snap_var_helper=$(stat -c %a /var/lib/sealrun-helper 2>/dev/null || true)
+    _snap_var_helper_public=$(stat -c %a /var/lib/sealrun-helper-public 2>/dev/null || true)
     _snap_run_helper=$(stat -c %a /run/sealrun-helper 2>/dev/null || true)
     if command -v systemd-tmpfiles >/dev/null 2>&1; then
         systemd-tmpfiles --create /usr/lib/tmpfiles.d/sealrun.conf
@@ -90,6 +91,7 @@ run_tmpfiles() {
         ensure_dir /etc/sealrun-helper root sealrun-helper 0750
         ensure_dir /var/lib/sealrun sealrun sealrun 0700
         ensure_dir /var/lib/sealrun-helper sealrun-helper sealrun-helper 0700
+        ensure_dir /var/lib/sealrun-helper-public sealrun-helper sealrun 0750
         ensure_dir /run/sealrun-helper sealrun-helper sealrun 0710
     fi
     restore_tightened /etc/sealrun 0750 "$_snap_etc_sealrun"
@@ -97,6 +99,7 @@ run_tmpfiles() {
     restore_tightened /etc/sealrun-helper 0750 "$_snap_etc_helper"
     restore_tightened /var/lib/sealrun 0700 "$_snap_var_sealrun"
     restore_tightened /var/lib/sealrun-helper 0700 "$_snap_var_helper"
+    restore_tightened /var/lib/sealrun-helper-public 0750 "$_snap_var_helper_public"
     restore_tightened /run/sealrun-helper 0710 "$_snap_run_helper"
 }
 

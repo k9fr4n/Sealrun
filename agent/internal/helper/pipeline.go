@@ -105,7 +105,7 @@ func (s *Server) handle(acc acceptedConn) {
 		}
 		entry := actx.entry(base, EventRefusal, helperipc.StatusRejected, rejection.CodeHelperRejected, started)
 		if err := s.audit.Write(entry); err != nil {
-			s.broken = true
+			s.markBroken(err)
 			fmt.Fprintf(s.stderr, "sealrun-helper: audit unavailable (peer refusal could not be recorded)\n")
 		}
 		return
@@ -222,7 +222,7 @@ func (s *Server) handle(acc acceptedConn) {
 		retry := actx.entry(base, EventIdempotentRetry, recorded.Status, recorded.ReasonCode, started)
 		retry.AuditID = recorded.AuditID
 		if err := s.audit.Write(retry); err != nil {
-			s.broken = true
+			s.markBroken(err)
 		}
 		completedAt := recorded.CompletedAt
 		if t, ok := parseStrictUTC(completedAt); ok {
@@ -255,7 +255,7 @@ func (s *Server) handle(acc acceptedConn) {
 		// Store failure fails closed with no action, and the
 		// helper stops accepting until an administrator
 		// repairs state.
-		s.broken = true
+		s.markBroken(err)
 		s.refuse(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID, acceptAt)
 		return
 	}
@@ -269,7 +269,7 @@ func (s *Server) handle(acc acceptedConn) {
 	if err := s.audit.Write(intent); err != nil {
 		// No dispatch without an intent entry. The pending
 		// idempotency record stays burned; stop accepting.
-		s.broken = true
+		s.markBroken(err)
 		echo := intent.AuditID
 		s.respond(conn, &helperipc.Response{
 			Version: helperipc.Version, RequestID: req.RequestID,
@@ -297,7 +297,7 @@ func (s *Server) handle(acc acceptedConn) {
 		// Outcome-audit failure: report failure, keep the
 		// authorisation burned (pending record), stop
 		// accepting new requests.
-		s.broken = true
+		s.markBroken(err)
 		s.respond(conn, &helperipc.Response{
 			Version: helperipc.Version, RequestID: req.RequestID,
 			Status: helperipc.StatusFailed, ReasonCode: rejection.CodeHelperRejected,
@@ -317,7 +317,7 @@ func (s *Server) handle(acc acceptedConn) {
 		// The outcome is audited but not durably recorded for
 		// idempotent retry: report failure and stop accepting
 		// rather than claim a success we cannot remember.
-		s.broken = true
+		s.markBroken(err)
 		s.respond(conn, &helperipc.Response{
 			Version: helperipc.Version, RequestID: req.RequestID,
 			Status: helperipc.StatusFailed, ReasonCode: rejection.CodeHelperRejected,
@@ -343,7 +343,7 @@ func (s *Server) handle(acc acceptedConn) {
 func (s *Server) refuse(conn net.Conn, base AuditEntry, actx auditContext, started time.Time, code, echoRequestID string, _ time.Time) {
 	entry := actx.entry(base, EventRefusal, helperipc.StatusRejected, code, started)
 	if err := s.audit.Write(entry); err != nil {
-		s.broken = true
+		s.markBroken(err)
 	}
 	s.respond(conn, &helperipc.Response{
 		Version:     helperipc.Version,

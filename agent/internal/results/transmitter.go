@@ -319,7 +319,7 @@ func (t *Transmitter) invalidPauseLocked(reason string) {
 // transmission and fetching (the acknowledgement it belonged to,
 // if any, already stands).
 func (t *Transmitter) auditLocked(ev AuditEvent) error {
-	ev.SchemaVersion = 1
+	ev.SchemaVersion = 2
 	ev.Event = "result_transmission"
 	ev.TS = t.now().UTC().Format(time.RFC3339Nano)
 	ev.SignerKeyID = t.keyID

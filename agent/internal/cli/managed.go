@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/k9fr4n/sealrun/agent/internal/audit"
+	"github.com/k9fr4n/sealrun/agent/internal/auditchain"
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/cataloguesync"
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
@@ -47,6 +48,20 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/trustsync"
 	"github.com/k9fr4n/sealrun/agent/internal/winservice"
 )
+
+// auditPreflightRefusal reports a preflight audit refusal:
+// a broken chain as audit_chain_invalid with the verifier
+// coordinates, anything else as audit_unavailable.
+func auditPreflightRefusal(stderr io.Writer, err error) {
+	if ce := audit.AsChainError(err); ce != nil {
+		fmt.Fprintf(stderr, "sealrun serve: %s: %s line %d seq %d: %s\n",
+			rejection.CodeAuditChainInvalid, ce.File, ce.Line, ce.Seq, ce.Reason)
+		winservice.LogEvent("Sealrun", 1002, winservice.EventError, rejection.CodeAuditChainInvalid)
+		return
+	}
+	fmt.Fprintf(stderr, "sealrun serve: %s: audit log is unavailable\n", rejection.CodeAuditUnavailable)
+	winservice.LogEvent("Sealrun", 1002, winservice.EventError, rejection.CodeAuditUnavailable)
+}
 
 func nowOf(nowFn func() time.Time) time.Time {
 	if nowFn != nil {
@@ -156,16 +171,34 @@ func runManagedPreflight(cfg config.Config, configDir string, seams phase2Seams,
 		return releaseOnFailure(3)
 	}
 	auditPath := filepath.Join(stateDir, paths.AuditLogFileName)
-	alog, err := audit.Open(auditPath, audit.DefaultConfig())
+	// Phase-3 audit chain: this open verifies the retained
+	// chain and head anchor before anything is appended; a
+	// broken chain refuses audit_chain_invalid here, before
+	// the startup checkpoint, recovery appends, heartbeat or
+	// polling, with nothing written to the log.
+	alog, err := audit.OpenWithOptions(auditPath, audit.DefaultConfig(), audit.OpenOptions{
+		Keys:              identity.PublicKeyHistory(stateDir),
+		Signer:            id.PrivateKey,
+		SignerFingerprint: id.Fingerprint,
+		RequireSigner:     true,
+		AgentVersion:      buildinfo.Version,
+	})
 	if err != nil {
-		fmt.Fprintf(stderr, "sealrun serve: %s: audit log is unavailable\n", rejection.CodeAuditUnavailable)
-		winservice.LogEvent("Sealrun", 1002, winservice.EventError, rejection.CodeAuditUnavailable)
+		auditPreflightRefusal(stderr, err)
 		return releaseOnFailure(3)
 	}
 	if err := alog.Check(); err != nil {
 		_ = alog.Close()
-		fmt.Fprintf(stderr, "sealrun serve: %s: audit log is unavailable\n", rejection.CodeAuditUnavailable)
-		winservice.LogEvent("Sealrun", 1002, winservice.EventError, rejection.CodeAuditUnavailable)
+		auditPreflightRefusal(stderr, err)
+		return releaseOnFailure(3)
+	}
+	// Exactly one startup checkpoint per managed serve start,
+	// after verification and before recovery appends or any
+	// job polling: it anchors the verified head under the
+	// current identity (genesis first on a fresh log).
+	if err := alog.WriteCheckpoint(auditchain.CheckpointStartup); err != nil {
+		_ = alog.Close()
+		auditPreflightRefusal(stderr, err)
 		return releaseOnFailure(3)
 	}
 	rerr := store.Recover(jobstate.RecoveryConfig{
@@ -178,6 +211,10 @@ func runManagedPreflight(cfg config.Config, configDir string, seams phase2Seams,
 	})
 	_ = alog.Close()
 	if rerr != nil {
+		if audit.AsChainError(rerr) != nil {
+			auditPreflightRefusal(stderr, rerr)
+			return releaseOnFailure(3)
+		}
 		code := rejection.CodeOf(rerr)
 		fallback := rejection.CodeJobStateInvalid
 		if code == rejection.CodeAuditUnavailable {
@@ -239,6 +276,11 @@ type managedStore struct {
 	// delivery audit entry is appended (the pinned ordering).
 	// Nil in tests that do not exercise transmission.
 	transmitter *results.Transmitter
+	// onChainBroken, when set by buildManagedLoop, stops
+	// admission and cancels the managed loops on a mid-run
+	// audit-chain break (phase 3); the CLI finish path maps
+	// the terminal flag to exit 3.
+	onChainBroken func()
 
 	mu        sync.Mutex
 	notify    chan struct{}
@@ -421,7 +463,7 @@ func (m *managedStore) Admit(_ context.Context, job jobs.VerifiedJob) (jobs.Admi
 func (m *managedStore) auditRefusal(job jobs.VerifiedJob, code string, startReal time.Time) error {
 	names, hash := paramFacts(job.Parameters)
 	ev := audit.Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               time.Now().UTC().Format(time.RFC3339Nano),
 		JobID:            job.JobID,
 		Event:            audit.EventRejection,
@@ -535,11 +577,21 @@ func (m *managedStore) complete(ctx context.Context, job jobs.VerifiedJob, outco
 	if m.afterTerminalHook != nil {
 		m.afterTerminalHook()
 	}
-	// Phase 2: audit entry.
+	// Phase 2: audit entry. A chain-invalid failure holds
+	// the result in its terminal record (not transmitted,
+	// not discarded, audit_recorded stays false), stops
+	// admission and exits serve fail-closed; transient
+	// failures keep the merged retry discipline.
 	for {
 		ev := buildDeliveryEvent(job, outcome)
 		if err := m.auditWrite(ev); err == nil {
 			break
+		} else if audit.IsChainInvalid(err) {
+			fmt.Fprintf(m.stderr, "sealrun serve: audit_chain_invalid (job %s result held)\n", job.JobID)
+			if m.onChainBroken != nil {
+				m.onChainBroken()
+			}
+			return
 		}
 		fmt.Fprintf(m.stderr, "sealrun serve: audit append failed for job %s; retrying\n", job.JobID)
 		if !m.waitRetry(ctx) {
@@ -599,7 +651,7 @@ func buildDeliveryEvent(job jobs.VerifiedJob, outcome runner.JobOutcome) audit.E
 		reason = outcome.Result.Error.Code
 	}
 	return audit.Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               outcome.FinishedRaw.UTC().Format(time.RFC3339Nano),
 		JobID:            job.JobID,
 		Event:            outcome.Event,
@@ -669,6 +721,20 @@ type managedLoop struct {
 	// fail-closed behaviour.
 	fetchPaused atomic.Bool
 	fetchWake   chan struct{}
+	// runCancel cancels every managed loop on a mid-run
+	// audit-chain break; set at Run start.
+	runCancel context.CancelFunc
+}
+
+// signalChainBroken is the phase-3 mid-run chain-break
+// signal: stop admission (fetch pause), cancel every managed
+// loop, and mark the CLI terminal flag so serve exits 3.
+func (l *managedLoop) signalChainBroken() {
+	auditChainTerminal.Store(true)
+	l.setFetchPaused(true)
+	if l.runCancel != nil {
+		l.runCancel()
+	}
 }
 
 // setFetchPaused is the transmitter's OnFetchPause callback: it
@@ -739,6 +805,7 @@ func (l *managedLoop) Run(ctx context.Context) {
 	// exit code the CLI then maps to 3.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	l.runCancel = cancel
 	if l.wiring != nil {
 		l.wiring.revCancel = cancel
 	}
@@ -984,6 +1051,11 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 		Client:     helperclient.NewClient(),
 		AuditWrite: deps.Audit.Write,
 		AuditCheck: adapter.auditCheck,
+		OnChainInvalid: func() {
+			if adapter.onChainBroken != nil {
+				adapter.onChainBroken()
+			}
+		},
 		Enqueue: func(rec *jobstate.Record) error {
 			if adapter.transmitter == nil {
 				return nil
@@ -1064,7 +1136,8 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 	loop.trust = trustLoop
 	loop.revLoop = revLoop
 	loop.revStore = wiring.revStore
-	transmitter, err := buildTransmitter(deps, pre, loop.setFetchPaused)
+	adapter.onChainBroken = loop.signalChainBroken
+	transmitter, err := buildTransmitter(deps, pre, loop.setFetchPaused, loop.signalChainBroken)
 	if err != nil {
 		return nil, err
 	}

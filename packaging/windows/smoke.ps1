@@ -473,6 +473,10 @@ try {
     $deadline = (Get-Date).AddSeconds(20)
     while (-not (Test-Path $auditPath) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
     Assert-True (Test-Path $auditPath) 'provisioned agent created state\audit.log'
+    $helperPubPath = Join-Path $PdRoot 'helper-public\audit-public-key.pub'
+    $pubDeadline = (Get-Date).AddSeconds(20)
+    while (-not (Test-Path $helperPubPath) -and (Get-Date) -lt $pubDeadline) { Start-Sleep -Milliseconds 250 }
+    Assert-True (Test-Path $helperPubPath) 'provisioned helper published helper-public/audit-public-key.pub'
     Start-Sleep -Seconds 3
     Assert-True ((Get-Service 'Sealrun').Status -eq 'Running') 'provisioned agent stays running against no server (degraded)'
     Assert-NoListeners 'provisioned'

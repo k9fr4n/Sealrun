@@ -18,6 +18,7 @@ case "$1" in
         rm -rf /etc/sealrun-helper
         rm -rf /var/lib/sealrun
         rm -rf /var/lib/sealrun-helper
+        rm -rf /var/lib/sealrun-helper-public
         if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
             systemctl daemon-reload || true
         fi

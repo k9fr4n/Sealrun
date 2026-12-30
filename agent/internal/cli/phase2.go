@@ -156,6 +156,8 @@ func runFullWithPhase2(args []string, stdout, stderr io.Writer, goos, goarch str
 		return runEnrol(args[1:], stdout, stderr, seams, goos, goarch)
 	case "serve":
 		return runServe(args[1:], stdout, stderr, seams, register)
+	case "audit":
+		return runAuditGroup(args[1:], stdout, stderr, seams)
 	default:
 		fmt.Fprintf(stderr, "sealrun: unknown argument %q\n", args[0])
 		fmt.Fprint(stderr, usageText)

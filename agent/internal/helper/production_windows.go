@@ -32,6 +32,10 @@ func ProductionConfig() (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("agent service account NT SERVICE\\Sealrun cannot be resolved")
 	}
+	publicKeyPath, err := paths.HelperPublicKeyPath()
+	if err != nil {
+		return nil, err
+	}
 	return &Config{
 		AnchorsPath:             filepath.Join(configDir, paths.HelperAnchorsFileName),
 		MirrorPath:              filepath.Join(configDir, paths.HelperMirrorFileName),
@@ -39,6 +43,7 @@ func ProductionConfig() (*Config, error) {
 		AllowlistPath:           filepath.Join(configDir, paths.HelperAllowlistFileName),
 		StatePath:               filepath.Join(stateDir, paths.HelperStateFileName),
 		AuditPath:               filepath.Join(stateDir, paths.HelperAuditFileName),
+		AuditPublicKeyPath:      publicKeyPath,
 		PipeName:                helperipc.WindowsPipePath,
 		AgentSID:                agentSID,
 		ExpectedImageName:       "sealrun.exe",

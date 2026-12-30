@@ -45,6 +45,10 @@ var (
 	activeRevStore     atomic.Pointer[revocation.Store]
 	activeRevLoop      atomic.Pointer[revocation.Loop]
 	revocationTerminal atomic.Bool
+	// auditChainTerminal: a mid-run audit-chain break
+	// (phase 3) stops admission and maps the serve exit to
+	// 3 in the CLI finish path, like revocationTerminal.
+	auditChainTerminal atomic.Bool
 )
 
 // revocationRevokedFn is the shared role+key revocation
@@ -98,6 +102,7 @@ func clearRotationHooks() {
 	activeRevStore.Store(nil)
 	activeRevLoop.Store(nil)
 	revocationTerminal.Store(false)
+	auditChainTerminal.Store(false)
 }
 
 // rotationWiring bundles the per-role bootstrap and
@@ -473,7 +478,7 @@ func (w *rotationWiring) startRevocation() (*revocation.Loop, error) {
 				now = w.deps.Now()
 			}
 			_ = w.deps.Audit.Write(audit.Event{
-				SchemaVersion:  1,
+				SchemaVersion:  2,
 				TS:             now.UTC().Format(time.RFC3339Nano),
 				Event:          audit.EventRejection,
 				ParameterNames: []string{},

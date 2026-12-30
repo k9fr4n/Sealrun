@@ -150,5 +150,24 @@
       </Component>
     </DirectoryRef>
 
+    <!-- helper-public\: the agent-readable helper audit
+         public key location (phase 3, audit-log
+         protection). SYSTEM and Administrators full
+         (OI)(CI) — the helper runs as LocalSystem, so its
+         pinned Modify is covered by SYSTEM full — plus the
+         agent ReadAndExecute (OI)(CI) so it can read
+         audit-public-key.pub and nothing else; no other ACE.
+         The directory is preserved on upgrade and removed
+         only on purge (the component is not Permanent:
+         MSI removes empty directories it created on
+         uninstall, matching the purge semantics). -->
+    <DirectoryRef Id="PDHelperPublic">
+      <Component Id="CmpAclProgramDataHelperPublic" Guid="{8A1F2C4E-5B6D-4E7A-9C1B-2D3E4F5A6B7C}">
+        <CreateFolder Directory="PDHelperPublic">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;OICI;0x001F01FF;;;S-1-5-18)(A;OICI;0x001F01FF;;;S-1-5-32-544)(A;OICI;0x001200A9;;;S-1-5-80-787705517-2111034572-353041054-934407914-43127423)" />
+        </CreateFolder>
+      </Component>
+    </DirectoryRef>
+
   </Fragment>
 </Wix>

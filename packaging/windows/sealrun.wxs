@@ -90,6 +90,7 @@
         <Directory Id="PDHelper" Name="helper">
           <Directory Id="PDHelperState" Name="state" />
         </Directory>
+        <Directory Id="PDHelperPublic" Name="helper-public" />
       </Directory>
     </StandardDirectory>
   </Package>

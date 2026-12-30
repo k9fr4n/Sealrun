@@ -303,9 +303,15 @@ func (r *Runner) RunJob(ctx context.Context, req JobRequest) JobOutcome {
 	}
 	limits := pol.Limits()
 
-	// Pre-execution audit check (caller's shared log).
+	// Pre-execution audit check (caller's shared log). A
+	// broken chain refuses as audit_chain_invalid (phase 3
+	// fail-closed admission gate); other failures keep the
+	// merged audit_unavailable mapping.
 	if req.AuditCheck != nil {
 		if err := req.AuditCheck(); err != nil {
+			if audit.IsChainInvalid(err) {
+				return finish("rejection", "rejected", 3, rejection.CodeAuditChainInvalid, verifiedVersion, verifiedSigner, nil, false)
+			}
 			return auditUnavailable()
 		}
 	}

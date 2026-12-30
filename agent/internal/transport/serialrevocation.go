@@ -64,7 +64,7 @@ func (g *SerialRevocationGate) Revoked(serialCanon string) bool {
 		g.refused = serialCanon
 		if g.audit != nil {
 			_ = g.audit(audit.Event{
-				SchemaVersion:    1,
+				SchemaVersion:    2,
 				TS:               time.Now().UTC().Format(time.RFC3339Nano),
 				JobID:            "",
 				Event:            audit.EventRejection,

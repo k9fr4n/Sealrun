@@ -151,7 +151,7 @@ type verdict struct {
 // Parameter values are never written.
 func (v verdict) auditEvent(realStart time.Time) audit.Event {
 	ev := audit.Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               time.Now().UTC().Format(time.RFC3339Nano),
 		JobID:            "",
 		Event:            audit.EventRejection,
@@ -292,7 +292,7 @@ func (p *Poller) rejectWholeBatch(realStart time.Time) batchOutcome {
 	p.addBatch()
 	p.addRejected(rejection.CodeJobInvalid)
 	ev := audit.Event{
-		SchemaVersion:    1,
+		SchemaVersion:    2,
 		TS:               time.Now().UTC().Format(time.RFC3339Nano),
 		JobID:            "",
 		Event:            audit.EventRejection,

@@ -143,13 +143,16 @@ func (p *transportResultPoster) PostResult(ctx context.Context, jobID string, en
 
 // resultAuditAppender converts results audit events onto the real
 // audit log (the transport AuditWriter shape Serve supplies).
-func resultAuditAppender(w transport.AuditWriter) results.AuditAppend {
+// A chain-invalid append additionally signals the managed
+// loop's chain-break stop (phase 3); the error still returns
+// so the transmitter pauses as merged.
+func resultAuditAppender(w transport.AuditWriter, onChainBroken func()) results.AuditAppend {
 	return func(ev results.AuditEvent) error {
 		names := ev.ParameterNames
 		if names == nil {
 			names = []string{}
 		}
-		return w.Write(audit.Event{
+		err := w.Write(audit.Event{
 			SchemaVersion:    ev.SchemaVersion,
 			TS:               ev.TS,
 			JobID:            ev.JobID,
@@ -165,6 +168,10 @@ func resultAuditAppender(w transport.AuditWriter) results.AuditAppend {
 			DurationMs:       ev.DurationMs,
 			AgentVersion:     ev.AgentVersion,
 		})
+		if err != nil && audit.IsChainInvalid(err) && onChainBroken != nil {
+			onChainBroken()
+		}
+		return err
 	}
 }
 
@@ -173,7 +180,7 @@ func resultAuditAppender(w transport.AuditWriter) results.AuditAppend {
 // The signing key is the machine identity key validated in
 // preflight; a key that cannot sign fails construction here as
 // defence in depth (the pinned exit-3 path is preflight).
-func buildTransmitter(deps transport.ServeDeps, pre *managedPreflight, onFetchPause func(bool)) (*results.Transmitter, error) {
+func buildTransmitter(deps transport.ServeDeps, pre *managedPreflight, onFetchPause func(bool), onChainBroken func()) (*results.Transmitter, error) {
 	// Amendment I: signing key and queue signer keys come
 	// from the atomic holder per operation when wired.
 	wiring := newRotationWiring(deps, pre)
@@ -186,7 +193,7 @@ func buildTransmitter(deps transport.ServeDeps, pre *managedPreflight, onFetchPa
 		Poster:           &transportResultPoster{client: deps.Client},
 		Source:           &resultRecordSource{store: pre.store},
 		Ack:              pre.store.MarkResultAcked,
-		AuditAppend:      resultAuditAppender(deps.Audit),
+		AuditAppend:      resultAuditAppender(deps.Audit, onChainBroken),
 		AgentVersion:     buildinfo.Version,
 		Stderr:           deps.Stderr,
 		Now:              deps.Now,

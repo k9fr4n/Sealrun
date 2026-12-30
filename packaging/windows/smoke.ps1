@@ -576,7 +576,10 @@ try {
     Assert-EventSource 'SealrunHelper' $false 'post-uninstall'
     Assert-NoFirewall 'post-uninstall'
     Assert-Sentinels 'post-uninstall'
-    Assert-True (Test-Path (Join-Path $PdRoot 'state\identity\identity.key')) 'uninstall preserved machine identity'
+    # Issue #44 amendment C: serve migrates the legacy pair
+    # to gen-0 + current.json on first start; the machine
+    # identity is preserved in the generation layout.
+    Assert-True ((Test-Path (Join-Path $PdRoot 'state\identity\machine-id')) -and (Test-Path (Join-Path $PdRoot 'state\identity\current.json')) -and (Test-Path (Join-Path $PdRoot 'state\identity\gen-0\identity.key'))) 'uninstall preserved machine identity'
 
     # Reinstall reuses the preserved identity and state.
     $code = Invoke-Msi $PrimaryMsi 'reinstall.log'

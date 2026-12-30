@@ -203,6 +203,9 @@ lives.
 - [`docs/privileged-helper.md`](docs/privileged-helper.md) — phase-3 privileged helper and typed IPC (`#40`): the separate `sealrun-helper` binary, length-prefixed strict-JSON framing and exact request/response schemas, Linux socket / Windows pipe peer authentication, the 13-step independent verification pipeline, helper allowlist/anchors/state/audit formats, and the agent-side client library. Helper and protocol only: **production `sealrun serve` still executes no sensitive command and the production controller refuses dispatch** until the packaging siblings land.
 - [`docs/linux-packaging.md`](docs/linux-packaging.md) — phase-3 Linux service packaging: `.deb`/`.rpm`/tarball artefacts, `sealrun`/`sealrun-helper` systemd units with enumerated hardening, pinned accounts, directories and permissions, sysusers/tmpfiles integration, the exact one-verb polkit grant and its verb-level residual stated plainly, first-configuration and enrolment hand-off, and install/upgrade/remove/purge semantics. Smoke-tested in distribution containers; booted-system proof under real systemd is deferred (see the document's proof status).
 - [`docs/windows-packaging.md`](docs/windows-packaging.md) — phase-3 Windows service packaging: per-machine unsigned MSIs (WiX 5.0.2, amd64/arm64) installing `Sealrun` (agent, `NT SERVICE\Sealrun` virtual account — never SYSTEM) and `SealrunHelper` (SYSTEM) services with pinned failure actions, required-privilege lists, service-object DACLs and the exact `%ProgramData%\Sealrun` ACL table, the hardened helper pipe DACL, Event Log sources, documented `icacls` provisioning, and install/upgrade/repair/uninstall semantics that preserve all state. Smoke-tested on Windows CI against the real MSI; arm64 install and a package-level `service.restart` end-to-end remain unproven (see the document's proof status).
+- [`docs/runbook.md`](docs/runbook.md) — the operator runbook: install, first configuration and provisioning, enrolment, day-to-day operation, signed-update approval, rotation watch, audit verification/export, failed-state recovery rules and uninstall — executable as written against the packaged build (see also the production-status section below).
+- [`docs/key-ceremony.md`](docs/key-ceremony.md) — the key ceremony: per-root generation, custody, backup, rotation and revocation, the compromised-root boundaries, and the ceremony record checklist.
+- [`docs/incident-playbooks.md`](docs/incident-playbooks.md) — incident playbooks per scenario family (compromised server, stolen job-signing key, stolen operator key, revoked anchor, revoked machine certificate, broken audit chain, bad update, helper compromise suspicion): detection codes, evidence preservation, containment, eradication and recovery verification.
 - [`docs/job-verification.md`](docs/job-verification.md) — job retrieval and signed job envelope verification (`GET /v1/jobs` polling with the 5-second floor and shared backoff, strict batch/envelope/payload decoding, DSSE verification against the enrolment-pinned job-signing key, the exact 13-step pipeline, the `Store` hand-over interface, acknowledgement/redelivery semantics, status and audit behaviour). Implemented and tested; production `sealrun serve` starts it with the persistent job store (see [`docs/job-state.md`](docs/job-state.md)); not deployable.
 - [`docs/job-state.md`](docs/job-state.md) — persistent job state and anti-replay (`<state>/jobs/` per-job records, the 19-field schema and load validation, the state machine, the duplicate decision table, persist-before-execute with the audit flag and startup scan, crash windows W1–W7, retention/pruning with the replay proof, corrupt-state fail-closed behaviour and operator recovery, and the single-instance lock). Managed mode executes verified jobs exactly once; terminal results are transmitted by the result-transmission sibling; not deployable.
 - [`docs/result-transmission.md`](docs/result-transmission.md) — signed result payload and DSSE signing with the machine key, the durable offline queue (`<state>/results/`, 128 entries / 64 MiB, reconciliation and acknowledgement ordering), the exact server-response table, retry backoff, queue-full behaviour, `result_transmission` audit correlation, and operator handling of conflicts/quarantine. Results are transmitted and acknowledged; the reference server and negative end-to-end suite are still pending; not production.
@@ -217,6 +220,64 @@ lives.
   - [ADR 0004 — v0.1 scope](docs/adr/0004-v0-1-scope.md)
   - [ADR 0005 — Apache-2.0 licence](docs/adr/0005-apache-2-0-licence.md)
 - [Security policy](SECURITY.md) — how to report vulnerabilities responsibly.
+
+## Production status
+
+The phase 3 exit proof is assembled at the level current CI
+can reach, and this table is the claim. Each row names its
+evidence exactly; a row marked as an approximation is **not**
+claimed as live-system proof, and the residuals under it stay
+open until proven on booted representative systems. Scenario
+names below are checked against the test tree by
+`TestPhase3DocsConsistency`.
+
+| Criterion | Evidence | Platforms | Status |
+|---|---|---|---|
+| Enrolment, heartbeat, catalogue sync, read-only job, signed result against a hostile-capable reference server | `TestPhase2ReferenceServer` | Linux, Windows | Proven |
+| Operator-authorised `service.restart` dispatched exactly once through poller, executor, client and a real helper server to the fixture service | `TestPhase3AssembledServiceRestartThroughRealHelper` | Linux, Windows | Proven at the assembled seam; installed supervision is the approximation named under packaging below |
+| Compromised server holding only the job-signing key cannot cause a sensitive operation (missing, forged, job-key-signed, rebound, wrong-machine and out-of-window authorisations refused; non-allowlisted service and shell-shaped names refused before dispatch) | `TestPhase3CompromisedServerOperatorTable` | Linux, Windows | Proven |
+| Authorisation replay refused at the persistent reservation; exact redelivery never re-executes | `TestPhase3ValidAuthorisationAndReplay`, `TestPhase3AssembledServiceRestartThroughRealHelper` | Linux, Windows | Proven |
+| Valid authorisation with no helper installed terminates without execution or fallback | `TestPhase3ValidAuthorisationAndReplay` | Linux, Windows | Proven |
+| Root separation in the assembled system (operator-signed catalogue and job refused; wrong-root update manifests refused) | `TestPhase3StolenOperatorKeyBounds`, `TestPhase3MaliciousUpdateOffers` | Linux, Windows | Proven |
+| Stolen operator key bounds (catalogue and policy still bind it) and revocation stopping it selectively | `TestPhase3StolenOperatorKeyBounds` | Linux, Windows | Proven; residual power documented in the key ceremony and playbooks |
+| Helper IPC peer attacks (non-agent peer, malformed and oversized frames) refused, helper survives | `TestHelperWrongPeerRefusedBeforeParsing`, `TestHelperFramingRefusals` | Linux, Windows | Proven in the helper suite; real installed accounts are the packaging approximation below |
+| Revocation forgery ignored, genuine revocation selective, stale and withheld lists fail sensitive admission closed while read-only continues | `TestPhase3RevocationForgeryWithholding` | Linux, Windows | Proven |
+| Trust-anchor rotation (genuine successor bundle accepted and used; forged bundle refused) | `TestPhase3TrustAnchorRotation`, `TestAcceptFirstBundleAndEffectiveSet` | Linux, Windows | Proven for the catalogue role assembled; other roles in-process |
+| Machine certificate renewal mechanics and expired-certificate startup refusal | `TestRenewalHappyPathSwapAndRetirement`, `TestPhase3ExpiredClientCertificateRefused` | Linux, Windows | Proven in-process and at startup; live renewal timing is not separately claimed |
+| Audit tampering detected; tampered-log startup refusal end-to-end on the real binary with the log byte-unchanged | `TestPhase3AuditTamperStartupRefusal` | Linux, Windows | Proven |
+| Corrupt state per family: job state startup refusal, update state disabling updates only, revocation state stopping admission only | `TestPhase3CorruptJobStateStartupRefusal`, `TestPhase3CorruptUpdateStateDisablesUpdatesOnly`, `TestPhase3CorruptRevocationStateStopsAdmissionOnly` | Linux, Windows | Proven |
+| Malicious update offers (unsigned, wrong-root, downgraded, expired, tampered artefacts) refused with installed hashes unchanged; genuine update-root manifest staged and held by the same hostile courier | `TestPhase3MaliciousUpdateOffers` | Linux, Windows | Proven at verification and staging; installation and rollback under real supervision are the approximation below |
+| Packaging smoke: install, start, stop, restart, upgrade, rollback hooks, uninstall, identities, permissions and ACLs, no inbound listening port | `TestPhase3SocketDirectoryAndAccountsPinned`, `TestPhase3SupervisionHooksPinned` plus the linux-smoke and windows-smoke CI jobs | Linux containers, Windows amd64 runner | Approximation: PID 1 systemd with full hardening (including the helper reaching the system bus under a private network namespace), live polkit grant and denial, real arm64 MSI install, packaged restart and rollback under installed supervision are named residuals, not CI-proven |
+| Fuzz targets per actual decoder family with committed seed corpora, bounded campaigns in CI | `FuzzCatalogueEnvelopeDecode`, `FuzzJobEnvelopeDecode`, `FuzzJobBatchDecode`, `FuzzOperatorAuthorisationDecode`, `FuzzResultEnvelopeDecode`, `FuzzResultAckDecode`, `FuzzHelperIPCRequestDecode`, `FuzzHelperIPCResponseDecode`, `FuzzConfigStrictDecode`, `FuzzAuditLineParse`, `FuzzHeartbeatResponseDecode`, `FuzzTrustBundleDecode`, `FuzzRevocationsResponseDecode`, `FuzzRevocationListDecode`, `FuzzEnrolmentStateDecode`, `FuzzDecodePayload` | Linux CI (seed replay on both) | Proven within the pinned per-target time bounds stated in the workflow |
+| Race detector over the pinned concurrency-sensitive packages; vulnerability and static gates at pinned versions with no new exclusions | CI test job race step and the `govulncheck` / `staticcheck` jobs | Linux CI for race; all four platform legs for the static gates | Proven in CI as configured |
+| Operator documentation complete and internally consistent | `TestPhase3DocsConsistency` | Both (source-level check) | Proven |
+
+Deferred sibling criteria, mapped (by title; disposition
+follows the table above):
+
+| Sibling (by title) | Deferred criterion disposition |
+|---|---|
+| phase3: privileged helper and typed IPC | Peer, framing and dispatch proofs in the helper suite plus the assembled control; installed accounts and live polkit under the packaging approximation |
+| phase3: first sensitive command service.restart via the privileged helper | Assembled exactly-once dispatch proven; real restart under installed systemd unit plus polkit and under Windows SCM identity remain the named packaging residuals |
+| phase3: Linux service packaging (.deb, .rpm, tarball, systemd, polkit) | Container smoke plus content pins proven; PID 1 hardening, system-bus reachability under a private network namespace, live polkit grant and denial, and end-to-end restart through installed packages remain residuals |
+| phase3: Windows service packaging (MSI, services and ACLs) | amd64 MSI smoke proven; real arm64 install and packaged service.restart end-to-end remain residuals |
+| phase3: certificate renewal and trust-anchor key rotation | Catalogue rotation assembled end-to-end; renewal proven in-process; withheld and substituted artefacts covered by the revocation and bundle rows above |
+| phase3: revocation lists for trust anchors and machine certificates | Withholding, selective delivery and forgery opponents proven assembled; corrupt-state fetch short-circuit follows the merged implementation |
+| phase3: audit log hash chain, signed checkpoints and verifier | Tampered-log startup refusal proven end-to-end on the real binary |
+| phase3: signed update | Compromised-server offers and staging proven on the real binary; rollback under real systemd or SCM supervision remains a residual |
+
+Residuals that stay phase 4 or operational acceptance, never
+claimed here: relay and offline operation, macOS, real-network
+validation beyond loopback and CI runners, hardware-backed key
+storage, and the live-system proofs named in the packaging row
+(booted systemd and SCM supervision, live polkit decisions,
+arm64 Windows installation). "Production ready" may be claimed
+for a deployment only when its row evidence is green on both
+operating systems in CI **and** the deployment organisation
+accepts or locally discharges the named residuals — typically
+by proving the packaged services on representative booted
+hosts before fleet rollout. Nothing in this table rounds an
+approximation up to a proof.
 
 ## Licence
 

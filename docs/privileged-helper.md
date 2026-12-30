@@ -180,8 +180,8 @@ SID) is packaging (#42/#43), not claimed here.
 3. Schema/enum/grammar/deadline bounds → `helper_rejected`
 4. Helper allowlist → `helper_rejected`
 5. Envelope strict decode → `operator_authorisation_invalid`
-6. Known operator anchor; revoked → `operator_authorisation_unknown_key` / `trust_anchor_revoked`
-7. Ed25519 over PAE → `operator_authorisation_invalid`
+6. Known operator anchor (window) → `operator_authorisation_unknown_key`
+7. Ed25519 over PAE → `operator_authorisation_invalid`; then revoked (anchor flag, mirrored list, own emergency file) → `trust_anchor_revoked` (issue #45 amendment J/D order)
 8. Payload strict decode → `operator_authorisation_invalid`
 9. Binding (machine/job/command/catalogue equal; digest =
    helper-recomputed from typed parameters = request digest;
@@ -227,6 +227,21 @@ provisioning a successor operator anchor during rotation,
 restart the helper so it loads the new copy (see
 [`docs/key-rotation.md`](key-rotation.md)); the identical
 window/retire rules are enforced independently here.
+
+Revocation (issue #45 amendment D): the helper also holds
+a mirrored operator revocation list
+(`revocations-operator.json` beside the anchors: the
+agent's accepted operator envelope with its signer key and
+payload hash), administrator-copied and verified fully at
+startup against the helper's own anchors, with an
+anti-rollback high-water mark in helper state; refreshing
+it means restarting the helper, like anchor rotation. Its
+own emergency file (`revocations-emergency.json` beside
+the allowlist) is re-read at every invocation; a malformed
+helper emergency file, or a malformed/rolled-back mirror,
+refuses sensitive work fail-closed. The helper judges the
+revoked set only — freshness is the agent's pre-dispatch
+gate. See [`docs/revocation.md`](revocation.md).
 
 State: one JSON file (Linux `/var/lib/sealrun-helper/state.json`,
 Windows `%ProgramData%\Sealrun\helper\state\state.json`):

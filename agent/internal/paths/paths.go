@@ -73,6 +73,19 @@ const (
 	HelperStateFileName     = "state.json"
 	HelperAuditFileName     = "audit.log"
 	HelperSocketFileName    = "helper.sock"
+
+	// Revocation file names (phase 3, issue #45 amendments C/D/K).
+	// The agent emergency copy lives beside the other agent
+	// configuration files; the helper keeps its own emergency
+	// copy and its mirrored operator revocation state beside
+	// its allowlist and anchor copy. Revocation state and the
+	// first-seen marker live directly under the agent state
+	// directory; accepted envelopes live under RevocationDirName.
+	RevocationStateFileName      = "revocation-state.json"
+	RevocationFirstSeenFileName  = "revocation-first-seen.json"
+	RevocationDirName            = "revocation"
+	RevocationsEmergencyFileName = "revocations-emergency.json"
+	HelperMirrorFileName         = "revocations-operator.json"
 )
 
 // ConfigFile returns the configuration file path inside configDir:

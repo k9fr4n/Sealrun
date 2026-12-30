@@ -10,8 +10,10 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/k9fr4n/sealrun/agent/internal/identity"
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/k9fr4n/sealrun/agent/internal/revocation"
 )
 
 // persistKind distinguishes a persistence failure before the swap
@@ -62,6 +64,20 @@ func persistAndFinish(opts Options, in exchangeInput, validated validatedRespons
 	kind := persistArtefacts(opts, in.stateDir, in.existingExists, files)
 	switch kind {
 	case persistOK:
+		// Fresh identity key (amendment F): commit the new
+		// key and certificate into the identity layout and
+		// clear the revocation terminal flag. The enrolment
+		// artefacts above already bind the new key.
+		if in.freshPriv != nil {
+			if cerr := identity.CommitFreshKey(in.stateDir, in.freshPriv, validated.clientCert, canonicalPEM(validated.bundle)); cerr != nil {
+				return in.finishFailure(failedFailure(rejection.CodeEnrolmentRejected, msgPersistFailed))
+			}
+			_ = revocation.ClearOwnRevokedFlag(in.stateDir)
+		}
+		// First-seen marker at enrolment (amendment C):
+		// write-if-absent; a failure here is recovered at
+		// the first serve startup creation instead.
+		_ = revocation.EnsureFirstSeen(in.stateDir, opts.now())
 		if werr := in.sess.write(failure{}, true); werr != nil {
 			return Result{
 				Status: "rejected", Code: rejection.CodeAuditUnavailable,

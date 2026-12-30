@@ -159,6 +159,9 @@ func runServeBody(parentCtx context.Context, rest []string, stdout, stderr io.Wr
 		// rotation loops published by the managed factory.
 		BeforeHeartbeat:    rotationBeforeHeartbeat,
 		OnTrustBundleHints: rotationBundleHints,
+		OnRevocationHints:  rotationRevocationHints,
+		SerialRevoked:      revocationSerialFn,
+		RevocationRevoked:  revocationRevokedFn,
 		// Startup succeeded inside Serve: report the service
 		// running (no-op in the foreground) and emit the
 		// started event (1000).
@@ -177,6 +180,11 @@ func runServeBody(parentCtx context.Context, rest []string, stdout, stderr io.Wr
 	// clean stop; refusals (3) already emitted 1002 at their
 	// refusal site; anything else is degraded (1003).
 	finish := func(code int) int {
+		if revocationTerminal.Load() {
+			// Own-certificate terminal state (issue #45):
+			// serve exits 3 whatever the loops returned.
+			code = 3
+		}
 		switch code {
 		case 0:
 			winservice.LogEvent("Sealrun", 1001, winservice.EventInfo, "stopped")

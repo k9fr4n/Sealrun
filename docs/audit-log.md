@@ -24,7 +24,7 @@ applicable, so readers never guess whether a field was forgotten.
 | `schema_version` | int | always `1` |
 | `ts` | string | completion time, UTC, `time.RFC3339Nano` format |
 | `job_id` | string | identical to the result envelope `job_id` (UUIDv4); `""` for enrolment, transport refusal and catalogue sync refusal entries |
-| `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` \| `result_transmission` \| `certificate_renewal` \| `identity_rotation` \| `trust_rotation_catalogue` \| `trust_rotation_job_signing` \| `trust_rotation_operator` \| `trust_rotation_update` \| `trust_rotation_ca` |
+| `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` \| `result_transmission` \| `certificate_renewal` \| `identity_rotation` \| `trust_rotation_catalogue` \| `trust_rotation_job_signing` \| `trust_rotation_operator` \| `trust_rotation_update` \| `trust_rotation_ca` \| `revocation_catalogue` \| `revocation_job_signing` \| `revocation_operator` \| `revocation_update` \| `revocation_ca` \| `revocation_emergency` |
 | `command_id` | string | command ID as requested, verbatim (JSON-escaped); `""` for enrolment entries |
 | `catalogue_version` | uint64 | verified catalogue version, `0` if none verified |
 | `signer_key_id` | string | verified signer `keyid`, `""` if none; on `result_transmission` entries it is the **machine** key fingerprint (the result signer), never a catalogue/job signer |
@@ -227,6 +227,36 @@ idempotent byte-identical bundle re-fetches produce no
 entry. Exactly one entry per attempt outcome, swap or
 rollback, and bundle acceptance or rejection. See
 [`docs/key-rotation.md`](key-rotation.md).
+
+## Revocation entries (phase 3, issue #45)
+
+Revocation acceptance, rejection and transitions add
+exactly the six event values above
+(`revocation_<role>` plus `revocation_emergency`), in the
+unchanged 14-field schema. They require empty `job_id` /
+`command_id` like rotation entries; `catalogue_version` is
+`0` on every revocation event (never a list version);
+`signer_key_id` is the list signer (certificate-DER hash
+for `ca`, empty for `revocation_emergency`);
+`parameter_names`/`parameters_sha256` are empty; status is
+`success` or `rejected` with exit code 0 or 3. Exactly one
+entry per list acceptance (success), per rejected envelope
+(role event when the role is known after phase 1, otherwise
+the merged `rejection` empty shape with
+`trust_store_invalid` — a code the empty-shape set already
+allows), per emergency transition (set change, into
+malformed with `trust_store_invalid`, out of malformed;
+never per reload), per own-certificate transition
+(`revocation_ca`, `rejected`, `certificate_revoked`, exit
+3), and per server-certificate refusal transition
+(`rejection`, `certificate_revoked`, once when refusals
+begin for a serial). Artefact rejections keep their merged
+shapes with `trust_anchor_revoked` as pinned. The fetch
+loop is accept-then-audit like trust synchronisation: a
+genuine list stays enforced even if its acceptance entry
+cannot be written (reported on stderr; the next fetch is
+idempotent and writes no duplicate). See
+[`docs/revocation.md`](revocation.md).
 
 ## Fail-closed semantics
 

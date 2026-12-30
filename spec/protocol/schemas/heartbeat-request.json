@@ -1,6 +1,6 @@
 {
   "type": "object",
-  "required": ["protocol_version", "machine_id", "agent_version", "catalogue_version", "uptime_seconds", "jobs", "capabilities", "trust_bundle_versions", "sent_at"],
+  "required": ["protocol_version", "machine_id", "agent_version", "catalogue_version", "uptime_seconds", "jobs", "capabilities", "trust_bundle_versions", "revocation_versions", "sent_at"],
   "properties": {
     "protocol_version": {"const": "1"},
     "machine_id": {"type": "string", "format": "uuid"},
@@ -23,6 +23,18 @@
       "items": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$"}
     },
     "trust_bundle_versions": {
+      "type": "object",
+      "required": ["catalogue", "job_signing", "operator", "update", "ca"],
+      "properties": {
+        "catalogue": {"type": "integer", "minimum": 0},
+        "job_signing": {"type": "integer", "minimum": 0},
+        "operator": {"type": "integer", "minimum": 0},
+        "update": {"type": "integer", "minimum": 0},
+        "ca": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "revocation_versions": {
       "type": "object",
       "required": ["catalogue", "job_signing", "operator", "update", "ca"],
       "properties": {

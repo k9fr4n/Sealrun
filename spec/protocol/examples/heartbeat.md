@@ -9,7 +9,10 @@ Request — liveness and minimal state only; no inventory, no secrets:
 {
   "agent_version": "0.1.0-test",
   "capabilities": [
-    "heartbeat.v1"
+    "heartbeat.v1",
+    "renewal.v1",
+    "trust-rotation.v1",
+    "revocation.v1"
   ],
   "catalogue_version": 2,
   "jobs": {
@@ -19,7 +22,21 @@ Request — liveness and minimal state only; no inventory, no secrets:
   },
   "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
   "protocol_version": "1",
+  "revocation_versions": {
+    "ca": 0,
+    "catalogue": 3,
+    "job_signing": 1,
+    "operator": 0,
+    "update": 0
+  },
   "sent_at": "2026-12-29T10:00:00Z",
+  "trust_bundle_versions": {
+    "ca": 0,
+    "catalogue": 2,
+    "job_signing": 0,
+    "operator": 0,
+    "update": 0
+  },
   "uptime_seconds": 3600
 }
 ```

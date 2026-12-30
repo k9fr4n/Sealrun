@@ -18,6 +18,18 @@
         "ca": {"type": "integer", "minimum": 0}
       },
       "additionalProperties": false
+    },
+    "revocation_versions": {
+      "type": "object",
+      "required": ["catalogue", "job_signing", "operator", "update", "ca"],
+      "properties": {
+        "catalogue": {"type": "integer", "minimum": 0},
+        "job_signing": {"type": "integer", "minimum": 0},
+        "operator": {"type": "integer", "minimum": 0},
+        "update": {"type": "integer", "minimum": 0},
+        "ca": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

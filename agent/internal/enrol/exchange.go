@@ -3,6 +3,7 @@ package enrol
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 type exchangeInput struct {
 	stateDir       string
 	id             identity.Identity
+	freshPriv      ed25519.PrivateKey
 	token          string
 	csrPEM         []byte
 	platform       string

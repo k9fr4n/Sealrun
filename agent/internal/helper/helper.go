@@ -35,6 +35,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
 	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
+	"github.com/k9fr4n/sealrun/agent/internal/revocation/verify"
 	"github.com/k9fr4n/sealrun/agent/internal/winservice"
 )
 
@@ -48,6 +49,13 @@ type Config struct {
 	// operator-anchor copy (same record format and role as
 	// the agent trust store).
 	AnchorsPath string
+	// MirrorPath is the helper's mirrored operator
+	// revocation state (issue #45 amendment D); absent means
+	// no signed operator revocations are known yet.
+	MirrorPath string
+	// RevocationEmergencyPath is the helper's own emergency
+	// revocation file, re-read at every invocation.
+	RevocationEmergencyPath string
 	// AllowlistPath is the helper allowlist file.
 	AllowlistPath string
 	// StatePath is the combined replay/idempotency state file.
@@ -128,6 +136,9 @@ type Server struct {
 	controller ServiceController
 	nowFn      func() time.Time
 	stderr     io.Writer
+	// mirrorSet is the verified mirrored operator revoked
+	// set (issue #45 amendment D), loaded once at startup.
+	mirrorSet verify.EntrySet
 
 	broken bool // audit/state failure: stop accepting
 	done   chan struct{}
@@ -198,6 +209,29 @@ func NewServer(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("startup check failed (state): %v", err)
 	}
 	s.state = state
+	// Mirrored operator revocation state (issue #45
+	// amendment D): verified at startup against the
+	// helper's own anchors; the mirror cannot be rolled
+	// back below the high-water mark in helper state.
+	if cfg.MirrorPath != "" {
+		set, present, version, hash, merr := loadMirror(cfg.MirrorPath, anchors, s.nowFn())
+		if merr != nil {
+			return nil, fmt.Errorf("startup check failed (revocation mirror): %v", merr)
+		}
+		if present {
+			if err := s.checkTrustNotAgentWritable(cfg.MirrorPath, "revocation mirror"); err != nil {
+				return nil, err
+			}
+			hwVersion, hwHash := state.MirrorHighwater()
+			if version < hwVersion || (version == hwVersion && hwVersion != 0 && hash != hwHash) {
+				return nil, fmt.Errorf("startup check failed (revocation mirror): rollback below the recorded high-water mark")
+			}
+			if err := state.SetMirrorHighwater(version, hash); err != nil {
+				return nil, fmt.Errorf("startup check failed (revocation mirror): %v", err)
+			}
+			s.mirrorSet = set
+		}
+	}
 	audit, err := openAuditLog(cfg.AuditPath)
 	if err != nil {
 		return nil, fmt.Errorf("startup check failed (audit): %v", err)

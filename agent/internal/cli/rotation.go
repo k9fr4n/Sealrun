@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/k9fr4n/sealrun/agent/internal/audit"
+	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
 	"github.com/k9fr4n/sealrun/agent/internal/identity"
 	"github.com/k9fr4n/sealrun/agent/internal/jobs"
@@ -26,6 +28,8 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 	"github.com/k9fr4n/sealrun/agent/internal/renewal"
 	"github.com/k9fr4n/sealrun/agent/internal/results"
+	"github.com/k9fr4n/sealrun/agent/internal/revocation"
+	"github.com/k9fr4n/sealrun/agent/internal/revocation/verify"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
 	"github.com/k9fr4n/sealrun/agent/internal/trustanchor"
 	"github.com/k9fr4n/sealrun/agent/internal/trustsync"
@@ -36,9 +40,45 @@ import (
 // catalogue factory, after the heartbeat loop exists).
 // Cleared around every serve run.
 var (
-	activeRenewal atomic.Pointer[renewal.Manager]
-	activeTrust   atomic.Pointer[trustsync.Loop]
+	activeRenewal      atomic.Pointer[renewal.Manager]
+	activeTrust        atomic.Pointer[trustsync.Loop]
+	activeRevStore     atomic.Pointer[revocation.Store]
+	activeRevLoop      atomic.Pointer[revocation.Loop]
+	revocationTerminal atomic.Bool
 )
+
+// revocationRevokedFn is the shared role+key revocation
+// query threaded through ServeOptions/ServeDeps closures
+// (issue #45): it consults the factory-published store.
+func revocationRevokedFn(role, keyID string) bool {
+	st := activeRevStore.Load()
+	if st == nil {
+		return false
+	}
+	(*st).MaybeReloadEmergency()
+	return (*st).IsKeyRevoked(role, keyID)
+}
+
+func revocationSerialFn(serialCanon string) bool {
+	st := activeRevStore.Load()
+	if st == nil {
+		return false
+	}
+	(*st).MaybeReloadEmergency()
+	return (*st).IsServerCertRevoked(serialCanon)
+}
+
+func rotationRevocationHints(hints transport.RevocationVersions) {
+	if l := activeRevLoop.Load(); l != nil {
+		(*l).OnRevocationHints(map[string]uint64{
+			verify.RoleCatalogue:  hints.Catalogue,
+			verify.RoleJobSigning: hints.JobSigning,
+			verify.RoleOperator:   hints.Operator,
+			verify.RoleUpdate:     hints.Update,
+			verify.RoleCA:         hints.CA,
+		})
+	}
+}
 
 func rotationBeforeHeartbeat(ctx context.Context) {
 	if m := activeRenewal.Load(); m != nil {
@@ -55,6 +95,9 @@ func rotationBundleHints(hints transport.TrustBundleVersions) {
 func clearRotationHooks() {
 	activeRenewal.Store(nil)
 	activeTrust.Store(nil)
+	activeRevStore.Store(nil)
+	activeRevLoop.Store(nil)
+	revocationTerminal.Store(false)
 }
 
 // rotationWiring bundles the per-role bootstrap and
@@ -65,10 +108,16 @@ type rotationWiring struct {
 	store   trustanchor.Store
 	holder  *transport.Holder
 	staleMu atomic.Bool
+
+	// Revocation wiring (issue #45), built in startLoops.
+	revStore   *revocation.Store
+	revLoop    *revocation.Loop
+	revCancel  context.CancelFunc
+	serialGate *transport.SerialRevocationGate
 }
 
 func newRotationWiring(deps transport.ServeDeps, pre *managedPreflight) *rotationWiring {
-	w := &rotationWiring{deps: deps, pre: pre, store: trustanchor.Store{StateDir: deps.StateDir}}
+	w := &rotationWiring{deps: deps, pre: pre, store: trustanchor.Store{StateDir: deps.StateDir}, serialGate: deps.SerialGate}
 	w.holder = deps.Holder
 	if w.holder == nil {
 		if client, ok := deps.Client.(*transport.Client); ok && client != nil {
@@ -277,9 +326,13 @@ func (w *rotationWiring) queuePubProvider() []ed25519.PublicKey {
 
 // startLoops builds the renewal manager and trust-anchor
 // loop for this serve and publishes the active hooks.
-func (w *rotationWiring) startLoops(loop *managedLoop) (renewalMgr *renewal.Manager, trustLoop *trustsync.Loop, err error) {
+func (w *rotationWiring) startLoops(loop *managedLoop) (renewalMgr *renewal.Manager, trustLoop *trustsync.Loop, revLoop *revocation.Loop, err error) {
 	if w.holder == nil {
-		return nil, nil, nil
+		return nil, nil, nil, nil
+	}
+	revLoop, err = w.startRevocation()
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	renewalMgr, err = renewal.NewManager(renewal.Config{
 		StateDir:    w.deps.StateDir,
@@ -292,9 +345,23 @@ func (w *rotationWiring) startLoops(loop *managedLoop) (renewalMgr *renewal.Mana
 		Now:         w.deps.Now,
 		BackoffRand: w.deps.BackoffRand,
 		JitterRand:  w.deps.JitterRand,
+		RevocationGuard: func(serialCanon, machineID string) bool {
+			if w.revStore == nil {
+				return false
+			}
+			w.revStore.MaybeReloadEmergency()
+			return w.revStore.CheckOwnCertificate(serialCanon, machineID)
+		},
+		OnOwnRevoked: func() {
+			serial, machineID, ok := w.ownCertInfo()
+			if ok && w.revStore != nil {
+				w.revStore.MarkOwnRevoked(serial, machineID)
+			}
+		},
+		SerialGate: w.serialGate,
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	trustLoop, err = trustsync.NewLoop(trustsync.Config{
 		StateDir:    w.deps.StateDir,
@@ -308,13 +375,138 @@ func (w *rotationWiring) startLoops(loop *managedLoop) (renewalMgr *renewal.Mana
 		BackoffRand: w.deps.BackoffRand,
 		JitterRand:  w.deps.JitterRand,
 		GracePeriod: w.deps.GracePeriod,
+		SerialGate:  w.serialGate,
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	activeRenewal.Store(renewalMgr)
 	activeTrust.Store(trustLoop)
-	return renewalMgr, trustLoop, nil
+	return renewalMgr, trustLoop, revLoop, nil
+}
+
+// revocationLookup resolves an envelope keyid against the
+// union of effective anchor sets (issue #45 phase 1 step
+// 2): usable entries only, Ed25519 public keys (for ca, the
+// certificate's Ed25519 key).
+func (w *rotationWiring) revocationLookup(keyID string) (ed25519.PublicKey, string, bool) {
+	now := time.Now()
+	if w.deps.Now != nil {
+		now = w.deps.Now()
+	}
+	for _, role := range trustanchor.Roles {
+		set, err := w.store.Effective(role, w.bootstrapFor(role))
+		if err != nil {
+			continue
+		}
+		e, ok := set.Lookup(keyID)
+		if !ok || !e.UsableAt(now) {
+			continue
+		}
+		if e.PublicKey != nil && len(e.PublicKey) == ed25519.PublicKeySize {
+			return e.PublicKey, role, true
+		}
+		if e.Certificate != nil {
+			if pub, isEd := e.Certificate.PublicKey.(ed25519.PublicKey); isEd && len(pub) == ed25519.PublicKeySize {
+				return pub, role, true
+			}
+		}
+	}
+	return nil, "", false
+}
+
+// ownCertInfo supplies the active certificate identity for
+// revocation terminality checks (amendment F).
+func (w *rotationWiring) ownCertInfo() (string, string, bool) {
+	cert, machineID, err := identity.ActiveCertificate(w.deps.StateDir)
+	if err != nil || cert == nil {
+		return "", "", false
+	}
+	return verify.CanonicalSerialInt(cert.SerialNumber), machineID, true
+}
+
+func (w *rotationWiring) onRevocationTerminal() {
+	revocationTerminal.Store(true)
+	if w.revCancel != nil {
+		w.revCancel()
+	}
+}
+
+// revocationVersions reports accepted revocation list
+// versions for the heartbeat request (amendment H).
+func (w *rotationWiring) revocationVersions() transport.RevocationVersions {
+	if w.revStore == nil {
+		return transport.RevocationVersions{}
+	}
+	v := w.revStore.Versions()
+	return transport.RevocationVersions{
+		Catalogue:  v[verify.RoleCatalogue],
+		JobSigning: v[verify.RoleJobSigning],
+		Operator:   v[verify.RoleOperator],
+		Update:     v[verify.RoleUpdate],
+		CA:         v[verify.RoleCA],
+	}
+}
+
+// startRevocation builds the revocation store and fetch
+// loop (issue #45): the store loads (or creates on first
+// serve) persisted state with its audit writer, and the
+// loop is published for heartbeat hints.
+func (w *rotationWiring) startRevocation() (*revocation.Loop, error) {
+	store := revocation.NewStore(revocation.Config{
+		StateDir:   w.deps.StateDir,
+		ConfigDir:  w.deps.ConfigDir,
+		Audit:      w.deps.Audit,
+		Stderr:     w.deps.Stderr,
+		Now:        w.deps.Now,
+		Lookup:     w.revocationLookup,
+		OwnCert:    w.ownCertInfo,
+		OnTerminal: w.onRevocationTerminal,
+	})
+	if err := store.LoadOrCreate(); err != nil {
+		// Corrupt state: fail closed but keep serving
+		// (heartbeat/fetch continue); one audit entry per
+		// startup attempt (amendment C).
+		if w.deps.Audit != nil {
+			now := time.Now()
+			if w.deps.Now != nil {
+				now = w.deps.Now()
+			}
+			_ = w.deps.Audit.Write(audit.Event{
+				SchemaVersion:  1,
+				TS:             now.UTC().Format(time.RFC3339Nano),
+				Event:          audit.EventRejection,
+				ParameterNames: []string{},
+				Status:         "rejected",
+				ReasonCode:     rejection.CodeTrustStoreInvalid,
+				ExitCode:       3,
+				AgentVersion:   buildinfo.Version,
+			})
+		}
+		fmt.Fprintf(w.deps.Stderr, "sealrun serve: %s: revocation state is corrupt; admission stopped\n", rejection.CodeTrustStoreInvalid)
+	}
+	w.revStore = store
+	activeRevStore.Store(store)
+	if store.OwnFlagged() {
+		revocationTerminal.Store(true)
+	}
+	loop, err := revocation.NewLoop(revocation.LoopConfig{
+		Store:       store,
+		Holder:      w.holder,
+		AgentConfig: w.deps.Config,
+		Audit:       w.deps.Audit,
+		Stderr:      w.deps.Stderr,
+		Now:         w.deps.Now,
+		BackoffRand: w.deps.BackoffRand,
+		JitterRand:  w.deps.JitterRand,
+		GracePeriod: w.deps.GracePeriod,
+	})
+	if err != nil {
+		return nil, err
+	}
+	w.revLoop = loop
+	activeRevLoop.Store(loop)
+	return loop, nil
 }
 
 // bundleVersions reports accepted bundle versions for the

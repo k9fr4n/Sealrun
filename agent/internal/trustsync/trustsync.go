@@ -61,6 +61,9 @@ type Config struct {
 	BackoffRand io.Reader
 	JitterRand  io.Reader
 	GracePeriod time.Duration
+	// SerialGate, when set, is preserved across the
+	// CA-pool client rebuild (issue #45 amendment E).
+	SerialGate *transport.SerialRevocationGate
 }
 
 // Loop is the trust-anchor polling loop.
@@ -76,6 +79,7 @@ type Loop struct {
 	grace      time.Duration
 	backoff    transport.Backoff
 	jitterRand io.Reader
+	serialGate *transport.SerialRevocationGate
 
 	mu        sync.Mutex
 	etag      string
@@ -134,6 +138,7 @@ func NewLoop(cfg Config) (*Loop, error) {
 		grace:      grace,
 		backoff:    backoff,
 		jitterRand: jitterRand,
+		serialGate: cfg.SerialGate,
 		triggerCh:  make(chan struct{}, 1),
 	}, nil
 }
@@ -263,10 +268,14 @@ func (l *Loop) attempt(parent context.Context) attemptOutcome {
 	if err != nil {
 		kind, _ := transport.KindOf(err)
 		if kind == transport.KindUntrusted {
-			// Exactly one server_untrusted entry for the
-			// fetch attempt, mirroring catalogue sync.
-			l.writeRejectionEvent(rejection.CodeServerUntrusted, "")
-			l.logLine("trust-anchor fetch server_untrusted")
+			if te, ok := transport.AsError(err); ok && te != nil && transport.IsCertificateRevokedDetail(te.Detail) {
+				// Amendment E: gate audited the transition.
+			} else {
+				// Exactly one server_untrusted entry for the
+				// fetch attempt, mirroring catalogue sync.
+				l.writeRejectionEvent(rejection.CodeServerUntrusted, "")
+				l.logLine("trust-anchor fetch server_untrusted")
+			}
 		}
 		return l.failOutcome(startedAt, retryAfterOf(err))
 	}
@@ -392,7 +401,7 @@ func (l *Loop) rebuildClientOnCA() {
 	}
 	material := snap.Material
 	material.Bundle = pool
-	client, err := transport.NewClient(l.cfg, material)
+	client, err := transport.NewClientWithGate(l.cfg, material, l.serialGate)
 	if err != nil {
 		l.logLine("trust_rotation_ca accepted but client rebuild failed; previous client kept")
 		return

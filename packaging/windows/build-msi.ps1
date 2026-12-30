@@ -32,10 +32,10 @@ Copy-Item (Join-Path $BinDir 'sealrun.exe') (Join-Path $stage 'bin\sealrun.exe')
 Copy-Item (Join-Path $BinDir 'sealrun-helper.exe') (Join-Path $stage 'bin\sealrun-helper.exe')
 
 $linuxExamples = Join-Path $PSScriptRoot '..\linux\examples'
-foreach ($name in @('config.yaml.example', 'policy.yaml.example', 'operator-trust.json.example', 'update-trust.json.example')) {
+foreach ($name in @('config.yaml.example', 'policy.yaml.example', 'operator-trust.json.example', 'update-trust.json.example', 'revocations-emergency.json.example')) {
     Copy-Item (Join-Path $linuxExamples $name) (Join-Path $stage "examples\$name")
 }
-foreach ($name in @('allowlist.json.example', 'operator-trust.json.example')) {
+foreach ($name in @('allowlist.json.example', 'operator-trust.json.example', 'revocations-emergency.json.example')) {
     Copy-Item (Join-Path $linuxExamples "helper\$name") (Join-Path $stage "examples\helper\$name")
 }
 Copy-Item (Join-Path $PSScriptRoot 'seed\state.json') (Join-Path $stage 'seed\state.json')

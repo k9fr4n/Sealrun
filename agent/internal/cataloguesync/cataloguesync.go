@@ -181,6 +181,11 @@ type Syncer struct {
 	// Nil loads the bootstrap trust directory exactly as
 	// merged.
 	trustStoreFunc func() (*catalogue.TrustStore, error)
+
+	// revocationRevoked, when set, reports whether a role
+	// anchor key is revoked (issue #45 amendment J); the
+	// catalogue role check rides the acceptance pipeline.
+	revocationRevoked func(role, keyID string) bool
 }
 
 // SetTrustStoreFunc installs the effective trust-store
@@ -253,6 +258,7 @@ func New(deps transport.ServeDeps) (*Syncer, error) {
 		minTrigger:          defaultMinTriggerInterval,
 		backoff:             backoff,
 		jitterRand:          deps.JitterRand,
+		revocationRevoked:   deps.RevocationRevoked,
 		triggerCh:           make(chan struct{}, 1),
 	}
 	return s, nil

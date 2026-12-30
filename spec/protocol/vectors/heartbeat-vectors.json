@@ -13,7 +13,8 @@
     "capabilities": [
      "heartbeat.v1",
      "renewal.v1",
-     "trust-rotation.v1"
+     "trust-rotation.v1",
+     "revocation.v1"
     ],
     "catalogue_version": 2,
     "jobs": {
@@ -23,6 +24,13 @@
     },
     "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
     "protocol_version": "1",
+    "revocation_versions": {
+     "ca": 0,
+     "catalogue": 0,
+     "job_signing": 0,
+     "operator": 0,
+     "update": 0
+    },
     "sent_at": "2026-12-29T10:00:00Z",
     "trust_bundle_versions": {
      "ca": 0,
@@ -50,6 +58,29 @@
     "server_time": "2026-12-29T10:00:01Z"
    },
    "name": "valid-response",
+   "schema": "heartbeat-response.json"
+  },
+  {
+   "description": "Valid heartbeat response carrying a revocation_versions hint (all zero: no newer lists advertised).",
+   "expected": {
+    "outcome": "accept"
+   },
+   "kind": "valid",
+   "message": {
+    "catalogue_version": 2,
+    "jobs_available": false,
+    "next_heartbeat_seconds": 60,
+    "protocol_version": "1",
+    "revocation_versions": {
+     "ca": 0,
+     "catalogue": 0,
+     "job_signing": 0,
+     "operator": 0,
+     "update": 0
+    },
+    "server_time": "2026-12-29T10:00:01Z"
+   },
+   "name": "valid-response-revocation-hint",
    "schema": "heartbeat-response.json"
   },
   {
@@ -94,6 +125,13 @@
     },
     "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
     "protocol_version": "1",
+    "revocation_versions": {
+     "ca": 0,
+     "catalogue": 0,
+     "job_signing": 0,
+     "operator": 0,
+     "update": 0
+    },
     "sent_at": "2026-12-29T10:00:00Z",
     "trust_bundle_versions": {
      "ca": 0,
@@ -160,6 +198,13 @@
     },
     "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
     "protocol_version": "1",
+    "revocation_versions": {
+     "ca": 0,
+     "catalogue": 0,
+     "job_signing": 0,
+     "operator": 0,
+     "update": 0
+    },
     "sent_at": "2026-12-29T10:00:00Z",
     "trust_bundle_versions": {
      "ca": 0,
@@ -194,6 +239,13 @@
     },
     "machine_id": "3f6b2c1e-8a4d-4e5f-9a0b-1c2d3e4f5a6b",
     "protocol_version": "1",
+    "revocation_versions": {
+     "ca": 0,
+     "catalogue": 0,
+     "job_signing": 0,
+     "operator": 0,
+     "update": 0
+    },
     "sent_at": "2026-12-29T10:00:00Z",
     "trust_bundle_versions": {
      "ca": 0,
@@ -283,6 +335,26 @@
     }
    },
    "name": "negative-trust-hint-response",
+   "schema": "heartbeat-response.json"
+  },
+  {
+   "description": "Heartbeat response with a malformed revocation_versions hint (missing ca field); the whole response is a protocol violation.",
+   "expected": {
+    "code": "job_invalid",
+    "outcome": "reject"
+   },
+   "kind": "invalid",
+   "message": {
+    "protocol_version": "1",
+    "revocation_versions": {
+     "catalogue": 1,
+     "job_signing": 0,
+     "operator": 0,
+     "update": 0
+    },
+    "server_time": "2026-12-29T10:00:01Z"
+   },
+   "name": "malformed-revocation-hint-response",
    "schema": "heartbeat-response.json"
   }
  ]

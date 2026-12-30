@@ -62,15 +62,17 @@ func ProductionConfig() (*Config, error) {
 		socketUID = 0
 	}
 	return &Config{
-		AnchorsPath:   filepath.Join(configDir, paths.HelperAnchorsFileName),
-		AllowlistPath: filepath.Join(configDir, paths.HelperAllowlistFileName),
-		StatePath:     filepath.Join(stateDir, paths.HelperStateFileName),
-		AuditPath:     filepath.Join(stateDir, paths.HelperAuditFileName),
-		SocketPath:    socketPath,
-		AgentUID:      uint32(agentUID),
-		AgentGID:      uint32(agentGID),
-		SocketUID:     socketUID,
-		SocketGID:     int64(agentGID),
-		Controller:    newSystemdController(),
+		AnchorsPath:             filepath.Join(configDir, paths.HelperAnchorsFileName),
+		MirrorPath:              filepath.Join(configDir, paths.HelperMirrorFileName),
+		RevocationEmergencyPath: filepath.Join(configDir, paths.RevocationsEmergencyFileName),
+		AllowlistPath:           filepath.Join(configDir, paths.HelperAllowlistFileName),
+		StatePath:               filepath.Join(stateDir, paths.HelperStateFileName),
+		AuditPath:               filepath.Join(stateDir, paths.HelperAuditFileName),
+		SocketPath:              socketPath,
+		AgentUID:                uint32(agentUID),
+		AgentGID:                uint32(agentGID),
+		SocketUID:               socketUID,
+		SocketGID:               int64(agentGID),
+		Controller:              newSystemdController(),
 	}, nil
 }

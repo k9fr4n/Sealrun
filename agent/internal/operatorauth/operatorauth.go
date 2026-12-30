@@ -119,7 +119,17 @@ type NextStage interface {
 // against provisioned operator anchors, and never parses payload
 // semantics before the signature verifies.
 func Verify(raw []byte, anchors *AnchorStore, binding Binding, now time.Time) (*Verified, *Failure) {
-	return verify(raw, anchors, binding, now, true)
+	return verify(raw, anchors, binding, now, true, nil)
+}
+
+// VerifyWithRevocation is Verify with the amendment J
+// revocation check: unknown key and signature-invalid beat
+// revoked; revoked (bootstrap flag or the supplied checker,
+// typically the revocation store's signed+emergency union)
+// is judged after the signature verifies and before every
+// later check. A nil checker keeps the bootstrap-flag rule.
+func VerifyWithRevocation(raw []byte, anchors *AnchorStore, binding Binding, now time.Time, revoked func(keyID string) bool) (*Verified, *Failure) {
+	return verify(raw, anchors, binding, now, true, revoked)
 }
 
 // HelperBinding carries the request-side values the privileged
@@ -155,7 +165,21 @@ func VerifyHelper(raw []byte, anchors *AnchorStore, binding HelperBinding, now t
 		ParametersSHA256:    binding.ParametersSHA256,
 		CatalogueVersion:    binding.CatalogueVersion,
 		JobCatalogueVersion: binding.CatalogueVersion,
-	}, now, false)
+	}, now, false, nil)
+}
+
+// VerifyHelperWithRevocation is VerifyHelper with the
+// amendment J revocation check against the helper's
+// mirrored operator list plus its own emergency file.
+func VerifyHelperWithRevocation(raw []byte, anchors *AnchorStore, binding HelperBinding, now time.Time, revoked func(keyID string) bool) (*Verified, *Failure) {
+	return verify(raw, anchors, Binding{
+		MachineID:           binding.MachineID,
+		JobID:               binding.JobID,
+		CommandID:           binding.CommandID,
+		ParametersSHA256:    binding.ParametersSHA256,
+		CatalogueVersion:    binding.CatalogueVersion,
+		JobCatalogueVersion: binding.CatalogueVersion,
+	}, now, false, revoked)
 }
 
 // verify is the shared steps 14-19 core. enforceJobWindow adds
@@ -163,7 +187,7 @@ func VerifyHelper(raw []byte, anchors *AnchorStore, binding HelperBinding, now t
 // earlier than job issued_at minus skew, expires_at not later
 // than job expires_at); the helper passes false because it has
 // no job window.
-func verify(raw []byte, anchors *AnchorStore, binding Binding, now time.Time, enforceJobWindow bool) (*Verified, *Failure) {
+func verify(raw []byte, anchors *AnchorStore, binding Binding, now time.Time, enforceJobWindow bool, revokedCheck func(keyID string) bool) (*Verified, *Failure) {
 	// Step 14: envelope strict decoding and caps.
 	env, ok := DecodeEnvelope(raw)
 	if !ok {
@@ -172,27 +196,37 @@ func verify(raw []byte, anchors *AnchorStore, binding Binding, now time.Time, en
 	fail := func(code, detail string) *Failure {
 		return &Failure{Code: code, Detail: detail, OperatorKeyID: env.KeyID}
 	}
-	// Step 15: keyid names a provisioned operator anchor; revoked
-	// anchors are refused before signature verification. A nil or
-	// invalid store names nothing.
+	// Step 15: keyid names a provisioned operator anchor. A nil
+	// or invalid store names nothing. Amendment E window: an
+	// anchor not yet valid, past not_after, or retiring past
+	// its retire_after authorises nothing (zero grace,
+	// unknown-key surface) — unknown beats revoked (amendment
+	// J). The helper enforces the identical rule through this
+	// shared core.
 	anchor, found := anchors.Lookup(env.KeyID)
 	if !found {
 		return nil, fail(codeUnknownKey, "")
 	}
-	if anchor.Revoked {
-		return nil, fail(codeTrustAnchorRevoked, "")
-	}
-	// Amendment E window: an anchor not yet valid, past
-	// not_after, or retiring past its retire_after authorises
-	// nothing (zero grace, unknown-key surface). The helper
-	// enforces the identical rule through this shared core.
-	if !anchor.ValidAt(now) {
+	// Window-invalid (not-yet-valid, past not_after, retiring
+	// past retire_after) is unknown-key surface — but a
+	// revoked anchor is not: it proceeds to the signature
+	// check so signature-invalid still beats revoked.
+	if !anchor.Revoked && !anchor.ValidAt(now) {
 		return nil, fail(codeUnknownKey, "")
 	}
-	// Step 16: Ed25519 over the PAE of the exact decoded payload.
+	// Step 16: Ed25519 over the PAE of the exact decoded
+	// payload. Signature-invalid beats revoked (amendment J):
+	// an unverified signer identity is attacker-controlled.
 	if len(anchor.PublicKey) != ed25519.PublicKeySize ||
 		!ed25519.Verify(anchor.PublicKey, PAE(env.PayloadType, env.Payload), env.Signature) {
 		return nil, fail(codeInvalid, "")
+	}
+	// Step 16b (amendment J): revoked — the bootstrap anchor
+	// flag or the supplied signed/emergency checker — judged
+	// only now that the signature is verified, before every
+	// later check (payload, binding, temporal, replay).
+	if anchor.Revoked || (revokedCheck != nil && revokedCheck(env.KeyID)) {
+		return nil, fail(codeTrustAnchorRevoked, "")
 	}
 	// Step 17: payload strict decoding and field rules.
 	payload, ok := DecodePayload(env.Payload)
@@ -234,10 +268,28 @@ func verify(raw []byte, anchors *AnchorStore, binding Binding, now time.Time, en
 // with the existing state code (job_state_invalid); nothing is
 // dispatched by this package in any case.
 func VerifyAndReserve(raw []byte, anchors *AnchorStore, replay *ReplayStore, binding Binding, now time.Time) (*Verified, *Failure) {
-	verified, failure := Verify(raw, anchors, binding, now)
+	return VerifyAndReserveWithRevocation(raw, anchors, replay, binding, now, nil)
+}
+
+// VerifyAndReserveWithRevocation is VerifyAndReserve with
+// the amendment J revocation checker in the verify stage.
+func VerifyAndReserveWithRevocation(raw []byte, anchors *AnchorStore, replay *ReplayStore, binding Binding, now time.Time, revoked func(keyID string) bool) (*Verified, *Failure) {
+	verified, failure := VerifyWithRevocation(raw, anchors, binding, now, revoked)
 	if failure != nil {
 		return nil, failure
 	}
+	if f := ReserveVerified(verified, replay, now); f != nil {
+		return nil, f
+	}
+	return verified, nil
+}
+
+// ReserveVerified applies steps 20–21 (replay check and
+// atomic reservation) to an already-verified payload.
+// Callers that must interpose a gate between verification
+// and reservation (the revocation freshness gate, issue
+// #45 amendment J) use VerifyWithRevocation + this directly.
+func ReserveVerified(verified *Verified, replay *ReplayStore, now time.Time) *Failure {
 	p := verified.Payload
 	fail := func(code, detail string) *Failure {
 		return &Failure{Code: code, Detail: detail, OperatorKeyID: verified.KeyID}
@@ -246,20 +298,20 @@ func VerifyAndReserve(raw []byte, anchors *AnchorStore, replay *ReplayStore, bin
 	// reserved.
 	replayed, corrupt := replay.Check(p.AuthorisationID, p.Nonce)
 	if corrupt {
-		return nil, fail(codeJobStateInvalid, "replay store unavailable")
+		return fail(codeJobStateInvalid, "replay store unavailable")
 	}
 	if replayed {
-		return nil, fail(codeReplayed, "")
+		return fail(codeReplayed, "")
 	}
 	// Step 21: atomically reserve before any dispatch.
 	reserved, err := replay.Reserve(RecordFor(p, now))
 	if err != nil {
-		return nil, fail(codeJobStateInvalid, "replay store could not persist reservation")
+		return fail(codeJobStateInvalid, "replay store could not persist reservation")
 	}
 	if reserved {
-		return nil, fail(codeReplayed, "")
+		return fail(codeReplayed, "")
 	}
-	return verified, nil
+	return nil
 }
 
 const (

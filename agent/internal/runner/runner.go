@@ -83,6 +83,13 @@ type Config struct {
 	NewJobID func() (string, error)
 	// AgentVersion is reported in the envelope (test seam).
 	AgentVersion string
+	// RevocationRevoked, when set, reports whether a role
+	// anchor key is revoked (issue #45 amendment J). Nil
+	// keeps the merged behaviour (standalone paths).
+	RevocationRevoked func(role, keyID string) bool
+	// ReadOnlyOK, when set, gates execution start inside
+	// the revocation read-only grace bound (issue #45).
+	ReadOnlyOK func() bool
 }
 
 // ResultError is the envelope error object, present only when the status
@@ -133,6 +140,8 @@ var fixedMessages = map[string]string{
 	rejection.CodeOutputTooLarge:               "command output exceeds the local policy limit",
 	rejection.CodeAuditUnavailable:             "audit log is unavailable",
 	rejection.CodeJobStateInvalid:              "job state is invalid",
+	rejection.CodeTrustAnchorRevoked:           "signer key is revoked",
+	rejection.CodeCertificateRevoked:           "certificate is revoked",
 }
 
 // auditWriter is the seam between the runner and the audit log.
@@ -513,7 +522,11 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 			return rejected(rejection.CodeCatalogueInvalid)
 		}
 	}
-	cat, verifyErr := catalogue.VerifyAndAcceptWithVerified(envelopeBytes, trustStore, r.cfg.StateDir)
+	var revokedFn func(keyID string) bool
+	if r.cfg.RevocationRevoked != nil {
+		revokedFn = func(keyID string) bool { return r.cfg.RevocationRevoked("catalogue", keyID) }
+	}
+	cat, verifyErr := catalogue.VerifyAndAcceptWithVerifiedRevoked(envelopeBytes, trustStore, r.cfg.StateDir, revokedFn)
 	if verifyErr != nil {
 		code := rejection.CodeOf(verifyErr)
 		switch code {
@@ -522,7 +535,8 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 			rejection.CodeTrustStoreInvalid,
 			rejection.CodeCatalogueStateInvalid,
 			rejection.CodeCatalogueSignatureInvalid,
-			rejection.CodeCatalogueUnknownKey:
+			rejection.CodeCatalogueUnknownKey,
+			rejection.CodeTrustAnchorRevoked:
 			// Unverified claims never enter the log.
 			return rejectedUnverified(code)
 		case rejection.CodeCatalogueRollback:

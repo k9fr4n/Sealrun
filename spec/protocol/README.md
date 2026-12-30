@@ -111,6 +111,7 @@ Exactly seven endpoints exist in v1; there are no others.
 | POST | `/v1/jobs/{job_id}/result` | mTLS | `200` | result submission (idempotent) |
 | POST | `/v1/renew` | mTLS client certificate | `200` | certificate renewal with identity-key rotation (issue #44) |
 | GET | `/v1/trust-anchors` | mTLS | `200` / `304` | rotated trust-anchor bundles per role; the server is courier only (issue #44) |
+| GET | `/v1/revocations` | mTLS | `200` | signed revocation lists per role; the server is courier only (issue #45) |
 
 - **Polling only.** No WebSocket upgrade, no long-poll hold, no
   `Prefer: wait` semantics, and no field reserved for push.
@@ -132,6 +133,15 @@ Exactly seven endpoints exist in v1; there are no others.
   out-of-spec batch). This is a rejection, not a transport failure. Jobs
   inside a well-framed batch are independent: one invalid job does not
   invalidate valid siblings (§7).
+- `GET /v1/revocations` carries no conditional validator (`304` is a
+  protocol violation for this endpoint). A `200` body is exactly
+  `protocol_version` plus `lists`, at most five DSSE revocation-list
+  envelopes (response ≤ 1 MiB, envelope ≤ 256 KiB), each verified,
+  accepted and enforced independently against its own role's anchors;
+  see [`docs/revocation.md`](../../docs/revocation.md). The heartbeat
+  request/response gain the `revocation_versions` object (accepted
+  list versions per role; response hint only) and the
+  `revocation.v1` capability (issue #45 amendment H).
 - `GET /v1/trust-anchors` supports `If-None-Match` with the response
   ETag exactly as catalogue sync pinned; `304` has an empty body. A
   `200` body is exactly `protocol_version` plus `bundles`, a map from
@@ -952,6 +962,8 @@ spec/protocol/
     identity-rotation-proof.json  DSSE payload of a renewal proof
     trust-anchors-response.json
     trust-bundle-payload.json     DSSE payload of a trust bundle
+    revocations-response.json     courier wrapper for GET /v1/revocations
+    revocation-list-payload.json  DSSE payload of a revocation list
   vectors/
     enrol-vectors.json
     heartbeat-vectors.json
@@ -961,8 +973,9 @@ spec/protocol/
     error-vectors.json
     renewal-vectors.json
     trust-bundle-vectors.json
+    revocations-vectors.json
   examples/
-    enrol.md  heartbeat.md  catalogue.md  jobs.md  result.md  errors.md
+    enrol.md  heartbeat.md  catalogue.md  jobs.md  result.md  errors.md  revocations.md
   conformance_test.go        stdlib-only vector/schema harness (package protocol_test)
 ```
 

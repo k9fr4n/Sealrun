@@ -3,7 +3,7 @@
 // Pinned grammar (see docs/enrolment.md):
 //
 //	sealrun enrol (--token-file PATH | --token-stdin)
-//		[--config PATH] [--state-dir PATH] [--force-reenrol]
+//		[--config PATH] [--state-dir PATH] [--force-reenrol [--fresh-key]]
 //
 // Exactly one token source is required (usage error exit 2
 // otherwise). There is deliberately no --token VALUE flag: argv
@@ -51,7 +51,7 @@ func runEnrol(rest []string, stdout, stderr io.Writer, seams phase2Seams, goos, 
 		fmt.Fprint(stdout, usageText)
 		return 0
 	}
-	values, tokenStdin, forceReenrol, ok, code := parseEnrolFlags(rest, stderr)
+	values, tokenStdin, forceReenrol, freshKey, ok, code := parseEnrolFlags(rest, stderr)
 	if !ok {
 		return code
 	}
@@ -66,14 +66,15 @@ func runEnrol(rest []string, stdout, stderr io.Writer, seams phase2Seams, goos, 
 
 	cfg, stateDir, auditStateDir, cfgErr := resolveEnrolConfig(values, seams)
 	opts := enrol.Options{
-		Config:        cfg,
-		ConfigError:   cfgErr,
-		AuditStateDir: auditStateDir,
-		StateDir:      stateDir,
-		ForceReenrol:  forceReenrol,
-		AgentVersion:  buildinfo.Version,
-		Platform:      goos,
-		Arch:          goarch,
+		Config:           cfg,
+		ConfigError:      cfgErr,
+		AuditStateDir:    auditStateDir,
+		StateDir:         stateDir,
+		ForceReenrol:     forceReenrol,
+		FreshIdentityKey: freshKey,
+		AgentVersion:     buildinfo.Version,
+		Platform:         goos,
+		Arch:             goarch,
 	}
 	if hasTokenFile {
 		opts.TokenFilePath = values["token-file"]
@@ -133,21 +134,22 @@ func printEnrolSuccess(stdout io.Writer, res enrol.Result) int {
 // --token-stdin/--force-reenrol take no value. Problems are built
 // from flag names only, never values — a token mistakenly passed
 // on the command line is never echoed.
-func parseEnrolFlags(rest []string, stderr io.Writer) (map[string]string, bool, bool, bool, int) {
+func parseEnrolFlags(rest []string, stderr io.Writer) (map[string]string, bool, bool, bool, bool, int) {
 	valueFlags := map[string]bool{"token-file": true, "config": true, "state-dir": true}
-	boolFlags := map[string]bool{"token-stdin": true, "force-reenrol": true}
+	boolFlags := map[string]bool{"token-stdin": true, "force-reenrol": true, "fresh-key": true}
 	values := make(map[string]string, len(valueFlags))
 	seen := map[string]bool{}
 	tokenStdin := false
 	forceReenrol := false
+	freshKey := false
 	for i := 0; i < len(rest); i++ {
 		token := rest[i]
 		if !strings.HasPrefix(token, "--") {
 			if strings.HasPrefix(token, "-") {
-				return nil, false, false, false, usageError(stderr, "unknown flag")
+				return nil, false, false, false, false, usageError(stderr, "unknown flag")
 			}
 			// Never echo the positional value.
-			return nil, false, false, false, usageError(stderr, "extra positional argument")
+			return nil, false, false, false, false, usageError(stderr, "extra positional argument")
 		}
 		nameValue := token[2:]
 		name, value, hasEq := nameValue, "", false
@@ -157,40 +159,43 @@ func parseEnrolFlags(rest []string, stderr io.Writer) (map[string]string, bool, 
 		display := "--" + name
 		if boolFlags[name] {
 			if hasEq {
-				return nil, false, false, false, usageError(stderr, fmt.Sprintf("flag %q does not take a value", display))
+				return nil, false, false, false, false, usageError(stderr, fmt.Sprintf("flag %q does not take a value", display))
 			}
 			if seen[name] {
-				return nil, false, false, false, usageError(stderr, fmt.Sprintf("duplicated flag %q", display))
+				return nil, false, false, false, false, usageError(stderr, fmt.Sprintf("duplicated flag %q", display))
 			}
 			seen[name] = true
-			if name == "token-stdin" {
+			switch name {
+			case "token-stdin":
 				tokenStdin = true
-			} else {
+			case "force-reenrol":
 				forceReenrol = true
+			case "fresh-key":
+				freshKey = true
 			}
 			continue
 		}
 		if !valueFlags[name] {
-			return nil, false, false, false, usageError(stderr, fmt.Sprintf("unknown flag %q", display))
+			return nil, false, false, false, false, usageError(stderr, fmt.Sprintf("unknown flag %q", display))
 		}
 		if seen[name] {
-			return nil, false, false, false, usageError(stderr, fmt.Sprintf("duplicated flag %q", display))
+			return nil, false, false, false, false, usageError(stderr, fmt.Sprintf("duplicated flag %q", display))
 		}
 		seen[name] = true
 		if hasEq {
 			if value == "" {
-				return nil, false, false, false, usageError(stderr, fmt.Sprintf("flag %q requires a non-empty value", display))
+				return nil, false, false, false, false, usageError(stderr, fmt.Sprintf("flag %q requires a non-empty value", display))
 			}
 			values[name] = value
 			continue
 		}
 		if i+1 >= len(rest) || rest[i+1] == "" {
-			return nil, false, false, false, usageError(stderr, fmt.Sprintf("flag %q requires a non-empty value", display))
+			return nil, false, false, false, false, usageError(stderr, fmt.Sprintf("flag %q requires a non-empty value", display))
 		}
 		values[name] = rest[i+1]
 		i++
 	}
-	return values, tokenStdin, forceReenrol, true, 0
+	return values, tokenStdin, forceReenrol, freshKey, true, 0
 }
 
 // resolveEnrolConfig loads the configuration (explicit --config

@@ -73,6 +73,11 @@
           <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)(A;;0x00120089;;;S-1-5-80-787705517-2111034572-353041054-934407914-43127423)" />
         </File>
       </Component>
+      <Component Id="CmpRevocationsEmergencyExample">
+        <File Id="RevocationsEmergencyJsonExample" Source="$(var.StageDir)\examples\revocations-emergency.json.example">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)(A;;0x00120089;;;S-1-5-80-787705517-2111034572-353041054-934407914-43127423)" />
+        </File>
+      </Component>
     </DirectoryRef>
 
     <!-- trust\: bootstrap anchors, administrator owned,
@@ -115,6 +120,11 @@
       </Component>
       <Component Id="CmpHelperOperatorTrustExample">
         <File Id="HelperOperatorTrustJsonExample" Source="$(var.StageDir)\examples\helper\operator-trust.json.example">
+          <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)" />
+        </File>
+      </Component>
+      <Component Id="CmpHelperRevocationsEmergencyExample">
+        <File Id="HelperRevocationsEmergencyJsonExample" Source="$(var.StageDir)\examples\helper\revocations-emergency.json.example">
           <PermissionEx Sddl="O:S-1-5-32-544G:S-1-5-32-544D:P(A;;0x001F01FF;;;S-1-5-18)(A;;0x001F01FF;;;S-1-5-32-544)" />
         </File>
       </Component>

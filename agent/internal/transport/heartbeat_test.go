@@ -49,8 +49,9 @@ func TestHeartbeatPayloadGoldenFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Amendment H (issue #44): the request gains exactly
-	// trust_bundle_versions.
-	wantKeys := []string{"protocol_version", "machine_id", "agent_version", "catalogue_version", "uptime_seconds", "jobs", "capabilities", "trust_bundle_versions", "sent_at"}
+	// trust_bundle_versions. Issue #45 amendment H adds
+	// revocation_versions likewise.
+	wantKeys := []string{"protocol_version", "machine_id", "agent_version", "catalogue_version", "uptime_seconds", "jobs", "capabilities", "trust_bundle_versions", "revocation_versions", "sent_at"}
 	if len(fields) != len(wantKeys) {
 		t.Fatalf("heartbeat request has %d fields %v, want exactly %v", len(fields), keysOf(fields), wantKeys)
 	}
@@ -85,8 +86,18 @@ func TestHeartbeatPayloadGoldenFields(t *testing.T) {
 	caps, ok := fields["capabilities"].([]any)
 	// Amendment H: renewal.v1 and trust-rotation.v1 are
 	// advertised unconditionally, heartbeat.v1 first.
-	if !ok || len(caps) != 3 || caps[0] != "heartbeat.v1" || caps[1] != "renewal.v1" || caps[2] != "trust-rotation.v1" {
-		t.Errorf("capabilities = %v, want exactly [heartbeat.v1 renewal.v1 trust-rotation.v1]", fields["capabilities"])
+	// Issue #45 adds revocation.v1 unconditionally too.
+	if !ok || len(caps) != 4 || caps[0] != "heartbeat.v1" || caps[1] != "renewal.v1" || caps[2] != "trust-rotation.v1" || caps[3] != "revocation.v1" {
+		t.Errorf("capabilities = %v, want exactly [heartbeat.v1 renewal.v1 trust-rotation.v1 revocation.v1]", fields["capabilities"])
+	}
+	rv, ok := fields["revocation_versions"].(map[string]any)
+	if !ok || len(rv) != 5 {
+		t.Fatalf("revocation_versions = %v, want exact five-role object", fields["revocation_versions"])
+	}
+	for _, role := range []string{"catalogue", "job_signing", "operator", "update", "ca"} {
+		if rv[role] != float64(0) {
+			t.Errorf("revocation_versions[%s] = %v, want 0 (never fetched)", role, rv[role])
+		}
 	}
 	tbv, ok := fields["trust_bundle_versions"].(map[string]any)
 	if !ok || len(tbv) != 5 {

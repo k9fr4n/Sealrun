@@ -1,0 +1,13 @@
+{
+  "format_version": 1,
+  "entries": [
+    {
+      "root_role": "operator",
+      "key_id": "0000000000000000000000000000000000000000000000000000000000000000",
+      "certificate_serial": "",
+      "machine_id": "",
+      "reason": "key_compromise",
+      "revoked_at": "2026-01-01T00:00:00Z"
+    }
+  ]
+}

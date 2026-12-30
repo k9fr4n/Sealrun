@@ -1,8 +1,10 @@
 etc/sealrun-helper/allowlist.json.example
 etc/sealrun-helper/operator-trust.json.example
+etc/sealrun-helper/revocations-emergency.json.example
 etc/sealrun/config.yaml.example
 etc/sealrun/operator-trust.json.example
 etc/sealrun/policy.yaml.example
+etc/sealrun/revocations-emergency.json.example
 etc/sealrun/update-trust.json.example
 lib/systemd/system/sealrun-helper.service
 lib/systemd/system/sealrun.service

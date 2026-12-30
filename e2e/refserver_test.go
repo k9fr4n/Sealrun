@@ -814,6 +814,8 @@ var refHeartbeatFields = map[string]bool{
 	"capabilities": true, "sent_at": true,
 	// Issue #44 amendment H.
 	"trust_bundle_versions": true,
+	// Issue #45 amendment H.
+	"revocation_versions": true,
 }
 
 var refTrustBundleVersionFields = map[string]bool{
@@ -862,7 +864,21 @@ func (s *refServer) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	} else {
 		tbvOK = false
 	}
-	if proto != "1" || !catOK || catVersion < 0 || !tbvOK {
+	// Amendment H (issue #45): revocation_versions is a
+	// required exact five-role unsigned object, same shape.
+	rvFields, rvOK := refStrictObject(fields["revocation_versions"], refTrustBundleVersionFields)
+	if rvOK && len(rvFields) == len(refTrustBundleVersionFields) {
+		for _, name := range []string{"catalogue", "job_signing", "operator", "update", "ca"} {
+			v, ok := refIntField(rvFields[name])
+			if !ok || v < 0 {
+				rvOK = false
+				break
+			}
+		}
+	} else {
+		rvOK = false
+	}
+	if proto != "1" || !catOK || catVersion < 0 || !tbvOK || !rvOK {
 		s.noteRequest(r.Method, "/v1/heartbeat", machineID, http.StatusBadRequest)
 		s.writeError(w, http.StatusBadRequest, "job_invalid", "malformed heartbeat")
 		return

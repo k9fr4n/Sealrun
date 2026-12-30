@@ -202,6 +202,8 @@ the SCM dispatcher, never assumed from arguments.
   policy.yaml.example    shipped example, refreshed on upgrade
   operator-trust.json.example  shipped example, refreshed on upgrade
   update-trust.json.example    shipped example, refreshed on upgrade
+  revocations-emergency.json   agent emergency revocations, administrator-owned (provisioned, issue #45)
+  revocations-emergency.json.example  shipped example, refreshed on upgrade
   trust\                 bootstrap trust anchors, administrator-owned, agent read-only
   state\                 agent state, agent Modify; including:
     identity\  enrolment\          machine identity and enrolment material
@@ -212,8 +214,11 @@ the SCM dispatcher, never assumed from arguments.
   helper\                helper-only tree, SYSTEM + Administrators only
     allowlist.json       helper allowlist (provisioned)
     operator-trust.json  helper's own operator anchor copy (provisioned)
+    revocations-operator.json  helper mirrored operator revocation list (provisioned ceremony copy, issue #45)
+    revocations-emergency.json helper emergency revocations (provisioned, issue #45)
     allowlist.json.example          shipped example, refreshed on upgrade
     operator-trust.json.example     shipped example, refreshed on upgrade
+    revocations-emergency.json.example  shipped example, refreshed on upgrade
     state\               helper replay/nonce state and audit
       state.json         seeded exact bytes only if absent, never overwritten
       audit.log          helper audit JSONL (inside helper state)
@@ -239,7 +244,8 @@ ACEs, which is precisely the intended access.
 | `sealrun.exe` | inherited from the install directory (no explicit DACL) |
 | `sealrun-helper.exe` | protected: `SY` Full; `BA` Full; agent and `BU` have no ACE |
 | `%ProgramData%\Sealrun\` | `SY` Full `(OI)(CI)`; `BA` Full `(OI)(CI)`; agent traverse-only this folder (mask `0x001000A0`, no inheritance) |
-| `config.yaml`, `policy.yaml`, `operator-trust.json`, `update-trust.json` (provisioned) | `SY` Full; `BA` Full; agent `FILE_GENERIC_READ` only (set by the documented `icacls` steps) |
+| `config.yaml`, `policy.yaml`, `operator-trust.json`, `update-trust.json`, `revocations-emergency.json` (provisioned) | `SY` Full; `BA` Full; agent `FILE_GENERIC_READ` only (set by the documented `icacls` steps) |
+| `helper\revocations-emergency.json`, `helper\revocations-operator.json` (provisioned, issue #45) | `SY` Full; `BA` Full; agent no ACE (set by the documented `icacls` steps) |
 | `*.example` at the root | `SY` Full; `BA` Full; agent `FILE_GENERIC_READ`; `BU` no ACE |
 | `trust\` and its files | `SY` Full `(OI)(CI)`; `BA` Full `(OI)(CI)`; agent ReadAndExecute `(OI)(CI)` |
 | `state\` and below (incl. `catalogue.json`, `audit.log`) | `SY` Full `(OI)(CI)`; `BA` Full `(OI)(CI)`; agent Modify `(OI)(CI)` (mask `0x001301BF`: read, write, execute, delete; not change-permissions, not take-ownership) |
@@ -425,6 +431,8 @@ identity are valid.
    icacls "$env:ProgramData\Sealrun\operator-trust.json" /setowner "*S-1-5-32-544"
    icacls "$env:ProgramData\Sealrun\update-trust.json" /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" "*S-1-5-80-787705517-2111034572-353041054-934407914-43127423:R"
    icacls "$env:ProgramData\Sealrun\update-trust.json" /setowner "*S-1-5-32-544"
+   icacls "$env:ProgramData\Sealrun\revocations-emergency.json" /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" "*S-1-5-80-787705517-2111034572-353041054-934407914-43127423:R"
+   icacls "$env:ProgramData\Sealrun\revocations-emergency.json" /setowner "*S-1-5-32-544"
    ```
 
    Helper-owned files (no agent ACE):
@@ -434,6 +442,10 @@ identity are valid.
    icacls "$env:ProgramData\Sealrun\helper\allowlist.json" /setowner "*S-1-5-32-544"
    icacls "$env:ProgramData\Sealrun\helper\operator-trust.json" /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F"
    icacls "$env:ProgramData\Sealrun\helper\operator-trust.json" /setowner "*S-1-5-32-544"
+   icacls "$env:ProgramData\Sealrun\helper\revocations-emergency.json" /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F"
+   icacls "$env:ProgramData\Sealrun\helper\revocations-emergency.json" /setowner "*S-1-5-32-544"
+   icacls "$env:ProgramData\Sealrun\helper\revocations-operator.json" /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F"
+   icacls "$env:ProgramData\Sealrun\helper\revocations-operator.json" /setowner "*S-1-5-32-544"
    ```
 
    The smoke test provisions exactly this way and

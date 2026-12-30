@@ -252,6 +252,19 @@ type Deps struct {
 	// practice production registries implement no sensitive
 	// command, so step 9 refuses first). Tests supply a fake.
 	SensitiveNext operatorauth.NextStage
+	// RevocationRevoked, when set, reports whether a role
+	// anchor key is revoked by signed list or emergency file
+	// (issue #45 amendment J). Nil keeps the merged
+	// behaviour (no list checks).
+	RevocationRevoked func(role, keyID string) bool
+	// SensitiveFresh, when set, gates sensitive dispatch:
+	// every depended-on role must be revocation-fresh. The
+	// check runs after operator verification and before
+	// reservation. Nil keeps the merged behaviour.
+	SensitiveFresh func() bool
+	// ReadOnlyFresh, when set, gates read-only admission
+	// inside the 7-day grace bound. Nil keeps merged.
+	ReadOnlyFresh func() bool
 }
 
 // Poller polls GET /v1/jobs, verifies each batch sequentially in
@@ -286,6 +299,9 @@ type Poller struct {
 	operatorAnchorLoader func() *operatorauth.AnchorStore
 	operatorReplay       *operatorauth.ReplayStore
 	sensitiveNext        operatorauth.NextStage
+	revocationRevoked    func(role, keyID string) bool
+	sensitiveFresh       func() bool
+	readOnlyFresh        func() bool
 
 	jitterRand io.Reader
 	// minInterval is the poll floor across all triggers
@@ -455,6 +471,9 @@ func NewPoller(deps Deps) (*Poller, error) {
 		operatorAnchorLoader: deps.OperatorAnchorLoader,
 		operatorReplay:       deps.OperatorReplay,
 		sensitiveNext:        deps.SensitiveNext,
+		revocationRevoked:    deps.RevocationRevoked,
+		sensitiveFresh:       deps.SensitiveFresh,
+		readOnlyFresh:        deps.ReadOnlyFresh,
 	}
 	p.status.JobsRejected = map[string]uint64{}
 	p.status.SensitiveRefusals = map[string]uint64{}

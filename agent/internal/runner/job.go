@@ -29,6 +29,10 @@ type JobRequest struct {
 	JobID      string
 	CommandID  string
 	Parameters json.RawMessage
+	// SignerKeyID is the verified job-signing keyid from
+	// admission (execution-start revocation check, issue
+	// #45). Empty skips the job-signing half of the check.
+	SignerKeyID string
 	// TimeoutCap is the verified job's effective timeout from
 	// job retrieval (which already folds in any
 	// requested_timeout_seconds shortening, a shortening that
@@ -171,7 +175,11 @@ func (r *Runner) RunJob(ctx context.Context, req JobRequest) JobOutcome {
 			return rejected(rejection.CodeCatalogueInvalid)
 		}
 	}
-	cat, verifyErr := catalogue.VerifyAndAcceptWithVerified(envelopeBytes, trustStore, r.cfg.StateDir)
+	var revokedFn func(keyID string) bool
+	if r.cfg.RevocationRevoked != nil {
+		revokedFn = func(keyID string) bool { return r.cfg.RevocationRevoked("catalogue", keyID) }
+	}
+	cat, verifyErr := catalogue.VerifyAndAcceptWithVerifiedRevoked(envelopeBytes, trustStore, r.cfg.StateDir, revokedFn)
 	if verifyErr != nil {
 		code := rejection.CodeOf(verifyErr)
 		switch code {
@@ -180,7 +188,8 @@ func (r *Runner) RunJob(ctx context.Context, req JobRequest) JobOutcome {
 			rejection.CodeTrustStoreInvalid,
 			rejection.CodeCatalogueStateInvalid,
 			rejection.CodeCatalogueSignatureInvalid,
-			rejection.CodeCatalogueUnknownKey:
+			rejection.CodeCatalogueUnknownKey,
+			rejection.CodeTrustAnchorRevoked:
 			return rejectedUnverified(code)
 		case rejection.CodeCatalogueRollback:
 			if cat != nil {
@@ -193,6 +202,23 @@ func (r *Runner) RunJob(ctx context.Context, req JobRequest) JobOutcome {
 	}
 	verifiedVersion = cat.Version
 	verifiedSigner = cat.SignerKeyID
+
+	// Execution-start revocation re-check (issue #45): a job
+	// admitted before a revocation and started after it is
+	// treated as not admitted. The catalogue signer is the
+	// recorded signer of the installed catalogue verified
+	// above; the job-signing signer is the admission one.
+	if r.cfg.RevocationRevoked != nil {
+		if req.SignerKeyID != "" && r.cfg.RevocationRevoked("job-signing", req.SignerKeyID) {
+			return rejected(rejection.CodeTrustAnchorRevoked)
+		}
+		if r.cfg.RevocationRevoked("catalogue", cat.SignerKeyID) {
+			return rejected(rejection.CodeTrustAnchorRevoked)
+		}
+	}
+	if r.cfg.ReadOnlyOK != nil && !r.cfg.ReadOnlyOK() {
+		return rejected(rejection.CodeTrustStoreInvalid)
+	}
 
 	// Stage 3: declared in the verified catalogue?
 	catCmd, ok := cat.Lookup(req.CommandID)

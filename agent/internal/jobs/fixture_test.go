@@ -596,6 +596,10 @@ type env struct {
 	// Issue #44 grace providers; nil keeps merged behaviour.
 	jobSigningProvider    func() []JobSigningKey
 	catalogueAnchorWindow func(keyID string) (AnchorWindow, bool)
+	// Issue #45 revocation hooks; nil keeps merged behaviour.
+	revocationRevoked func(role, keyID string) bool
+	sensitiveFresh    func() bool
+	readOnlyFresh     func() bool
 }
 
 const testNowText = "2026-12-29T10:05:00Z"
@@ -763,6 +767,9 @@ func (e *env) buildPollerClient(t *testing.T, client *transport.Client) *Poller 
 		OperatorAnchorLoader:  e.operatorAnchorLoader,
 		OperatorReplay:        e.operatorReplay,
 		SensitiveNext:         e.sensitiveNext,
+		RevocationRevoked:     e.revocationRevoked,
+		SensitiveFresh:        e.sensitiveFresh,
+		ReadOnlyFresh:         e.readOnlyFresh,
 	})
 	if err != nil {
 		t.Fatal(err)

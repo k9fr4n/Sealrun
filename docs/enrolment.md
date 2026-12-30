@@ -32,7 +32,7 @@ service account). Wire format: [`spec/protocol/`](../spec/protocol/README.md)
 ## Command
 
 ```text
-sealrun enrol (--token-file PATH | --token-stdin) [--config PATH] [--state-dir PATH] [--force-reenrol]
+sealrun enrol (--token-file PATH | --token-stdin) [--config PATH] [--state-dir PATH] [--force-reenrol [--fresh-key]]
 ```
 
 - Exactly one of `--token-file` / `--token-stdin` is required;
@@ -158,6 +158,15 @@ sealrun enrol (--token-file PATH | --token-stdin) [--config PATH] [--state-dir P
   server's perspective and re-provisions everything; the old
   server-side machine record is orphaned and must be handled by
   the enrolment process server-side.
+- `--force-reenrol --fresh-key` (issue #45 amendment F) is the
+  terminal-state recovery for a revoked machine certificate:
+  it generates a **fresh identity key pair** presenting the same
+  `machine_id`, commits it through the identity generation
+  machinery (destroying the quarantined key, never an overlap),
+  records the revocation first-seen marker at enrolment
+  (amendment C), and clears the revocation terminal flag after
+  the fresh certificate commits. Without `--fresh-key` the
+  merged reuse behaviour above is unchanged.
 - An expired client certificate is likewise handled by
   `--force-reenrol` in phase 2 (renewal, rotation and
   CRL/OCSP revocation checking are phase 3).

@@ -142,6 +142,23 @@
           "default": {"description": "Server fault", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}}
         }
       }
+    },
+    "/v1/revocations": {
+      "get": {
+        "operationId": "revocations",
+        "summary": "Fetch signed revocation lists (server is courier only)",
+        "description": "Up to five DSSE revocation-list envelopes, one per role (ca, catalogue, operator, job-signing, update), each signed by a currently trusted key of its own role. Withholding a list is delay, never forgery; acceptance requires a locally trusted same-role signer, a monotonic list_version and the pinned freshness window. No conditional validators: 304 is a protocol violation for this endpoint.",
+        "security": [
+          {
+            "machineCertificate": []
+          }
+        ],
+        "responses": {
+          "200": {"description": "Revocation lists currently carried", "content": {"application/json": {"schema": {"$ref": "./schemas/revocations-response.json"}}}},
+          "404": {"description": "Revocation courier unsupported by this server; last accepted lists stay in force", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}},
+          "default": {"description": "Server fault", "content": {"application/json": {"schema": {"$ref": "./schemas/error.json"}}}}
+        }
+      }
     }
   },
   "components": {
@@ -155,7 +172,9 @@
       "OperatorAuthorisationEnvelope": {"$ref": "./schemas/operator-authorisation-envelope.json"},
       "OperatorAuthorisationPayload": {"$ref": "./schemas/operator-authorisation-payload.json"},
       "IdentityRotationProof": {"$ref": "./schemas/identity-rotation-proof.json"},
-      "TrustBundlePayload": {"$ref": "./schemas/trust-bundle-payload.json"}
+      "TrustBundlePayload": {"$ref": "./schemas/trust-bundle-payload.json"},
+      "RevocationListPayload": {"$ref": "./schemas/revocation-list-payload.json"},
+      "RevocationsResponse": {"$ref": "./schemas/revocations-response.json"}
     }
   }
 }

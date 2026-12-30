@@ -7,8 +7,10 @@
 //	   deadline bounds                         helper_rejected
 //	4  helper allowlist                        helper_rejected
 //	5  envelope strict decoding                operator_authorisation_invalid
-//	6  known non-revoked operator anchor       unknown_key / trust_anchor_revoked
+//	6  known operator anchor (window)          operator_authorisation_unknown_key
 //	7  Ed25519 signature over the PAE          operator_authorisation_invalid
+//	6b revoked (anchor flag, mirrored list,    trust_anchor_revoked
+//	   own emergency file — issue #45 J/D)
 //	8  payload strict decoding                 operator_authorisation_invalid
 //	9  binding incl. digest recomputed here
 //	   from typed parameters; operator_key_id
@@ -39,6 +41,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
 	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/k9fr4n/sealrun/agent/internal/revocation/verify"
 )
 
 // auditContext stages authenticated fields into audit entries.
@@ -157,14 +160,27 @@ func (s *Server) handle(acc acceptedConn) {
 		return
 	}
 	now := s.nowFn()
-	verified, failure := operatorauth.VerifyHelper(
+	// Helper revocation union (issue #45 amendment D): the
+	// mirrored operator list loaded at startup plus this
+	// invocation's own emergency file. A malformed helper
+	// emergency file refuses every sensitive operation.
+	emergencyEntries, emergencyMalformed := loadHelperEmergency(s.cfg.RevocationEmergencyPath)
+	if emergencyMalformed {
+		s.refuse(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID, acceptAt)
+		return
+	}
+	emergencySet := verify.EmergencyEntrySet(emergencyEntries, verify.RoleOperator)
+	revokedCheck := func(keyID string) bool {
+		return s.mirrorSet.KeyRevoked(keyID) || emergencySet.KeyRevoked(keyID)
+	}
+	verified, failure := operatorauth.VerifyHelperWithRevocation(
 		req.OperatorAuthorisation, s.anchors, operatorauth.HelperBinding{
 			MachineID:        req.MachineID,
 			JobID:            req.JobID,
 			CommandID:        req.CommandID,
 			ParametersSHA256: recomputed,
 			CatalogueVersion: req.CatalogueVersion,
-		}, now)
+		}, now, revokedCheck)
 	if failure != nil {
 		code := failure.Code
 		if !helperipc.EmittableReasonCode(code) {

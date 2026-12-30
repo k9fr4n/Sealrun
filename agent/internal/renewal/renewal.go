@@ -30,6 +30,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -78,6 +79,17 @@ type Config struct {
 	Now         func() time.Time
 	BackoffRand io.Reader
 	JitterRand  io.Reader
+	// RevocationGuard, when set, reports whether a
+	// certificate serial (canonical) + machine_id is
+	// revoked (issue #45 amendment F). Nil disables it.
+	RevocationGuard func(serialCanon, machineID string) bool
+	// OnOwnRevoked, when set, is invoked when the guard
+	// finds the active certificate revoked (terminal
+	// transition owned by the revocation store wiring).
+	OnOwnRevoked func()
+	// SerialGate, when set, is installed in the candidate
+	// proof client (issue #45 amendment E).
+	SerialGate *transport.SerialRevocationGate
 }
 
 // Manager is the renewal loop state. Construct with
@@ -108,6 +120,10 @@ type Manager struct {
 	// commit-order steps.
 	hookAfterCandidateWrite func() error
 	hookAfterCommit         func() error
+
+	revocationGuard func(serialCanon, machineID string) bool
+	onOwnRevoked    func()
+	serialGate      *transport.SerialRevocationGate
 }
 
 // NewManager builds a renewal manager.
@@ -157,6 +173,10 @@ func NewManager(cfg Config) (*Manager, error) {
 		backoff:    backoff,
 		jitterRand: jitterRand,
 		startedAt:  nowFn(),
+
+		revocationGuard: cfg.RevocationGuard,
+		onOwnRevoked:    cfg.OnOwnRevoked,
+		serialGate:      cfg.SerialGate,
 	}
 	m.nextAttempt.Store(time.Time{})
 	return m, nil
@@ -292,6 +312,19 @@ func (m *Manager) attempt(ctx context.Context, gen identity.Generation, now time
 	start := time.Now()
 	durationMs := func() int64 { return time.Since(start).Milliseconds() }
 	oldID := gen.Identity
+	// Revocation guard before any renewal attempt (issue
+	// #45 amendment F): a revoked active certificate enters
+	// the terminal state instead of renewing — renewal must
+	// never launder a revoked identity.
+	if m.revocationGuard != nil && gen.Certificate != nil &&
+		m.revocationGuard(canonicalSerialOf(gen.Certificate.SerialNumber), oldID.MachineID) {
+		m.logLine("certificate_renewal refused (certificate_revoked); terminal state")
+		if m.onOwnRevoked != nil {
+			m.onOwnRevoked()
+		}
+		m.stopped.Store(true)
+		return false, 0
+	}
 	newPub, newPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		m.logLine("certificate_renewal rejected (identity_invalid)")
@@ -389,7 +422,7 @@ func (m *Manager) attempt(ctx context.Context, gen identity.Generation, now time
 		return rollback(rejection.CodeServerUntrusted)
 	}
 	candidateMaterial := m.candidateMaterial(gen, newPriv, newPub, leaf, pool)
-	candidateClient, err := transport.NewClient(m.cfg, candidateMaterial)
+	candidateClient, err := transport.NewClientWithGate(m.cfg, candidateMaterial, m.serialGate)
 	if err != nil {
 		return rollback(rejection.CodeIdentityInvalid)
 	}
@@ -417,6 +450,12 @@ func (m *Manager) attempt(ctx context.Context, gen identity.Generation, now time
 	retireAfter := gen.CertNotAfter
 	if swapRetire := now.Add(retirementWindow); swapRetire.Before(retireAfter) {
 		retireAfter = swapRetire
+	}
+	// Revocation guard again before commit (amendment F):
+	// a renewed certificate already named by the ca list or
+	// the emergency file is never committed.
+	if m.revocationGuard != nil && m.revocationGuard(canonicalSerialOf(leaf.SerialNumber), oldID.MachineID) {
+		return rollback(rejection.CodeCertificateRevoked)
 	}
 	prev := gen.Number
 	cur := identity.CurrentFor(candidateN, newKeyID, leaf, keyPEM, canonicalCertPEM([]*x509.Certificate{leaf}), chainPEM, &prev, &retireAfter)
@@ -931,6 +970,27 @@ func strictString(raw json.RawMessage) (string, bool) {
 		return "", false
 	}
 	return s, true
+}
+
+// canonicalSerialOf renders a serial in the pinned
+// canonical form (minimal big-endian hex, zero as "00").
+func canonicalSerialOf(n *big.Int) string {
+	if n == nil {
+		return "00"
+	}
+	b := n.Bytes()
+	for len(b) > 0 && b[0] == 0 {
+		b = b[1:]
+	}
+	if len(b) == 0 {
+		return "00"
+	}
+	const hexdigits = "0123456789abcdef"
+	out := make([]byte, 0, len(b)*2)
+	for _, c := range b {
+		out = append(out, hexdigits[c>>4], hexdigits[c&0x0f])
+	}
+	return string(out)
 }
 
 func parseUTCText(s string) (time.Time, bool) {

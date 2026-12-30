@@ -374,6 +374,27 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 	if !ed25519.Verify(jobKey.PublicKey, pae(env.payloadType, env.payload), env.signature) {
 		return reject(rejection.CodeJobSignatureInvalid, 3)
 	}
+	// Amendment J insertion points, after signature-invalid:
+	// revoked job-signing key, then revoked catalogue signer
+	// of the batch-start snapshot (re-checked at step 8 if a
+	// sync recapture changed the snapshot). Unknown and
+	// signature-invalid already won above; revoked now beats
+	// expiry, policy, parameters and every later check.
+	if p.revocationRevoked != nil {
+		if p.revocationRevoked("job-signing", jobKey.KeyID) {
+			r := reject(rejection.CodeTrustAnchorRevoked, 4)
+			r.job.SignerKeyID = jobKey.KeyID
+			r.jobKey = *jobKey
+			return r
+		}
+		if snap0 := bs.snapshot; snap0 != nil && snap0.Catalogue != nil && snap0.SignerKeyID != "" &&
+			p.revocationRevoked("catalogue", snap0.SignerKeyID) {
+			r := reject(rejection.CodeTrustAnchorRevoked, 4)
+			r.job.SignerKeyID = jobKey.KeyID
+			r.jobKey = *jobKey
+			return r
+		}
+	}
 	// Step 4: payload strict decoding and field rules. The
 	// payload is authenticated from here on; unauthenticated
 	// identifiers are still never written for this step.
@@ -446,6 +467,16 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		}
 	}
 	v.catVersion = snap.Version
+	// Amendment J re-check with the final (possibly
+	// recaptured) snapshot signer, before declaration and
+	// before the 72-hour grace: revocation always wins over
+	// grace, and a revoked key never enters grace.
+	if p.revocationRevoked != nil && snap.SignerKeyID != "" &&
+		p.revocationRevoked("catalogue", snap.SignerKeyID) {
+		r := reject(rejection.CodeTrustAnchorRevoked, 8)
+		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+		return r
+	}
 	catCmd, declared := snap.Catalogue.Lookup(payload.CommandID)
 	if !declared {
 		r := reject(rejection.CodeCommandNotInCatalogue, 8)
@@ -629,6 +660,15 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 			return r
 		}
 	}
+	// Read-only revocation freshness (issue #45): past the
+	// 7-day grace (or corrupt/malformed-emergency state) no
+	// new read-only work is admitted. Sensitive jobs are
+	// gated separately after operator verification below.
+	if catCmd.Risk != "sensitive" && p.readOnlyFresh != nil && !p.readOnlyFresh() {
+		r := reject(rejection.CodeTrustStoreInvalid, 12)
+		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+		return r
+	}
 	// Step 13: authorisation presence. Read-only with an
 	// authorisation is a mismatch (never silently ignored);
 	// sensitive without one is missing. Null already failed
@@ -656,9 +696,32 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 			JobIssuedAt:         payload.IssuedAt,
 			JobExpiresAt:        payload.ExpiresAt,
 		}
-		verified, failure := operatorauth.VerifyAndReserve(
-			payload.OperatorAuthorisation, bs.anchorsFor(p), p.operatorReplay, binding, now)
+		var opRevoked func(keyID string) bool
+		if p.revocationRevoked != nil {
+			opRevoked = func(keyID string) bool { return p.revocationRevoked("operator", keyID) }
+		}
+		verified, failure := operatorauth.VerifyWithRevocation(
+			payload.OperatorAuthorisation, bs.anchorsFor(p), binding, now, opRevoked)
 		if failure != nil {
+			r := reject(failure.Code, 14)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			r.detail = failure.Detail
+			r.opKeyID = failure.OperatorKeyID
+			return r
+		}
+		// Sensitive freshness gate (issue #45 amendment J/D):
+		// after operator verification (revoked already won
+		// inside it) and before reservation burns the
+		// authorisation, every depended-on role must be
+		// revocation-fresh; the job is never dispatched to
+		// the helper on stale data.
+		if p.sensitiveFresh != nil && !p.sensitiveFresh() {
+			r := reject(rejection.CodeTrustStoreInvalid, 14)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			r.opKeyID = verified.KeyID
+			return r
+		}
+		if failure := operatorauth.ReserveVerified(verified, p.operatorReplay, now); failure != nil {
 			r := reject(failure.Code, 14)
 			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 			r.detail = failure.Detail

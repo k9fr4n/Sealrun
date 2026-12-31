@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"category\":\"security\",\"limit\":5,\"include_titles\":false}")

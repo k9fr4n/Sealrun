@@ -107,6 +107,7 @@ func TestHeartbeatPayloadGoldenFields(t *testing.T) {
 		"command.storage.volumes.v1",
 		"command.system.info.v1",
 		"command.system.resources.v1",
+		"command.updates.pending.v1",
 		"heartbeat.v1",
 		"platform." + runtime.GOOS,
 		"renewal.v1",

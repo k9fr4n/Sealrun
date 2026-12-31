@@ -411,6 +411,12 @@ jobs:
           fuzz_one agent/internal/commands/softwareinventory FuzzParseInstallDate
           fuzz_one agent/internal/commands/softwareinventory FuzzSoftwareParams
           fuzz_one agent/internal/commands/softwareinventory FuzzSoftwareCursor
+          fuzz_one agent/internal/commands/updatespending FuzzParseDebianStream
+          fuzz_one agent/internal/commands/updatespending FuzzDebianCompare
+          fuzz_one agent/internal/commands/updatespending FuzzOADate
+          fuzz_one agent/internal/commands/updatespending FuzzFormatUpdateID
+          fuzz_one agent/internal/commands/updatespending FuzzUpdatesParams
+          fuzz_one agent/internal/commands/updatespending FuzzUpdatesCursor
           fuzz_one agent/internal/transport FuzzCommandCapabilities
           fuzz_one agent/internal/jobs FuzzJobEnvelopeDecode
           fuzz_one agent/internal/jobs FuzzJobBatchDecode

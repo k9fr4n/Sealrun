@@ -12,6 +12,7 @@ const (
 	ServiceStatusCommandID     = "service.status"
 	ProcessListCommandID       = "process.list"
 	SoftwareInventoryCommandID = "software.inventory"
+	UpdatesPendingCommandID    = "updates.pending"
 )
 
 func systemResourcesContract() Contract {
@@ -199,6 +200,40 @@ func softwareInventoryContract() Contract {
 			"limit":                 json.RawMessage(`100`),
 			"cursor":                json.RawMessage(`""`),
 			"include_install_paths": json.RawMessage(`false`),
+		},
+	}
+}
+
+func updatesPendingContract() Contract {
+	minimum, maximum := 1.0, 500.0
+	maxCursorLength := 512
+	return Contract{
+		ID:                  UpdatesPendingCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskReadOnly,
+		DataSensitivity:     SensitivityOperational,
+		Platforms:           []string{"linux", "windows"},
+		TimeoutCapSeconds:   60,
+		OutputCapBytes:      262144,
+		RateIntervalSeconds: 300,
+		Parameters: Schema{
+			Type: "object",
+			Properties: map[string]Property{
+				"category": {Type: "string", Enum: []json.RawMessage{
+					json.RawMessage(`"all"`), json.RawMessage(`"security"`),
+					json.RawMessage(`"critical"`), json.RawMessage(`"other"`),
+				}},
+				"limit":          {Type: "integer", Minimum: &minimum, Maximum: &maximum},
+				"cursor":         {Type: "string", MaxLength: &maxCursorLength},
+				"include_titles": {Type: "boolean"},
+			},
+			Required: []string{},
+		},
+		Defaults: map[string]json.RawMessage{
+			"category":       json.RawMessage(`"all"`),
+			"limit":          json.RawMessage(`100`),
+			"cursor":         json.RawMessage(`""`),
+			"include_titles": json.RawMessage(`true`),
 		},
 	}
 }

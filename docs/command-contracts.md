@@ -3,8 +3,8 @@
 The contracts every phase 4A command consumes. The binary implements
 `system.info`, `service.restart`, and the inventory commands
 `system.resources`, `storage.volumes`, `network.interfaces`,
-`service.list`, `service.status`, `process.list` and
-`software.inventory`; no
+`service.list`, `service.status`, `process.list`,
+`software.inventory` and `updates.pending`; no
 `operate` command exists outside test code.
 
 ## Three independent gates
@@ -32,8 +32,9 @@ and authorises nothing.
 | `service.status` | 1 | `read-only` | `operational` | none | 10 s | 16 KiB | 10 s |
 | `process.list` | 1 | `read-only` | `sensitive-data` | none | 15 s | 128 KiB | 30 s |
 | `software.inventory` | 1 | `read-only` | `sensitive-data` | none | 60 s | 256 KiB | 300 s |
+| `updates.pending` | 1 | `read-only` | `operational` | none | 60 s | 256 KiB | 300 s |
 
-All nine run on Linux and Windows. Dispatch of `service.restart` stays
+All ten run on Linux and Windows. Dispatch of `service.restart` stays
 additionally bounded by the helper IPC deadline. The registry is
 compiled in and immutable.
 
@@ -120,8 +121,10 @@ existing capabilities are kept, plus `platform.linux` or
 on the running platform — including `command.system.resources.v1`,
 `command.storage.volumes.v1`, `command.network.interfaces.v1`,
 `command.service.list.v1`, `command.service.status.v1`,
-`command.process.list.v1` and `command.software.inventory.v1` on
+`command.process.list.v1`, `command.software.inventory.v1`
+and `command.updates.pending.v1` on
 both platforms. The software capability claims no RPM
+coverage and the updates capability claims no dnf
 coverage; coverage is reported per result through the
 partial rules. Catalogue and
 policy do not change the list.
@@ -986,6 +989,193 @@ per-user, Store, portable and language-package software is
 invisible everywhere, and RPM software is invisible until
 a reader is proven and re-pinned.
 
+### `updates.pending`
+
+Which updates this machine already knows are pending,
+how serious they are, how old that knowledge is, and
+whether a reboot is pending — in one bounded, cache-honest
+read. Plainly: **nothing is refreshed, downloaded,
+installed, accepted or scheduled; no update scan is forced
+beyond the one read-only local search on Windows; no
+shell, package-manager process, helper operation or
+privilege escalation exists in its code path**. On Windows
+the unprivileged agent puts the Windows Update Agent
+searcher offline (`Online=false`, the documented local-
+state search) and searches with the fixed criteria
+`(IsInstalled=0 and IsHidden=0)`; if activation or search
+is denied, the result is `source: "windows_update"` with
+`items: null`, never an empty list. On Linux it reads the
+dpkg status file and the enumerated apt lists cache
+directly and compares Debian versions in-process: a
+package is pending exactly when a candidate from the
+parsed lists compares strictly greater than the installed
+version. That is **cache-state pending, not
+installability** — holds, pins and preferences are neither
+read nor applied, so a held package still reports pending
+when the versions say so. The dnf/rpmdb formats (SQLite
+and Berkeley DB) have no standard-library reader, so dnf
+is claim-none: presence of cache evidence (stat-only)
+selects `source: "dnf"` with `items: null` and
+`source_unavailable`, never a fabricated zero.
+
+The command is `operational` sensitivity with **no gated
+fields**: the default v2 ceiling (and a v1 policy, whose
+defaults apply) admits it when `updates.pending` is named
+exactly in `allowed_commands`; a `public-machine` ceiling
+refuses with `policy_data_not_allowed`. A format 1
+catalogue cannot declare it (`catalogue_invalid`). It
+needs no operator authorisation; one attached to the job
+is refused (`operator_authorisation_mismatch`). The
+merged audit schema is unchanged — command, outcome,
+reason code, parameter names and hash, duration — and
+carries no item count, partial flag, source enum, titles,
+package names or update identifiers beyond that schema.
+Rate limit is 300 s refill, burst 5, plus the global
+hourly cap; at most one collection runs at a time.
+
+#### `updates.pending` parameters
+
+| Parameter | Default | Range / vocabulary |
+|---|---|---|
+| `category` | `"all"` | one of `all`, `security`, `critical`, `other`; case-sensitive, no list form; anything else is `parameters_invalid` |
+| `limit` | `100` | integer 1..500 |
+| `cursor` | `""` (absent) | opaque string of at most 512 characters minted by a previous page with the same effective `category` and `include_titles`; checked before any backend read. `null` is not accepted in schema 1 (merged precedent) |
+| `include_titles` | `true` | boolean; when `false`, every `title` is `null` with no entry and no title is read into the result at all |
+
+No other parameter exists — in particular no refresh,
+download, install, source, package or severity parameter;
+sending one is `parameters_invalid`.
+
+#### `updates.pending` result
+
+The envelope plus `source`, `cache_updated_at`,
+`cache_age_seconds`, `reboot_pending`, `items` and
+`page`. `collected_at` is the moment collection started.
+`source` is `windows_update`, `apt`, `dnf` or `unknown`;
+`unknown` (no enumerated source could be identified or
+read) carries `items: null` — never `[]` — with
+`partial: true` and `unavailable` naming `items`. An empty
+`items` array means the source was read and states no
+pending update under the requested category; the two are
+never conflated. `cache_updated_at` is the newest mtime
+among apt lists files actually parsed to completion
+(Windows states no last-search time through any COM
+accessor on the supported interfaces, and dnf parses
+nothing, so both report `null` plus
+`{field: "cache_updated_at", reason: "source_unavailable"}`);
+`cache_age_seconds` is `collected_at − cache_updated_at`
+clamped at 0, and `null` exactly when `cache_updated_at`
+is `null`. `reboot_pending` is `true`/`false`/`null`:
+Windows from the enumerated registry checks (CBS
+`RebootPending` key, WindowsUpdate `RebootRequired` key,
+non-empty `PendingFileRenameOperations` value — present
+anywhere is `true`, all readable-and-absent is `false`,
+any unreadable without a positive is `null` plus an
+entry); Linux from the marker files
+`/var/run/reboot-required` and `/run/reboot-required`
+(present is `true`, both absent is `false`, other stat
+failures are `null` plus an entry). `page` follows the
+merged pagination semantics: `truncated` is true exactly
+when more pages remain; the separate internal-collection
+cap is signalled through `unavailable`
+`{field: "items", reason: "truncated"}` plus `partial`
+before pagination (merged-semantics deviation from the
+issue's literal `page.truncated` cap wording).
+
+Each item has exactly ten fields: `update_id` (Windows
+`guid:revision` lowercase; apt/dnf the package name;
+empty or over 256 bytes is dropped with
+`{field: "items", reason: "invalid_source_data"}`, never
+truncated into a colliding id), `title` (Windows only,
+≤512 bytes truncated on a UTF-8 boundary with
+`{field: "items.title", reason: "truncated"}`; apt/dnf
+always `null` with no entry, and `null` with no entry for
+every source when `include_titles` is `false`),
+`category` (`security`/`critical`/`other`: Windows from
+the well-known Security/Critical category GUIDs or any
+MSRC severity present, then critical GUID/name, else
+other; apt `security` only from a `-security` suite
+pocket in the lists filename, else `other`), `severity`
+(`critical`/`high`/`medium`/`low`/`none`/`unknown`:
+Windows MSRC mapping case-insensitively, absent is
+`unknown` never `none`; apt/dnf `unknown`),
+`package_name` / `installed_version` / `available_version`
+(apt/dnf only, ≤256 bytes truncated with the matching
+`items.<field>` truncated entry; Windows always `null`),
+`published_at` (Windows last-deployment-change time in
+UTC when stated, else `null`; apt/dnf `null` with
+aggregated `not_supported`), `reboot_required` (Windows
+per-update `InstallationBehavior` mapping — never is
+`false`, always/can-request is `true`, otherwise `null`;
+apt/dnf `null` with aggregated `not_supported`), and
+`source` (same enum as the top level).
+
+Filtering by `category` happens first, then the pinned
+order (category rank security→critical→other, severity
+rank critical→high→medium→low→none→unknown, then
+`update_id` bytewise), then the 5000-item internal cap
+(first 5000 in that order), then pagination. Duplicate
+`update_id`s collapse to the first in source order, with
+`{field: "items", reason: "invalid_source_data"}` when
+duplicates disagree on any field. The cursor encodes the
+last returned ordering tuple bound to category and title
+flags (offset+hash fallback beyond the 512-char ceiling,
+as in `software.inventory`), is pre-validated before any
+backend read, and is a position in a live source, not a
+snapshot.
+
+Deadline behaviour (deviation from `software.inventory`'s
+wholesale precedent, per this issue's S9): the command
+derives an internal collection deadline from the job
+deadline — the parent expiry minus a render reserve
+(10% of the remaining time, clamped to 5 ms…5 s and at
+most half the remainder) — and the backend receives that
+internal context. When the internal deadline strikes
+after a source was determined, the backend returns its
+well-formed partial (source-known, collected-so-far items
+or `items: null`) with `{field: "items", reason:
+"timeout"}`, and the command renders that partial while
+the parent deadline is still ahead, so the runner accepts
+it; only a deadline before source determination, a
+partial that itself exceeds the cap, or expiry of the
+parent deadline itself is the wholesale
+`execution_timeout` refusal — the shared runner invariant
+(results produced past the job deadline are discarded) is
+unchanged. A synchronous Windows search cannot be
+cancelled mid-flight: the internal context is checked
+before it and the parent context after it. A search that
+returns after the internal deadline but before the parent
+deadline is still converted in full (item conversion is
+bounded by the parent context); only a search overrunning
+the parent deadline as well falls under the wholesale
+exception above.
+
+Platform sources (pinned): Windows creates
+`Microsoft.Update.Session` in-process
+(`CoCreateInstance`, CLSCTX in-proc), puts the searcher
+offline, and searches with the fixed criteria above;
+per update it reads only identity, title (when
+requested), MSRC severity, category IDs/names, the
+last-deployment-change time and installation reboot
+behavior, releasing every object deterministically on one
+locked OS thread. Nothing that downloads, installs,
+accepts a licence, hides an update or forces a scan is
+ever called. Linux reads `/var/lib/dpkg/status` (only
+`Package`/`Status`/`Version`/`Architecture` retained,
+only `install ok installed` packages) and enumerates
+`/var/lib/apt/lists/*_Packages[.gz]` only (≤64 files,
+≤16 MiB compressed per file, ≤64 MiB expanded in total,
+8 KiB lines, 64 KiB paragraphs, symlinks resolved only
+inside the lists directory; a torn or escaping file is
+skipped with `invalid_source_data` and does not count
+toward `cache_updated_at`). Candidate choice per
+(package, architecture) is the maximum version by Debian
+comparison, security origin winning ties. Absence of the
+lists evidence is `source: "apt"` with `items: null` and
+`source_unavailable`, never zero pending updates. dnf
+evidence is stat-only (`/var/cache/dnf` or `/var/lib/rpm`
+directory presence) and always claim-none in this build.
+
 ### Platform sources and matrix
 
 | Topic | Linux | Windows |
@@ -1005,6 +1195,7 @@ a reader is proven and re-pinned.
 | Interface counters / MTU | MTU from `net.Interface`; counters from `/sys/class/net/<name>/statistics/{rx,tx}_bytes`, strict unsigned decimal parsers; missing/unreadable degrades per field (`permission_denied` vs `source_unavailable`) | MTU from the adapter record; counters from `GetIfEntry2` (`MIB_IF_ROW2` InOctets/OutOctets, by interface LUID) with the struct pinned by size/offset assertions for amd64/arm64; a failed call degrades counters to `source_unavailable`, never fails the item. No ARP (`GetIpNetTable`), forward-table, TCP/UDP-table or WLAN API is referenced (proven by a symbol test); no cgo, WMI or PowerShell |
 | Service enumeration (`service.list` / `service.status`) | System bus `/run/dbus/system_bus_socket` (AUTH EXTERNAL, Hello), standard-library D-Bus wire client with a 16 MiB message cap enforced before allocation. List calls `Manager.ListUnits` + `Manager.ListUnitFiles` joined on the bare `.service` name (descriptions parsed and discarded); status calls `Manager.GetUnit` then `Properties.Get` for `ActiveState`, `SubState`, `UnitFileState`, `MainPID`, `ExecMainStatus`, `ActiveEnterTimestamp`, `InactiveEnterTimestamp` only. No other method is ever called | SCM opened with `SC_MANAGER_CONNECT \| SC_MANAGER_ENUMERATE_SERVICE` only; `EnumServicesStatusEx` restricted to `SERVICE_WIN32` + `SERVICE_STATE_ALL` with a buffer grown under a 4 MiB ceiling (buffer treated as untrusted: counts and pointers bounds-checked, display names validated for position and discarded). Each service is opened with `SERVICE_QUERY_STATUS \| SERVICE_QUERY_CONFIG` only, read via `QueryServiceStatusEx` + `QueryServiceConfig` plus a best-effort `QueryServiceConfig2` delayed-auto-start query; handles closed on every path, deadline checked between services. No start/stop/configure access is ever requested |
 | Service coverage limits | `.service` units only; at most 10000 collected entries | `SERVICE_WIN32` only (no drivers in schema 1); at most 10000 collected entries; `state_since` always `null`/`not_supported` |
+| Pending updates (`updates.pending`) | `/var/lib/dpkg/status` (installed `Package`/`Version`/`Architecture` retained) compared in-process against `/var/lib/apt/lists/*_Packages[.gz]` candidates (JSON-free bounded streaming, gzip via stdlib, ≤64 files / ≤16 MiB compressed each / ≤64 MiB expanded total, symlink-contained, security pockets by `-security` suite segment) with full Debian version comparison; `cache_updated_at` is the newest mtime among lists files parsed to completion. dnf is claim-none: stat-only evidence (`/var/cache/dnf`, `/var/lib/rpm`) selects `source: "dnf"` with `items: null`/`source_unavailable` because the rpmdb formats have no stdlib reader. Reboot marker stat'ed at `/var/run/reboot-required` and `/run/reboot-required` | Windows Update Agent COM in-proc session (`Microsoft.Update.Session`), searcher put **offline** (`Online=false`) before the fixed `(IsInstalled=0 and IsHidden=0)` search; per update only identity (`guid:revision`), title (when requested), MSRC severity, category IDs/names, last-deployment-change time and installation reboot behavior are read, every object released on one locked thread. No download/install/EULA/hide/refresh call exists. Reboot state from the three enumerated `KEY_READ` registry checks (CBS `RebootPending`, WindowsUpdate `RebootRequired`, `PendingFileRenameOperations`). No last-search-time accessor exists, so `cache_updated_at` is `null` with an entry |
 | Software enumeration (`software.inventory`) | `/var/lib/dpkg/status` only, streamed read-only under a 64 MiB cap; only `Package`/`Status`/`Version`/`Architecture` retained (case-insensitive names), only `install ok installed` reported; malformed paragraphs skipped with resync at the next blank line; at most 20000 items. RPM database directories are stat'ed for existence only (`/var/lib/rpm`, `/usr/lib/sysimage/rpm`) and never read — no stdlib BDB/SQLite reader exists, so RPM reports `source_unavailable` per the pinned rule | `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall` in the 64-bit and 32-bit views (`KEY_READ` + view flag only; 386 builds read the native view once), at most 10000 subkeys per view; queries only `DisplayName`, `Publisher`, `DisplayVersion`, `InstallDate`, `SystemComponent` (+ `InstallLocation` only when paths are requested and opted in) under an 8192-byte retained cap; architecture derived from the view and the agent binary architecture. No other key or value is ever queried; subkey names order the walk and are never emitted |
 | Process enumeration (`process.list`) | Numeric `/proc` entries; per process `stat` (identity, state, CPU ticks, start ticks) + `status` (`VmRSS`, `VmSize`, effective `Uid`) only, plus `cmdline` (8192-byte cap) only when requested and opted in; `/proc/stat` `btime` once; `/etc/passwd` (4 MiB, once) only when owners are requested and opted in. Tick-derived fields degrade `not_supported` (no pure-stdlib tick rate; see the command section) | Toolhelp32 snapshot (`TH32CS_SNAPPROCESS`, pid/parent/base name), then per process `PROCESS_QUERY_LIMITED_INFORMATION` only: `GetProcessTimes`, `GetProcessMemoryInfo` (working set), native VM-counters query (virtual size), token + `LookupAccountSid` only when owners are requested and opted in, native command-line query class (8192-byte cap; `not_supported` where unavailable) only when requested and opted in. No broader access mask, no target-memory read, no privilege |
 
@@ -1224,6 +1415,38 @@ allowed_commands:
 data:
   max_sensitivity: sensitive-data
   allow_install_paths: false   # true also allows include_install_paths requests
+```
+
+```json
+{
+  "id": "updates.pending",
+  "schema_version": 1,
+  "risk": "read-only",
+  "data_sensitivity": "operational",
+  "platforms": ["linux", "windows"],
+  "max_timeout_seconds": 60,
+  "max_output_bytes": 262144,
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "category": {"type": "string", "enum": ["all", "security", "critical", "other"]},
+      "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+      "cursor": {"type": "string", "max_length": 512},
+      "include_titles": {"type": "boolean"}
+    },
+    "required": [],
+    "additional_properties": false
+  }
+}
+```
+
+```yaml
+version: 2
+mode: read-only
+allowed_commands:
+  - updates.pending
+data:
+  max_sensitivity: operational   # the v2 default already admits this command
 ```
 
 A catalogue may only tighten these declarations (smaller timeout or

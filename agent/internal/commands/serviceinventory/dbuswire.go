@@ -256,8 +256,6 @@ func (r *dbusReader) align(alignment int) {
 	r.offset = dbusAlign(r.offset, alignment)
 }
 
-func (r *dbusReader) remaining() int { return len(r.body) - r.offset }
-
 func (r *dbusReader) readString() (string, error) {
 	r.align(4)
 	if r.offset+4 > len(r.body) {

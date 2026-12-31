@@ -54,14 +54,6 @@ func (c *recordingCaller) Call(ctx context.Context, destination, path, iface, me
 
 func (c *recordingCaller) Close() error { c.closed = true; return nil }
 
-func (c *recordingCaller) members() []string {
-	out := make([]string, 0, len(c.calls))
-	for _, call := range c.calls {
-		out = append(out, call.member)
-	}
-	return out
-}
-
 // wantPropertyIface pins the interface each property must be
 // read through: MainPID and ExecMainStatus live on the
 // Service interface; everything else on Unit.

@@ -406,6 +406,11 @@ jobs:
           fuzz_one agent/internal/commands/processlist FuzzParseBtime
           fuzz_one agent/internal/commands/processlist FuzzWindowsBuffers
           fuzz_one agent/internal/commands/processlist FuzzProcessParams
+          fuzz_one agent/internal/commands/softwareinventory FuzzParseDpkgStatus
+          fuzz_one agent/internal/commands/softwareinventory FuzzRegistryValueDecode
+          fuzz_one agent/internal/commands/softwareinventory FuzzParseInstallDate
+          fuzz_one agent/internal/commands/softwareinventory FuzzSoftwareParams
+          fuzz_one agent/internal/commands/softwareinventory FuzzSoftwareCursor
           fuzz_one agent/internal/transport FuzzCommandCapabilities
           fuzz_one agent/internal/jobs FuzzJobEnvelopeDecode
           fuzz_one agent/internal/jobs FuzzJobBatchDecode

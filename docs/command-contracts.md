@@ -3,7 +3,8 @@
 The contracts every phase 4A command consumes. The binary implements
 `system.info`, `service.restart`, and the inventory commands
 `system.resources`, `storage.volumes`, `network.interfaces`,
-`service.list`, `service.status` and `process.list`; no
+`service.list`, `service.status`, `process.list` and
+`software.inventory`; no
 `operate` command exists outside test code.
 
 ## Three independent gates
@@ -30,8 +31,9 @@ and authorises nothing.
 | `service.list` | 1 | `read-only` | `operational` | none | 15 s | 128 KiB | 30 s |
 | `service.status` | 1 | `read-only` | `operational` | none | 10 s | 16 KiB | 10 s |
 | `process.list` | 1 | `read-only` | `sensitive-data` | none | 15 s | 128 KiB | 30 s |
+| `software.inventory` | 1 | `read-only` | `sensitive-data` | none | 60 s | 256 KiB | 300 s |
 
-All eight run on Linux and Windows. Dispatch of `service.restart` stays
+All nine run on Linux and Windows. Dispatch of `service.restart` stays
 additionally bounded by the helper IPC deadline. The registry is
 compiled in and immutable.
 
@@ -117,9 +119,11 @@ existing capabilities are kept, plus `platform.linux` or
 `command.<id>.v<schema_version>` for each compiled command supported
 on the running platform — including `command.system.resources.v1`,
 `command.storage.volumes.v1`, `command.network.interfaces.v1`,
-`command.service.list.v1`, `command.service.status.v1` and
-`command.process.list.v1` on
-both platforms. Catalogue and
+`command.service.list.v1`, `command.service.status.v1`,
+`command.process.list.v1` and `command.software.inventory.v1` on
+both platforms. The software capability claims no RPM
+coverage; coverage is reported per result through the
+partial rules. Catalogue and
 policy do not change the list.
 Servers must ignore unknown capabilities. No hostname, address, OS
 string or policy content is sent. The server can tell which commands a
@@ -786,6 +790,202 @@ closed on every path; no privilege is enabled. Protected
 processes and other users' processes degrade per field
 under the partial rules.
 
+### `software.inventory`
+
+A bounded, read-only view of machine-wide registered
+software: on Windows the two machine-wide registry
+uninstall views, on Linux the installed dpkg packages in
+`/var/lib/dpkg/status`. Plainly: **nothing is installed,
+removed or repaired; no uninstall command or string, modify
+path, product code or GUID, registry subkey name, licence
+or activation data, maintainer address, per-user or Store
+software, portable binary, container image, or language
+package is ever read, returned, logged or audited, in any
+mode, under any policy opt-in; and no filesystem walk,
+package-manager execution, shell or helper access exists
+in its code path**. A full software list is a
+vulnerability roadmap for the machine, so the command is
+`sensitive-data`: a default local policy (data ceiling
+`operational`) refuses it outright with
+`policy_data_not_allowed`, a version 1 policy refuses it
+the same way, and a format 1 catalogue cannot declare it
+(`catalogue_invalid`). The command must be named exactly
+in `allowed_commands`, runs in the unprivileged agent,
+never contacts the helper, and needs no operator
+authorisation; one attached to the job is refused
+(`operator_authorisation_mismatch`). Audit entries carry
+the command, code, parameter names and the
+effective-parameter hash only — never a software name,
+publisher, version or path. The registry timeout is 60 s
+and the refill 300 s (burst 5, plus the global hourly
+cap): a full-table read a few times a day, not a polling
+loop. At most one execution runs at a time.
+
+The opt-in, in plain language: the base inventory needs
+the exact command allowance plus
+`data.max_sensitivity: sensitive-data`. Install paths
+additionally need `data.allow_install_paths: true`;
+asking for them without it refuses the whole job
+(`policy_data_not_allowed`) before any path is read —
+never a silently redacted result. With the flag off,
+`install_path` is `null` with no `unavailable` entry and
+no path value is queried. Enabling this command trusts
+every holder of the job-signing key with the machine's
+registered software list; enable it deliberately per
+machine class and leave paths off unless needed.
+
+#### `software.inventory` parameters
+
+| Parameter | Default | Range / vocabulary |
+|---|---|---|
+| `source` | `"all"` | one of `all`, `windows_registry`, `debian`, `rpm`; anything else is `parameters_invalid` |
+| `limit` | `100` | integer 1..500; floats, strings, zero, negatives and values above 500 are `parameters_invalid` |
+| `cursor` | `""` (absent) | opaque string of at most 512 characters minted by a previous page with the same effective `source` and `include_install_paths`; a cursor from another command, source or path setting, malformed or tampered, is `parameters_invalid`, and is checked before any backend read. `null` is not accepted in schema 1 (write `""` or omit) — the merged `service.list`/`process.list` precedent |
+| `include_install_paths` | `false` | boolean; non-boolean values are `parameters_invalid`, with no coercion |
+
+No other parameter exists: no name pattern, publisher
+filter, version constraint, architecture filter or
+installed-since window.
+
+Source-selection matrix (exact): on Windows, `all` and
+`windows_registry` read the registry source; `debian` and
+`rpm` succeed with `items: []`, `partial: true` and
+`[{field: "items", reason: "not_supported"}]`. On Linux,
+`all` reads the dpkg source plus the RPM rule below;
+`debian` reads dpkg only; `rpm` reads only the RPM rule;
+`windows_registry` returns the `not_supported` partial
+result. A source that exists but cannot be read at all
+contributes no items, sets `partial: true` with
+`{field: "items", reason: "permission_denied"}` or
+`source_unavailable` as appropriate, and the job still
+succeeds — if it was the only requested source, that
+partial result is the answer rather than a failure.
+Wholesale machinery failure is `execution_failed` and
+deadline expiry `execution_timeout`, neither with partial
+JSON.
+
+RPM position, plainly: the RPM database is a Berkeley DB
+or SQLite database, and the Go standard library contains
+no reader for either (its `database/sql` is a driver
+interface with no shipped driver), so this build does not
+read RPM packages and does not pretend coverage. When
+`source` is `rpm`, the result is `partial: true` with
+`{field: "items", reason: "source_unavailable"}`. Under
+`all` on Linux the same entry appears only when an RPM
+database directory is present (`/var/lib/rpm` or
+`/usr/lib/sysimage/rpm`, existence checked by stat only,
+database files never opened); with no such directory,
+`all` does not mention RPM. Debian items are still
+returned under `all` either way.
+
+#### `software.inventory` result
+
+The envelope plus `items` and `page`. Each item has
+exactly seven fields:
+
+| Field | Type | Semantics |
+|---|---|---|
+| `name` | string 1..256 chars | Windows `DisplayName`; Debian `Package`. Leading/trailing whitespace trimmed, control characters replaced with `?`. An entry emptied by trimming (or without a usable name) is skipped with one aggregated `{field: "items", reason: "invalid_source_data"}` entry. Over 256 characters: truncated on a character boundary with `{field: "items.name", reason: "truncated"}`. |
+| `publisher` | string ≤256 chars or `null` | Windows `Publisher` when present and non-empty after trimming. Debian: always `null` with one aggregated `{field: "items.publisher", reason: "not_supported"}` entry when any Debian item is returned — the dpkg `Maintainer` field is a person with an email address, not a publisher, and is never read into the result. A missing Windows publisher is `null` with one aggregated `source_unavailable` entry when at least one returned item lacked it. |
+| `version` | string ≤128 chars or `null` | Verbatim after trimming and control replacement; never parsed, compared or normalised by the agent. Missing or empty is `null` plus aggregated `source_unavailable`; overlong truncates with `{field: "items.version", reason: "truncated"}`. |
+| `architecture` | `x86` / `x86_64` / `arm64` / `null` | Windows: derived from the registry view read, never from entry data — the 64-bit view is `x86_64` on amd64 hosts and `arm64` on arm64 hosts, the 32-bit view is `x86`; a 32-bit (386) build reads the native view once as `x86`. Debian: `amd64`→`x86_64`, `arm64`→`arm64`, `i386`→`x86`, `all`→`null` with no entry (architecture-independent is known), any other or missing value→`null` plus aggregated `invalid_source_data`. |
+| `source` | `windows_registry` / `debian` / `rpm` | The source that produced the item. Never `all`. |
+| `installed_at` | RFC 3339 UTC or `null` | Windows `InstallDate` parsed strictly as `YYYYMMDD` at midnight UTC; a missing or unusable value is `null` plus aggregated `source_unavailable`, a present but misshapen or impossible date (including 2026‑02‑29) is `null` plus aggregated `invalid_source_data`, and no other format is guessed. Debian records no install date: always `null` plus one aggregated `{field: "items.installed_at", reason: "not_supported"}` entry when any Debian item is returned, so Debian results are always `partial: true` — partial is not failure here, and file timestamps are never substituted. |
+| `install_path` | string ≤1024 chars or `null` | `null` with no entry when not requested, and no path value is read then. When requested and opted in: Windows `InstallLocation` only, trimmed and sanitised, environment references never expanded, the path never opened, stat'ed or resolved; missing or empty is `null` plus aggregated `source_unavailable`; overlong truncates with `{field: "items.install_path", reason: "truncated"}`. Debian records no install path: `null` plus one aggregated `{field: "items.install_path", reason: "not_supported"}` entry. No path is ever synthesised from a package name. |
+
+Example:
+
+```json
+{
+  "schema_version": 1,
+  "collected_at": "2026-12-30T18:00:00Z",
+  "partial": false,
+  "unavailable": [],
+  "items": [
+    {
+      "name": "Example Agent",
+      "publisher": "Example Ltd",
+      "version": "1.4.2",
+      "architecture": "x86_64",
+      "source": "windows_registry",
+      "installed_at": "2026-11-02T00:00:00Z",
+      "install_path": null
+    }
+  ],
+  "page": { "limit": 100, "returned": 1, "next_cursor": null, "truncated": false }
+}
+```
+
+Deduplication runs before ordering and pagination over
+the exact key: case-folded trimmed name, case-folded
+publisher-or-empty, exact version-or-empty, architecture-
+or-empty, and source. The survivor is the first in
+source-read order (Windows 64-bit view before 32-bit
+view, subkeys byte-wise ascending within a view; Debian
+paragraphs in file order). The same product in both views
+survives twice (architecture differs), at two versions
+twice, and across sources twice; deduplication never
+merges across source, version or architecture, and never
+uses install path or date, so opting into paths cannot
+change item identity. Ordering is total: folded name
+ascending, folded publisher with nulls last, version with
+nulls last, source, architecture with nulls last, using
+Unicode simple folding identically on both platforms. The
+cursor encodes the last returned ordering tuple bound to
+command, schema, source and path flag. When that tuple
+cannot fit the 512-character cursor ceiling (very long
+names or publishers), the cursor instead carries the
+survivor offset plus a hash of the tuple: resume finds the
+hashed item, and when it is gone falls back to the minted
+offset within the table, clamped to the end (an empty
+next page) when the table has shrunk past it — resumption
+never replays from the first page. The cursor is a
+position in a live inventory, not a snapshot, so software
+installed or removed between pages can duplicate or omit
+entries.
+
+Partial honesty: at most 20000 Linux items are collected
+(beyond that, `partial: true` with
+`{field: "items", reason: "truncated"}` over the collected
+subset); Windows enumerates at most 10000 subkeys per
+view. An unreadable source, malformed entries, and missing
+fields each set `partial: true` with the pinned aggregated
+entries (one per field and reason per result). An empty
+list with `partial: false` occurs only when a source was
+read and known to have no matching software. The
+serialised `data` must fit the effective cap (256 KiB,
+tightened by catalogue and policy); a page that does not
+fit is `output_too_large` with no items.
+
+Platform sources (pinned): Windows reads exactly
+`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`
+in the 64-bit and 32-bit views (`KEY_READ` plus the view
+flag only; a 386 build reads the native view once), at
+most 10000 subkeys per view, querying only `DisplayName`,
+`Publisher`, `DisplayVersion`, `InstallDate`,
+`SystemComponent` — skipped silently when DWORD 1, an
+operating-system component — and `InstallLocation` only
+when paths are requested and opted in. String values
+outside the string types are unusable, never
+reinterpreted; string reads are retained under an
+8192-byte cap. One bad view does not stop the other.
+Linux stream-parses only `/var/lib/dpkg/status` (64 MiB
+file cap, read-only, never locked), retaining only
+`Package`, `Status`, `Version` and `Architecture`
+(matched ASCII case-insensitively) and reporting only
+`Status` exactly `install ok installed`. Any duplicate
+field in a paragraph, a line over 8192 bytes, a paragraph
+over 64 KiB, a continuation of a retained field, or other
+malformed syntax skips the paragraph with aggregated
+`invalid_source_data` and parsing resynchronises at the
+next blank line; continuations of skipped fields (the
+normal multi-line `Description`) are consumed silently.
+`/var/lib/dpkg/status.d` is not read in schema 1. Absence
+of an item is never proof of absence of the software:
+per-user, Store, portable and language-package software is
+invisible everywhere, and RPM software is invisible until
+a reader is proven and re-pinned.
+
 ### Platform sources and matrix
 
 | Topic | Linux | Windows |
@@ -805,6 +1005,7 @@ under the partial rules.
 | Interface counters / MTU | MTU from `net.Interface`; counters from `/sys/class/net/<name>/statistics/{rx,tx}_bytes`, strict unsigned decimal parsers; missing/unreadable degrades per field (`permission_denied` vs `source_unavailable`) | MTU from the adapter record; counters from `GetIfEntry2` (`MIB_IF_ROW2` InOctets/OutOctets, by interface LUID) with the struct pinned by size/offset assertions for amd64/arm64; a failed call degrades counters to `source_unavailable`, never fails the item. No ARP (`GetIpNetTable`), forward-table, TCP/UDP-table or WLAN API is referenced (proven by a symbol test); no cgo, WMI or PowerShell |
 | Service enumeration (`service.list` / `service.status`) | System bus `/run/dbus/system_bus_socket` (AUTH EXTERNAL, Hello), standard-library D-Bus wire client with a 16 MiB message cap enforced before allocation. List calls `Manager.ListUnits` + `Manager.ListUnitFiles` joined on the bare `.service` name (descriptions parsed and discarded); status calls `Manager.GetUnit` then `Properties.Get` for `ActiveState`, `SubState`, `UnitFileState`, `MainPID`, `ExecMainStatus`, `ActiveEnterTimestamp`, `InactiveEnterTimestamp` only. No other method is ever called | SCM opened with `SC_MANAGER_CONNECT \| SC_MANAGER_ENUMERATE_SERVICE` only; `EnumServicesStatusEx` restricted to `SERVICE_WIN32` + `SERVICE_STATE_ALL` with a buffer grown under a 4 MiB ceiling (buffer treated as untrusted: counts and pointers bounds-checked, display names validated for position and discarded). Each service is opened with `SERVICE_QUERY_STATUS \| SERVICE_QUERY_CONFIG` only, read via `QueryServiceStatusEx` + `QueryServiceConfig` plus a best-effort `QueryServiceConfig2` delayed-auto-start query; handles closed on every path, deadline checked between services. No start/stop/configure access is ever requested |
 | Service coverage limits | `.service` units only; at most 10000 collected entries | `SERVICE_WIN32` only (no drivers in schema 1); at most 10000 collected entries; `state_since` always `null`/`not_supported` |
+| Software enumeration (`software.inventory`) | `/var/lib/dpkg/status` only, streamed read-only under a 64 MiB cap; only `Package`/`Status`/`Version`/`Architecture` retained (case-insensitive names), only `install ok installed` reported; malformed paragraphs skipped with resync at the next blank line; at most 20000 items. RPM database directories are stat'ed for existence only (`/var/lib/rpm`, `/usr/lib/sysimage/rpm`) and never read — no stdlib BDB/SQLite reader exists, so RPM reports `source_unavailable` per the pinned rule | `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall` in the 64-bit and 32-bit views (`KEY_READ` + view flag only; 386 builds read the native view once), at most 10000 subkeys per view; queries only `DisplayName`, `Publisher`, `DisplayVersion`, `InstallDate`, `SystemComponent` (+ `InstallLocation` only when paths are requested and opted in) under an 8192-byte retained cap; architecture derived from the view and the agent binary architecture. No other key or value is ever queried; subkey names order the walk and are never emitted |
 | Process enumeration (`process.list`) | Numeric `/proc` entries; per process `stat` (identity, state, CPU ticks, start ticks) + `status` (`VmRSS`, `VmSize`, effective `Uid`) only, plus `cmdline` (8192-byte cap) only when requested and opted in; `/proc/stat` `btime` once; `/etc/passwd` (4 MiB, once) only when owners are requested and opted in. Tick-derived fields degrade `not_supported` (no pure-stdlib tick rate; see the command section) | Toolhelp32 snapshot (`TH32CS_SNAPPROCESS`, pid/parent/base name), then per process `PROCESS_QUERY_LIMITED_INFORMATION` only: `GetProcessTimes`, `GetProcessMemoryInfo` (working set), native VM-counters query (virtual size), token + `LookupAccountSid` only when owners are requested and opted in, native command-line query class (8192-byte cap; `not_supported` where unavailable) only when requested and opted in. No broader access mask, no target-memory read, no privilege |
 
 Linux text sources are read unprivileged with size caps (256 KiB for
@@ -990,6 +1191,39 @@ data:
   max_sensitivity: sensitive-data
   allow_process_owner: true      # owners only; command lines stay withheld
   allow_process_command_line: false
+```
+
+```json
+{
+  "id": "software.inventory",
+  "schema_version": 1,
+  "risk": "read-only",
+  "data_sensitivity": "sensitive-data",
+  "platforms": ["linux", "windows"],
+  "max_timeout_seconds": 60,
+  "max_output_bytes": 262144,
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "source": {"type": "string", "enum": ["all", "windows_registry", "debian", "rpm"]},
+      "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+      "cursor": {"type": "string", "max_length": 512},
+      "include_install_paths": {"type": "boolean"}
+    },
+    "required": [],
+    "additional_properties": false
+  }
+}
+```
+
+```yaml
+version: 2
+mode: read-only
+allowed_commands:
+  - software.inventory
+data:
+  max_sensitivity: sensitive-data
+  allow_install_paths: false   # true also allows include_install_paths requests
 ```
 
 A catalogue may only tighten these declarations (smaller timeout or

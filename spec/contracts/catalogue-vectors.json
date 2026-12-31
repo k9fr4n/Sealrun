@@ -2191,6 +2191,418 @@
   }
  ,
   {
+   "name": "format2-software-inventory",
+   "accept": true,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "software.inventory",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 60,
+      "max_output_bytes": 262144,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "source": {
+         "type": "string",
+         "enum": [
+          "all",
+          "windows_registry",
+          "debian",
+          "rpm"
+         ]
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        },
+        "cursor": {
+         "type": "string",
+         "max_length": 512
+        },
+        "include_install_paths": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-software-inventory-tighter",
+   "accept": true,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "software.inventory",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 131072,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "source": {
+         "type": "string",
+         "enum": [
+          "all",
+          "windows_registry",
+          "debian",
+          "rpm"
+         ]
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        },
+        "cursor": {
+         "type": "string",
+         "max_length": 512
+        },
+        "include_install_paths": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-software-inventory-widening-output",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "software.inventory",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 60,
+      "max_output_bytes": 262145,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "source": {
+         "type": "string",
+         "enum": [
+          "all",
+          "windows_registry",
+          "debian",
+          "rpm"
+         ]
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        },
+        "cursor": {
+         "type": "string",
+         "max_length": 512
+        },
+        "include_install_paths": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-software-inventory-widening-timeout",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "software.inventory",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 61,
+      "max_output_bytes": 262144,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "source": {
+         "type": "string",
+         "enum": [
+          "all",
+          "windows_registry",
+          "debian",
+          "rpm"
+         ]
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        },
+        "cursor": {
+         "type": "string",
+         "max_length": 512
+        },
+        "include_install_paths": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-software-inventory-widening-sensitivity",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "software.inventory",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "operational",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 60,
+      "max_output_bytes": 262144,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "source": {
+         "type": "string",
+         "enum": [
+          "all",
+          "windows_registry",
+          "debian",
+          "rpm"
+         ]
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        },
+        "cursor": {
+         "type": "string",
+         "max_length": 512
+        },
+        "include_install_paths": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-software-inventory-widening-risk",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "software.inventory",
+      "schema_version": 1,
+      "risk": "operate",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 60,
+      "max_output_bytes": 262144,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "source": {
+         "type": "string",
+         "enum": [
+          "all",
+          "windows_registry",
+          "debian",
+          "rpm"
+         ]
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        },
+        "cursor": {
+         "type": "string",
+         "max_length": 512
+        },
+        "include_install_paths": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-software-inventory-widening-schema",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "software.inventory",
+      "schema_version": 2,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 60,
+      "max_output_bytes": 262144,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "source": {
+         "type": "string",
+         "enum": [
+          "all",
+          "windows_registry",
+          "debian",
+          "rpm"
+         ]
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        },
+        "cursor": {
+         "type": "string",
+         "max_length": 512
+        },
+        "include_install_paths": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format1-software-inventory",
+   "accept": false,
+   "payload": {
+    "format_version": 1,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "software.inventory",
+      "risk": "read-only",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 60,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "source": {
+         "type": "string",
+         "enum": [
+          "all",
+          "windows_registry",
+          "debian",
+          "rpm"
+         ]
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        },
+        "cursor": {
+         "type": "string",
+         "max_length": 512
+        },
+        "include_install_paths": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
    "name": "format1-process-list",
    "accept": false,
    "payload": {

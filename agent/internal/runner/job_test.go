@@ -170,11 +170,11 @@ func TestRunJobPipelineRejections(t *testing.T) {
 	t.Run("sensitive refused in read-only mode", func(t *testing.T) {
 		f := newFixture(t)
 		f.writeTrustValid(t)
-		f.writeCatalogue(t, 1, "["+systemInfoRaw(`["linux","windows"]`, "sensitive", 30)+"]", f.priv)
-		f.writeDefaultPolicy(t)
-		fake := &fakeCommand{id: "system.info", data: map[string]any{}}
+		f.writeCatalogue(t, 1, "["+commandRaw("test.sensitive", `["linux","windows"]`, "sensitive", 30, emptySchemaRaw)+"]", f.priv)
+		f.writePolicy(t, policyYAML([]string{"test.sensitive"}, 1, 30, 300, 1048576))
+		fake := &fakeCommand{id: "test.sensitive", data: map[string]any{}}
 		r := New(f.config(registryWith(t, fake), "{}"))
-		out := r.RunJob(context.Background(), jobReq("system.info", "{}"))
+		out := r.RunJob(context.Background(), jobReq("test.sensitive", "{}"))
 		assertEnvelope(t, out.Result, "rejected", 3, rejection.CodePolicySensitiveNotAuthorised)
 		assertNotExecuted(t, fake)
 		if out.Event != "rejection" {
@@ -184,11 +184,11 @@ func TestRunJobPipelineRejections(t *testing.T) {
 	t.Run("sensitive refused in operate mode", func(t *testing.T) {
 		f := newFixture(t)
 		f.writeTrustValid(t)
-		f.writeCatalogue(t, 1, "["+systemInfoRaw(`["linux","windows"]`, "sensitive", 30)+"]", f.priv)
-		f.writePolicy(t, "version: 1\nmode: operate\nallowed_commands:\n  - system.info\nlimits:\n  max_parallel_jobs: 1\n  default_timeout_seconds: 30\n  max_timeout_seconds: 300\n  max_output_bytes: 1048576\n")
-		fake := &fakeCommand{id: "system.info", data: map[string]any{}}
+		f.writeCatalogue(t, 1, "["+commandRaw("test.sensitive", `["linux","windows"]`, "sensitive", 30, emptySchemaRaw)+"]", f.priv)
+		f.writePolicy(t, "version: 1\nmode: operate\nallowed_commands:\n  - test.sensitive\nlimits:\n  max_parallel_jobs: 1\n  default_timeout_seconds: 30\n  max_timeout_seconds: 300\n  max_output_bytes: 1048576\n")
+		fake := &fakeCommand{id: "test.sensitive", data: map[string]any{}}
 		r := New(f.config(registryWith(t, fake), "{}"))
-		out := r.RunJob(context.Background(), jobReq("system.info", "{}"))
+		out := r.RunJob(context.Background(), jobReq("test.sensitive", "{}"))
 		assertEnvelope(t, out.Result, "rejected", 3, rejection.CodePolicySensitiveNotAuthorised)
 		assertNotExecuted(t, fake)
 	})
@@ -359,4 +359,15 @@ func TestRunJobAuditCheckAndLimitsFailures(t *testing.T) {
 		assertEnvelope(t, out.Result, "rejected", 3, rejection.CodeAuditUnavailable)
 		assertNotExecuted(t, fake)
 	})
+}
+
+func TestRunJobRegistryOutputCap(t *testing.T) {
+	f := newFixture(t)
+	f.setupValid(t)
+	fake := &fakeCommand{id: "system.info", data: map[string]string{"k": strings.Repeat("x", 16384)}}
+	out := New(f.config(registryWith(t, fake), "{}")).RunJob(context.Background(), jobReq("system.info", "{}"))
+	assertEnvelope(t, out.Result, "failed", 1, rejection.CodeOutputTooLarge)
+	if out.Result.Data != nil {
+		t.Errorf("data = %s", out.Result.Data)
+	}
 }

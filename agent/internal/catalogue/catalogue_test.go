@@ -95,7 +95,7 @@ func TestVerifyKnownAnswerEnvelope(t *testing.T) {
 func TestVerifyValidSeveralCommands(t *testing.T) {
 	schemaAllTypes := `{"type":"object","properties":{"name":{"type":"string","min_length":1,"max_length":8,"enum":["a","b"]},"count":{"type":"integer","minimum":0,"maximum":10},"ratio":{"type":"number","minimum":0.5,"maximum":2.5},"flag":{"type":"boolean"}},"required":["name","count"],"additional_properties":false}`
 	commands := "[" + joinParts(
-		`{"id":"system.info","platforms":["linux","windows","darwin"],"risk":"read-only","max_timeout_seconds":30,"parameters":`+emptySchemaRaw+`}`,
+		`{"id":"host.facts","platforms":["linux","windows","darwin"],"risk":"read-only","max_timeout_seconds":30,"parameters":`+emptySchemaRaw+`}`,
 		`{"id":"disk.list","platforms":["linux"],"risk":"read-only","max_timeout_seconds":3600,"parameters":`+schemaAllTypes+`}`,
 		`{"id":"net.check2","platforms":["darwin"],"risk":"read-only","max_timeout_seconds":1,"parameters":`+emptySchemaRaw+`}`,
 	) + "]"
@@ -444,7 +444,7 @@ func TestPayloadNegatives(t *testing.T) {
 		{"missing version field", fmt.Sprintf(`{"format_version":1,"issued_at":%s,"commands":[]}`, issued)},
 		{"missing commands field", fmt.Sprintf(`{"format_version":1,"version":2,"issued_at":%s}`, issued)},
 		// Row 12
-		{"format_version 2", rawPayload("2", "2", issued, "[]")},
+		{"format_version 3", rawPayload("3", "2", issued, "[]")},
 		{"format_version string", rawPayload(`"1"`, "2", issued, "[]")},
 		{"format_version 1.0", rawPayload("1.0", "2", issued, "[]")},
 		{"version 0", rawPayload("1", "0", issued, "[]")},

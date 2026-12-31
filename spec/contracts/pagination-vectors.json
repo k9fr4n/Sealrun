@@ -1,0 +1,94 @@
+{
+ "description": "Pages of size 2 over the items, for command test.list schema 1 with empty filters. Invalid cursors are parameters_invalid.",
+ "command": "test.list",
+ "schema_version": 1,
+ "filter_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+ "limit": 2,
+ "items": [
+  "a",
+  "b",
+  "c",
+  "d",
+  "e"
+ ],
+ "vectors": [
+  {
+   "name": "first",
+   "cursor": "",
+   "valid": true,
+   "returned": [
+    "a",
+    "b"
+   ],
+   "next_cursor": "eyJ2IjoxLCJjb21tYW5kIjoidGVzdC5saXN0Iiwic2NoZW1hX3ZlcnNpb24iOjEsImZpbHRlcl9zaGEyNTYiOiI0NDEzNmZhMzU1YjM2NzhhMTE0NmFkMTZmN2U4NjQ5ZTk0ZmI0ZmMyMWZlNzdlODMxMGMwNjBmNjFjYWFmZjhhIiwibGFzdF9rZXkiOiJiIn0"
+  },
+  {
+   "name": "middle",
+   "cursor": "eyJ2IjoxLCJjb21tYW5kIjoidGVzdC5saXN0Iiwic2NoZW1hX3ZlcnNpb24iOjEsImZpbHRlcl9zaGEyNTYiOiI0NDEzNmZhMzU1YjM2NzhhMTE0NmFkMTZmN2U4NjQ5ZTk0ZmI0ZmMyMWZlNzdlODMxMGMwNjBmNjFjYWFmZjhhIiwibGFzdF9rZXkiOiJiIn0",
+   "valid": true,
+   "returned": [
+    "c",
+    "d"
+   ],
+   "next_cursor": "eyJ2IjoxLCJjb21tYW5kIjoidGVzdC5saXN0Iiwic2NoZW1hX3ZlcnNpb24iOjEsImZpbHRlcl9zaGEyNTYiOiI0NDEzNmZhMzU1YjM2NzhhMTE0NmFkMTZmN2U4NjQ5ZTk0ZmI0ZmMyMWZlNzdlODMxMGMwNjBmNjFjYWFmZjhhIiwibGFzdF9rZXkiOiJkIn0"
+  },
+  {
+   "name": "last",
+   "cursor": "eyJ2IjoxLCJjb21tYW5kIjoidGVzdC5saXN0Iiwic2NoZW1hX3ZlcnNpb24iOjEsImZpbHRlcl9zaGEyNTYiOiI0NDEzNmZhMzU1YjM2NzhhMTE0NmFkMTZmN2U4NjQ5ZTk0ZmI0ZmMyMWZlNzdlODMxMGMwNjBmNjFjYWFmZjhhIiwibGFzdF9rZXkiOiJkIn0",
+   "valid": true,
+   "returned": [
+    "e"
+   ],
+   "next_cursor": null
+  },
+  {
+   "name": "wrong-command",
+   "cursor": "eyJ2IjoxLCJjb21tYW5kIjoidGVzdC5vdGhlciIsInNjaGVtYV92ZXJzaW9uIjoxLCJmaWx0ZXJfc2hhMjU2IjoiNDQxMzZmYTM1NWIzNjc4YTExNDZhZDE2ZjdlODY0OWU5NGZiNGZjMjFmZTc3ZTgzMTBjMDYwZjYxY2FhZmY4YSIsImxhc3Rfa2V5IjoiYiJ9",
+   "valid": false,
+   "returned": [],
+   "next_cursor": null
+  },
+  {
+   "name": "wrong-schema",
+   "cursor": "eyJ2IjoxLCJjb21tYW5kIjoidGVzdC5saXN0Iiwic2NoZW1hX3ZlcnNpb24iOjIsImZpbHRlcl9zaGEyNTYiOiI0NDEzNmZhMzU1YjM2NzhhMTE0NmFkMTZmN2U4NjQ5ZTk0ZmI0ZmMyMWZlNzdlODMxMGMwNjBmNjFjYWFmZjhhIiwibGFzdF9rZXkiOiJiIn0",
+   "valid": false,
+   "returned": [],
+   "next_cursor": null
+  },
+  {
+   "name": "wrong-filter-hash",
+   "cursor": "eyJ2IjoxLCJjb21tYW5kIjoidGVzdC5saXN0Iiwic2NoZW1hX3ZlcnNpb24iOjEsImZpbHRlcl9zaGEyNTYiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwibGFzdF9rZXkiOiJiIn0",
+   "valid": false,
+   "returned": [],
+   "next_cursor": null
+  },
+  {
+   "name": "unknown-field",
+   "cursor": "eyJ2IjoxLCJjb21tYW5kIjoidGVzdC5saXN0Iiwic2NoZW1hX3ZlcnNpb24iOjEsImZpbHRlcl9zaGEyNTYiOiI0NDEzNmZhMzU1YjM2NzhhMTE0NmFkMTZmN2U4NjQ5ZTk0ZmI0ZmMyMWZlNzdlODMxMGMwNjBmNjFjYWFmZjhhIiwibGFzdF9rZXkiOiJiIiwieCI6MX0",
+   "valid": false,
+   "returned": [],
+   "next_cursor": null
+  },
+  {
+   "name": "oversized",
+   "cursor": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "valid": false,
+   "returned": [],
+   "next_cursor": null
+  },
+  {
+   "name": "bad-base64",
+   "cursor": "!!!",
+   "valid": false,
+   "returned": [],
+   "next_cursor": null
+  },
+  {
+   "name": "padded",
+   "cursor": "eyJ2IjoxLCJjb21tYW5kIjoidGVzdC5saXN0Iiwic2NoZW1hX3ZlcnNpb24iOjEsImZpbHRlcl9zaGEyNTYiOiI0NDEzNmZhMzU1YjM2NzhhMTE0NmFkMTZmN2U4NjQ5ZTk0ZmI0ZmMyMWZlNzdlODMxMGMwNjBmNjFjYWFmZjhhIiwibGFzdF9rZXkiOiJiIn0=",
+   "valid": false,
+   "returned": [],
+   "next_cursor": null
+  }
+ ]
+}

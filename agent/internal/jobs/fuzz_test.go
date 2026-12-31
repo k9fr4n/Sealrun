@@ -5,7 +5,7 @@ import "testing"
 // Valid-shaped seed payloads for the job decoders. The signature in
 // the envelope seed is a zero signature: decoding (not verification
 // against a pinned key) is the surface under fuzz here.
-const fuzzJobPayload = `{"protocol_version":"1","job_id":"00000000-0000-4000-8000-0000000000b1","machine_id":"00000000-0000-4000-8000-0000000000aa","command_id":"system.info","parameters":{},"issued_at":"2026-01-01T00:00:00Z","expires_at":"2026-01-01T01:00:00Z","nonce":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","catalogue_version":1}`
+const fuzzJobPayload = `{"protocol_version":"1","job_id":"00000000-0000-4000-8000-0000000000b1","machine_id":"00000000-0000-4000-8000-0000000000aa","command_id":"test.info","parameters":{},"issued_at":"2026-01-01T00:00:00Z","expires_at":"2026-01-01T01:00:00Z","nonce":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","catalogue_version":1}`
 
 const fuzzJobBatchPrefix = `{"protocol_version":"1","server_time":"2026-01-01T00:00:00Z","jobs":[`
 

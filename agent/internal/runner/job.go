@@ -98,7 +98,7 @@ func (r *Runner) RunJob(ctx context.Context, req JobRequest) JobOutcome {
 		Data:         nil,
 		AgentVersion: r.agentVersion(),
 	}
-	params, paramNames, paramsHash := effectiveParams(req.Parameters)
+	params, paramNames, paramsHash := effectiveParams(catalogue.ProductionContracts().WithDefaults(req.CommandID, req.Parameters))
 
 	var verifiedVersion uint64
 	var verifiedSigner string
@@ -288,6 +288,9 @@ func (r *Runner) RunJob(ctx context.Context, req JobRequest) JobOutcome {
 	if err := catalogue.ValidateParameters(catCmd.Parameters, params); err != nil {
 		return rejected(rejection.CodeParametersInvalid)
 	}
+	if contract, _ := catalogue.ProductionContracts().Lookup(catCmd.ID); !pol.GatedFieldsAllowed(contract.GatedFields, params) {
+		return rejected(rejection.CodePolicyDataNotAllowed)
+	}
 
 	// Stage 8: effective timeout. The recomputed
 	// min(catalogue max, policy max) is further capped by the
@@ -301,7 +304,6 @@ func (r *Runner) RunJob(ctx context.Context, req JobRequest) JobOutcome {
 	if effective <= 0 {
 		return failed(rejection.CodeExecutionFailed)
 	}
-	limits := pol.Limits()
 
 	// Pre-execution audit check (caller's shared log). A
 	// broken chain refuses as audit_chain_invalid (phase 3
@@ -381,7 +383,7 @@ func (r *Runner) RunJob(ctx context.Context, req JobRequest) JobOutcome {
 		if marshalErr != nil || len(serialised) == 0 || serialised[0] != '{' {
 			return failed(rejection.CodeExecutionFailed)
 		}
-		if len(serialised) > limits.MaxOutputBytes {
+		if len(serialised) > min(pol.EffectiveOutputCap(catCmd), catalogue.ManagedMaxOutputBytes) {
 			return failed(rejection.CodeOutputTooLarge)
 		}
 		return finish("execution", "success", 0, "", verifiedVersion, verifiedSigner, json.RawMessage(serialised), false)

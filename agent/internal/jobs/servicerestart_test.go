@@ -30,7 +30,7 @@ const serviceRestartSchema = `{"type":"object","properties":{"service_name":{"ty
 
 func serviceRestartCommandsRaw() string {
 	return "[" + strings.Join([]string{
-		commandRaw("system.info", `["linux","windows"]`, "read-only", 30, schemaSysInfo),
+		commandRaw("test.info", `["linux","windows"]`, "read-only", 30, schemaSysInfo),
 		commandRaw("service.restart", `["linux","windows"]`, "sensitive", 30, serviceRestartSchema),
 	}, ",") + "]"
 }
@@ -66,7 +66,7 @@ func setupServiceRestart(t *testing.T, e *env) *fakeNextStage {
 	}
 	e.publishCatalogue(t, 1, serviceRestartCommandsRaw())
 	writeServiceRestartPolicy(t, e, "operate",
-		[]string{"system.info", "service.restart"}, []string{"sshd", "Spooler"})
+		[]string{"test.info", "service.restart"}, []string{"sshd", "Spooler"})
 	e.operatorAnchors = operatorauth.NewAnchorStore([]operatorauth.Anchor{
 		{Role: "operator", KeyID: keyIDOf(operatorTestKey()), PublicKey: pubOf(operatorTestKey())},
 	})
@@ -193,7 +193,7 @@ func TestServiceRestartAuthorisationNegatives(t *testing.T) {
 		e := newEnv(t)
 		fake := setupServiceRestart(t, e)
 		const secretName = "svc-secret-9"
-		writeServiceRestartPolicy(t, e, "operate", []string{"system.info", "service.restart"}, []string{secretName})
+		writeServiceRestartPolicy(t, e, "operate", []string{"test.info", "service.restart"}, []string{secretName})
 		e.serveEnvelopes(t, restartJobEnvelope(t, e, secretName, nil, nil))
 		pollOnceExpect(t, e)
 		assertRestartRejection(t, e, fake, rejection.CodeOperatorAuthorisationMissing)
@@ -345,7 +345,7 @@ func TestServiceRestartBindingMismatches(t *testing.T) {
 	t.Run("altered service name digest mismatch", func(t *testing.T) {
 		e := newEnv(t)
 		fake := setupServiceRestart(t, e)
-		writeServiceRestartPolicy(t, e, "operate", []string{"system.info", "service.restart"}, []string{"sshd", "other1"})
+		writeServiceRestartPolicy(t, e, "operate", []string{"test.info", "service.restart"}, []string{"sshd", "other1"})
 		authEnv := signRestartAuth(t, e, operatorTestKey(), nil) // digest for sshd
 		e.serveEnvelopes(t, restartJobEnvelope(t, e, "other1", authEnv, nil))
 		pollOnceExpect(t, e)
@@ -449,7 +449,7 @@ func TestServiceRestartPolicyVetoesAndPrecedence(t *testing.T) {
 	t.Run("read-only mode with fully valid authorisation", func(t *testing.T) {
 		e := newEnv(t)
 		fake := setupServiceRestart(t, e)
-		writeServiceRestartPolicy(t, e, "read-only", []string{"system.info", "service.restart"}, []string{"sshd"})
+		writeServiceRestartPolicy(t, e, "read-only", []string{"test.info", "service.restart"}, []string{"sshd"})
 		authEnv := signRestartAuth(t, e, operatorTestKey(), nil)
 		e.serveEnvelopes(t, restartJobEnvelope(t, e, "sshd", authEnv, nil))
 		pollOnceExpect(t, e)
@@ -461,7 +461,7 @@ func TestServiceRestartPolicyVetoesAndPrecedence(t *testing.T) {
 	t.Run("command not in allowed_commands", func(t *testing.T) {
 		e := newEnv(t)
 		fake := setupServiceRestart(t, e)
-		writeServiceRestartPolicy(t, e, "operate", []string{"system.info"}, []string{"sshd"})
+		writeServiceRestartPolicy(t, e, "operate", []string{"test.info"}, []string{"sshd"})
 		authEnv := signRestartAuth(t, e, operatorTestKey(), nil)
 		e.serveEnvelopes(t, restartJobEnvelope(t, e, "sshd", authEnv, nil))
 		pollOnceExpect(t, e)
@@ -470,7 +470,7 @@ func TestServiceRestartPolicyVetoesAndPrecedence(t *testing.T) {
 	t.Run("service absent from sensitive_services", func(t *testing.T) {
 		e := newEnv(t)
 		fake := setupServiceRestart(t, e)
-		writeServiceRestartPolicy(t, e, "operate", []string{"system.info", "service.restart"}, []string{"ntpd"})
+		writeServiceRestartPolicy(t, e, "operate", []string{"test.info", "service.restart"}, []string{"ntpd"})
 		authEnv := signRestartAuth(t, e, operatorTestKey(), nil)
 		e.serveEnvelopes(t, restartJobEnvelope(t, e, "sshd", authEnv, nil))
 		pollOnceExpect(t, e)
@@ -482,7 +482,7 @@ func TestServiceRestartPolicyVetoesAndPrecedence(t *testing.T) {
 	t.Run("absent sensitive_services allows no service", func(t *testing.T) {
 		e := newEnv(t)
 		fake := setupServiceRestart(t, e)
-		writeServiceRestartPolicy(t, e, "operate", []string{"system.info", "service.restart"}, nil)
+		writeServiceRestartPolicy(t, e, "operate", []string{"test.info", "service.restart"}, nil)
 		authEnv := signRestartAuth(t, e, operatorTestKey(), nil)
 		e.serveEnvelopes(t, restartJobEnvelope(t, e, "sshd", authEnv, nil))
 		pollOnceExpect(t, e)
@@ -505,7 +505,7 @@ func TestServiceRestartPolicyVetoesAndPrecedence(t *testing.T) {
 	t.Run("template instance of allowlisted template", func(t *testing.T) {
 		e := newEnv(t)
 		fake := setupServiceRestart(t, e)
-		writeServiceRestartPolicy(t, e, "operate", []string{"system.info", "service.restart"}, []string{"name"})
+		writeServiceRestartPolicy(t, e, "operate", []string{"test.info", "service.restart"}, []string{"name"})
 		authEnv := signRestartAuth(t, e, operatorTestKey(), func(m map[string]any) {
 			m["parameters_sha256"] = serviceRestartDigest(t, "name@instance")
 		})
@@ -516,7 +516,7 @@ func TestServiceRestartPolicyVetoesAndPrecedence(t *testing.T) {
 	t.Run("malformed sensitive_services is policy_invalid", func(t *testing.T) {
 		e := newEnv(t)
 		fake := setupServiceRestart(t, e)
-		writeServiceRestartPolicy(t, e, "operate", []string{"system.info", "service.restart"}, []string{"ssh*"})
+		writeServiceRestartPolicy(t, e, "operate", []string{"test.info", "service.restart"}, []string{"ssh*"})
 		authEnv := signRestartAuth(t, e, operatorTestKey(), nil)
 		e.serveEnvelopes(t, restartJobEnvelope(t, e, "sshd", authEnv, nil))
 		pollOnceExpect(t, e)
@@ -525,7 +525,7 @@ func TestServiceRestartPolicyVetoesAndPrecedence(t *testing.T) {
 	t.Run("12b precedes authorisation presence", func(t *testing.T) {
 		e := newEnv(t)
 		fake := setupServiceRestart(t, e)
-		writeServiceRestartPolicy(t, e, "operate", []string{"system.info", "service.restart"}, []string{"ntpd"})
+		writeServiceRestartPolicy(t, e, "operate", []string{"test.info", "service.restart"}, []string{"ntpd"})
 		// No authorisation at all; the 12b veto must win.
 		e.serveEnvelopes(t, restartJobEnvelope(t, e, "sshd", nil, nil))
 		pollOnceExpect(t, e)
@@ -585,7 +585,7 @@ func TestServiceRestartGrammarAndSchema(t *testing.T) {
 		e := newEnv(t)
 		fake := setupServiceRestart(t, e)
 		name := strings.Repeat("x", 128)
-		writeServiceRestartPolicy(t, e, "operate", []string{"system.info", "service.restart"}, []string{name})
+		writeServiceRestartPolicy(t, e, "operate", []string{"test.info", "service.restart"}, []string{name})
 		authEnv := signRestartAuth(t, e, operatorTestKey(), func(m map[string]any) {
 			m["parameters_sha256"] = serviceRestartDigest(t, name)
 		})
@@ -599,7 +599,7 @@ func TestServiceRestartGrammarAndSchema(t *testing.T) {
 	t.Run("template instance judged by exact allowlist", func(t *testing.T) {
 		e := newEnv(t)
 		fake := setupServiceRestart(t, e)
-		writeServiceRestartPolicy(t, e, "operate", []string{"system.info", "service.restart"}, []string{"name@instance"})
+		writeServiceRestartPolicy(t, e, "operate", []string{"test.info", "service.restart"}, []string{"name@instance"})
 		authEnv := signRestartAuth(t, e, operatorTestKey(), func(m map[string]any) {
 			m["parameters_sha256"] = serviceRestartDigest(t, "name@instance")
 		})
@@ -701,7 +701,7 @@ func TestServiceRestartStolenJobKeyWithoutOperator(t *testing.T) {
 	// services (flood shape): bounded, one audit per refusal.
 	e := newEnv(t)
 	fake := setupServiceRestart(t, e)
-	writeServiceRestartPolicy(t, e, "operate", []string{"system.info", "service.restart"},
+	writeServiceRestartPolicy(t, e, "operate", []string{"test.info", "service.restart"},
 		[]string{"sshd", "Spooler", "ntpd"})
 	var envs [][]byte
 	for i, name := range []string{"sshd", "Spooler", "ntpd"} {

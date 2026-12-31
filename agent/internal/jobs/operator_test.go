@@ -63,7 +63,7 @@ const sensitiveWriteSchema = `{"type":"object","properties":{"name":{"type":"str
 
 func sensitiveCommandsRaw() string {
 	return "[" + strings.Join([]string{
-		commandRaw("system.info", `["linux","windows"]`, "read-only", 30, schemaSysInfo),
+		commandRaw("test.info", `["linux","windows"]`, "read-only", 30, schemaSysInfo),
 		commandRaw("test.write", `["linux","windows"]`, "sensitive", 30, sensitiveWriteSchema),
 		commandRaw("test.sensitive", `["linux","windows"]`, "sensitive", 30, schemaEmpty),
 	}, ",") + "]"
@@ -82,7 +82,7 @@ func setupSensitive(t *testing.T, e *env) *fakeNextStage {
 		}
 	}
 	e.publishCatalogue(t, 1, sensitiveCommandsRaw())
-	e.writePolicy(t, "operate", []string{"system.info", "test.write", "test.sensitive"}, "")
+	e.writePolicy(t, "operate", []string{"test.info", "test.write", "test.sensitive"}, "")
 	e.operatorAnchors = operatorauth.NewAnchorStore([]operatorauth.Anchor{
 		{Role: "operator", KeyID: keyIDOf(operatorTestKey()), PublicKey: pubOf(operatorTestKey())},
 		{Role: "operator", KeyID: keyIDOf(revokedOperatorKey()), PublicKey: pubOf(revokedOperatorKey()), Revoked: true},
@@ -282,7 +282,7 @@ func TestOperatorPresenceRules(t *testing.T) {
 		e.serveEnvelopes(t, envBytes)
 		pollOnceExpect(t, e)
 		// Audit digest for read-only stays the phase-2 raw hash.
-		assertSingleSensitiveRejection(t, e, rejection.CodeOperatorAuthorisationMismatch, jobID(1), "system.info", sha256Hex([]byte("{}")), []string{})
+		assertSingleSensitiveRejection(t, e, rejection.CodeOperatorAuthorisationMismatch, jobID(1), "test.info", sha256Hex([]byte("{}")), []string{})
 		assertNothingDispatched(t, e, fake)
 	})
 	t.Run("null authorisation is job_invalid", func(t *testing.T) {
@@ -556,7 +556,7 @@ func TestOperatorPolicyPrecedence(t *testing.T) {
 	t.Run("not allowlisted beats valid authorisation", func(t *testing.T) {
 		e := newEnv(t)
 		fake := setupSensitive(t, e)
-		e.writePolicy(t, "operate", []string{"system.info"}, "")
+		e.writePolicy(t, "operate", []string{"test.info"}, "")
 		authEnv := signAuthBound(t, e, operatorTestKey(), nil)
 		e.serveEnvelopes(t, sensitiveJobEnvelope(t, e, authEnv, nil))
 		pollOnceExpect(t, e)
@@ -566,7 +566,7 @@ func TestOperatorPolicyPrecedence(t *testing.T) {
 	t.Run("read-only mode beats valid authorisation", func(t *testing.T) {
 		e := newEnv(t)
 		fake := setupSensitive(t, e)
-		e.writePolicy(t, "read-only", []string{"system.info", "test.write"}, "")
+		e.writePolicy(t, "read-only", []string{"test.info", "test.write"}, "")
 		authEnv := signAuthBound(t, e, operatorTestKey(), nil)
 		e.serveEnvelopes(t, sensitiveJobEnvelope(t, e, authEnv, nil))
 		pollOnceExpect(t, e)
@@ -812,7 +812,7 @@ func TestOperatorCapabilityMatrix(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				e.writePolicy(t, tc.mode, []string{"system.info"}, "")
+				e.writePolicy(t, tc.mode, []string{"test.info"}, "")
 			}
 			p := e.buildPoller(t)
 			if got := p.OperatorAuthorisationAdvertised(); got != tc.want {
@@ -997,15 +997,18 @@ func TestOperatorSensitiveAuditDigestIsCanonicalNotRaw(t *testing.T) {
 // reserved (burned) exactly once.
 func TestOperatorProductionValidAuthorisationExecutesNothing(t *testing.T) {
 	e := newEnv(t)
-	// Production-like registry: system.info only.
+	// No next stage is wired, as in production.
 	prodRegistry := commands.NewRegistry()
 	if err := prodRegistry.Register(systeminfo.New()); err != nil {
 		t.Fatal(err)
 	}
+	if err := prodRegistry.Register(fakeCommand{id: "test.info"}); err != nil {
+		t.Fatal(err)
+	}
 	e.registry = prodRegistry
-	commandsRaw := "[" + commandRaw("system.info", `["linux","windows"]`, "sensitive", 30, schemaEmpty) + "]"
+	commandsRaw := "[" + commandRaw("test.info", `["linux","windows"]`, "sensitive", 30, schemaEmpty) + "]"
 	e.publishCatalogue(t, 1, commandsRaw)
-	e.writePolicy(t, "operate", []string{"system.info"}, "")
+	e.writePolicy(t, "operate", []string{"test.info"}, "")
 	e.operatorAnchors = operatorauth.NewAnchorStore([]operatorauth.Anchor{
 		{Role: "operator", KeyID: keyIDOf(operatorTestKey()), PublicKey: pubOf(operatorTestKey())},
 	})
@@ -1023,7 +1026,7 @@ func TestOperatorProductionValidAuthorisationExecutesNothing(t *testing.T) {
 		"authorisation_id":  "00000000-0000-4000-8000-0000000000b1",
 		"machine_id":        e.id.MachineID,
 		"job_id":            jobID(1),
-		"command_id":        "system.info",
+		"command_id":        "test.info",
 		"parameters_sha256": emptyDigest,
 		"catalogue_version": 1,
 		"issued_at":         now.Add(-30 * time.Second).UTC().Format(time.RFC3339),

@@ -89,8 +89,8 @@ const (
 	operatorPayloadType  = "application/vnd.sealrun.operator-authorisation.v1+json"
 )
 
-// registry46 is the closed reason-code list (19 v0.1 + 14 phase 2 + 13 phase 3).
-var registry46 = map[string]bool{
+// registry51 is the closed reason-code list (19 v0.1 + 14 phase 2 + 13 phase 3 + 5 phase 4A).
+var registry51 = map[string]bool{
 	"catalogue_missing": true, "catalogue_invalid": true, "trust_store_invalid": true,
 	"catalogue_state_invalid": true, "catalogue_signature_invalid": true,
 	"catalogue_unknown_key": true, "catalogue_rollback": true,
@@ -109,7 +109,9 @@ var registry46 = map[string]bool{
 	"operator_authorisation_mismatch": true, "operator_authorisation_replayed": true,
 	"helper_unavailable": true, "helper_rejected": true, "trust_anchor_revoked": true,
 	"certificate_revoked": true, "update_invalid": true, "update_rollback": true,
-	"audit_chain_invalid": true,
+	"audit_chain_invalid": true, "policy_data_not_allowed": true,
+	"policy_operate_not_authorised": true, "command_rate_limited": true,
+	"event_invalid": true, "event_queue_full": true,
 }
 
 // wireCodes are the codes a server may send in an HTTP error body, with
@@ -627,7 +629,7 @@ func loadVectorFile(t *testing.T, name string) []vector {
 		if v.Kind == "invalid" && v.Expected.Outcome != "reject" {
 			t.Fatalf("%s/%s: invalid kind must expect reject", name, v.Name)
 		}
-		if v.Expected.Code != "" && !registry46[v.Expected.Code] {
+		if v.Expected.Code != "" && !registry51[v.Expected.Code] {
 			t.Fatalf("%s/%s: expected code %q outside the closed registry", name, v.Name, v.Expected.Code)
 		}
 	}
@@ -1150,7 +1152,7 @@ func resultSemantics(payload map[string]any) bool {
 	}
 	code, ok1 := errObj["code"].(string)
 	_, ok2 := errObj["message"].(string)
-	return ok1 && ok2 && registry46[code]
+	return ok1 && ok2 && registry51[code]
 }
 
 func processResult(schemas map[string]any, v vector) (verdict, error) {
@@ -1477,7 +1479,7 @@ func TestOpenAPI(t *testing.T) {
 	}
 }
 
-func TestRegistryTableExact46(t *testing.T) {
+func TestRegistryTableExact51(t *testing.T) {
 	text := string(readFile(t, "README.md"))
 	start := strings.Index(text, "## 10.")
 	if start < 0 {
@@ -1502,16 +1504,16 @@ func TestRegistryTableExact46(t *testing.T) {
 		code := strings.Trim(strings.TrimSpace(parts[1]), "`")
 		codes[code] = true
 	}
-	if len(codes) != 46 {
-		t.Fatalf("registry table lists %d codes, want 46: %v", len(codes), codes)
+	if len(codes) != 51 {
+		t.Fatalf("registry table lists %d codes, want 51: %v", len(codes), codes)
 	}
-	for code := range registry46 {
+	for code := range registry51 {
 		if !codes[code] {
 			t.Errorf("registry table missing code %s", code)
 		}
 	}
 	for code := range codes {
-		if !registry46[code] {
+		if !registry51[code] {
 			t.Errorf("registry table has unexpected code %s", code)
 		}
 	}
@@ -1543,11 +1545,13 @@ func TestHeartbeatVectors(t *testing.T) {
 		"negative-catalogue-version-request", "negative-next-heartbeat-hint-response",
 		"valid-response-with-trust-hint", "malformed-trust-hint-response",
 		"negative-trust-hint-response", "malformed-revocation-hint-response",
+		"valid-request-capabilities-linux-amd64", "valid-request-capabilities-windows-arm64",
+		"valid-request-capabilities-platform-restricted",
 		"valid-response-update-hint", "invalid-update-hint-url-field",
 		"invalid-update-hint-build-zero", "invalid-request-missing-agent-build-number",
 		"invalid-request-bad-update-outcome")
-	if len(vecs) != 17 {
-		t.Fatalf("heartbeat vectors = %d, want 17", len(vecs))
+	if len(vecs) != 20 {
+		t.Fatalf("heartbeat vectors = %d, want 20", len(vecs))
 	}
 	for _, v := range vecs {
 		got, err := processHeartbeat(schemas, v)

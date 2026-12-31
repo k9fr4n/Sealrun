@@ -261,7 +261,7 @@ func TestMixedBatchExactAccounting(t *testing.T) {
 	e := newEnv(t)
 	e.publishStandard(t, 1)
 	// test.echo forbidden by policy in this env.
-	e.writePolicy(t, "read-only", []string{"system.info"}, "")
+	e.writePolicy(t, "read-only", []string{"test.info"}, "")
 	valid1 := e.validEnvelope(t, combine(mutateMap(nil, "job_id", jobID(1)), mutateMap(nil, "nonce", nonceFor(1))))
 	// Forged: signed by unknown key.
 	forged := e.jobEnvelope(t, combine(mutateMap(nil, "job_id", jobID(2)), mutateMap(nil, "nonce", nonceFor(2))), unknownTestKey())
@@ -293,7 +293,7 @@ func TestMixedBatchExactAccounting(t *testing.T) {
 	}
 	assertUnauthenticated(t, events[0], rejection.CodeJobUnknownKey)
 	assertAuthenticated(t, events[1], rejection.CodePolicyCommandNotAllowed, jobID(3), "test.echo", 1, []string{}, sha256Hex([]byte("{}")))
-	assertAuthenticated(t, events[2], rejection.CodeJobReplay, jobID(1), "system.info", 0, []string{}, sha256Hex([]byte("{}")))
+	assertAuthenticated(t, events[2], rejection.CodeJobReplay, jobID(1), "test.info", 0, []string{}, sha256Hex([]byte("{}")))
 	snap := p.Snapshot()
 	if snap.JobsAccepted != 1 || snap.JobsDuplicate != 1 || snap.JobsDeferred != 2 {
 		t.Errorf("status accepted/duplicate/deferred = %d/%d/%d, want 1/1/2", snap.JobsAccepted, snap.JobsDuplicate, snap.JobsDeferred)
@@ -465,7 +465,7 @@ func TestRealAuditLogFieldShapesPerStage(t *testing.T) {
 	assertUnauthenticated(t, events[1], rejection.CodeJobInvalid)
 	assertUnauthenticated(t, events[2], rejection.CodeJobUnknownKey)
 	assertStep4(t, events[3], rejection.CodeJobInvalid)
-	assertAuthenticated(t, events[4], rejection.CodeJobWrongTarget, jobID(4), "system.info", 0,
+	assertAuthenticated(t, events[4], rejection.CodeJobWrongTarget, jobID(4), "test.info", 0,
 		[]string{"mode"}, sha256Hex([]byte(`{"mode":"full"}`)))
 }
 

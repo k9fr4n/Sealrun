@@ -1,0 +1,155 @@
+{
+ "description": "Pipeline outcomes of steps 11a to 20b for test.operate, a command that exists only in test code. An empty code means the last job executes. Steps 14 to 20 are covered by the operator-authorisation vectors.",
+ "vectors": [
+  {
+   "name": "executes",
+   "risk": "operate",
+   "data_sensitivity": "operational",
+   "policy": "version: 2\nmode: operate\nallowed_commands: [test.operate]\n",
+   "parameters": {},
+   "operator_authorisation": false,
+   "jobs": 1,
+   "code": ""
+  },
+  {
+   "name": "policy-invalid",
+   "risk": "operate",
+   "data_sensitivity": "operational",
+   "policy": "version: 9\n",
+   "parameters": {},
+   "operator_authorisation": false,
+   "jobs": 1,
+   "code": "policy_invalid"
+  },
+  {
+   "name": "not-allowlisted",
+   "risk": "operate",
+   "data_sensitivity": "operational",
+   "policy": "version: 2\nmode: operate\nallowed_commands: []\n",
+   "parameters": {},
+   "operator_authorisation": false,
+   "jobs": 1,
+   "code": "policy_command_not_allowed"
+  },
+  {
+   "name": "operate-in-read-only",
+   "risk": "operate",
+   "data_sensitivity": "operational",
+   "policy": "version: 2\nmode: read-only\nallowed_commands: [test.operate]\n",
+   "parameters": {},
+   "operator_authorisation": false,
+   "jobs": 1,
+   "code": "policy_operate_not_authorised"
+  },
+  {
+   "name": "sensitive-in-read-only",
+   "risk": "sensitive",
+   "data_sensitivity": "operational",
+   "policy": "version: 2\nmode: read-only\nallowed_commands: [test.operate]\n",
+   "parameters": {},
+   "operator_authorisation": false,
+   "jobs": 1,
+   "code": "policy_sensitive_not_authorised"
+  },
+  {
+   "name": "above-data-ceiling",
+   "risk": "operate",
+   "data_sensitivity": "operational",
+   "policy": "version: 2\nmode: operate\nallowed_commands: [test.operate]\ndata:\n  max_sensitivity: public-machine\n",
+   "parameters": {},
+   "operator_authorisation": false,
+   "jobs": 1,
+   "code": "policy_data_not_allowed"
+  },
+  {
+   "name": "ceiling-before-parameters",
+   "risk": "operate",
+   "data_sensitivity": "sensitive-data",
+   "policy": "version: 2\nmode: operate\nallowed_commands: [test.operate]\n",
+   "parameters": {
+    "x": 1
+   },
+   "operator_authorisation": false,
+   "jobs": 1,
+   "code": "policy_data_not_allowed"
+  },
+  {
+   "name": "unknown-parameter",
+   "risk": "operate",
+   "data_sensitivity": "operational",
+   "policy": "version: 2\nmode: operate\nallowed_commands: [test.operate]\n",
+   "parameters": {
+    "x": 1
+   },
+   "operator_authorisation": false,
+   "jobs": 1,
+   "code": "parameters_invalid"
+  },
+  {
+   "name": "gated-field-without-opt-in",
+   "risk": "operate",
+   "data_sensitivity": "operational",
+   "policy": "version: 2\nmode: operate\nallowed_commands: [test.operate]\n",
+   "parameters": {
+    "with_paths": true
+   },
+   "operator_authorisation": false,
+   "jobs": 1,
+   "code": "policy_data_not_allowed"
+  },
+  {
+   "name": "gated-field-not-requested",
+   "risk": "operate",
+   "data_sensitivity": "operational",
+   "policy": "version: 2\nmode: operate\nallowed_commands: [test.operate]\n",
+   "parameters": {
+    "with_paths": false
+   },
+   "operator_authorisation": false,
+   "jobs": 1,
+   "code": ""
+  },
+  {
+   "name": "gated-field-opted-in",
+   "risk": "operate",
+   "data_sensitivity": "operational",
+   "policy": "version: 2\nmode: operate\nallowed_commands: [test.operate]\ndata:\n  allow_mount_paths: true\n",
+   "parameters": {
+    "with_paths": true
+   },
+   "operator_authorisation": false,
+   "jobs": 1,
+   "code": ""
+  },
+  {
+   "name": "sensitive-without-authorisation",
+   "risk": "sensitive",
+   "data_sensitivity": "operational",
+   "policy": "version: 2\nmode: operate\nallowed_commands: [test.operate]\n",
+   "parameters": {},
+   "operator_authorisation": false,
+   "jobs": 1,
+   "code": "operator_authorisation_missing"
+  },
+  {
+   "name": "operate-with-authorisation",
+   "risk": "operate",
+   "data_sensitivity": "operational",
+   "policy": "version: 2\nmode: operate\nallowed_commands: [test.operate]\n",
+   "parameters": {},
+   "operator_authorisation": true,
+   "jobs": 1,
+   "code": "operator_authorisation_mismatch"
+  },
+  {
+   "name": "beyond-burst",
+   "risk": "operate",
+   "data_sensitivity": "operational",
+   "policy": "version: 2\nmode: operate\nallowed_commands: [test.operate]\n",
+   "parameters": {},
+   "operator_authorisation": false,
+   "jobs": 6,
+   "code": "command_rate_limited"
+  }
+ ]
+}

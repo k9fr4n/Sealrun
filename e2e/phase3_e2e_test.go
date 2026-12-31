@@ -303,7 +303,7 @@ func TestPhase3StolenOperatorKeyBounds(t *testing.T) {
 	// operator key is rejected as an unknown catalogue signer
 	// and the last-good catalogue stays in force.
 	badCat := signCatalogue(t, roots.operator2Priv, roots.operator2Pub, marshalCataloguePayload(t, 2, []catalogueCommandEntry{
-		commandEntry("system.info", "read-only", 60),
+		commandEntry("system.info", "read-only", 30),
 		phase3ServiceRestartEntry(),
 	}))
 	env.srv.serveCatalogueBytes(badCat.envelope)
@@ -472,7 +472,7 @@ func TestPhase3TrustAnchorRotation(t *testing.T) {
 		})
 		// A catalogue signed by the successor now verifies.
 		payload := marshalCataloguePayload(t, 2, []catalogueCommandEntry{
-			commandEntry("system.info", "read-only", 60),
+			commandEntry("system.info", "read-only", 30),
 			phase3ServiceRestartEntry(),
 		})
 		succCat := signCatalogue(t, env.roots.successorCatPriv, env.roots.successorCatPub, payload)
@@ -495,7 +495,7 @@ func TestPhase3TrustAnchorRotation(t *testing.T) {
 		})
 		// The successor key gained no trust from the forgery.
 		payload := marshalCataloguePayload(t, 2, []catalogueCommandEntry{
-			commandEntry("system.info", "read-only", 60),
+			commandEntry("system.info", "read-only", 30),
 		})
 		succCat := signCatalogue(t, env.roots.successorCatPriv, env.roots.successorCatPub, payload)
 		env.srv.serveCatalogueBytes(succCat.envelope)

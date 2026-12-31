@@ -52,6 +52,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/config"
 	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
 	"github.com/k9fr4n/sealrun/agent/internal/policy"
+	"github.com/k9fr4n/sealrun/agent/internal/ratelimit"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
 )
 
@@ -205,6 +206,9 @@ type Deps struct {
 	SyncTrigger SyncTrigger
 	// Registry holds the compiled-in command implementations.
 	Registry *commands.Registry
+	// Contracts overrides the compiled command contracts (test
+	// seam); nil uses the production set.
+	Contracts *catalogue.Contracts
 	// PolicyPath is the local policy file, loaded fresh for
 	// each batch. When PolicyLoader is set it replaces the
 	// file load (tests); PolicyPath may then be empty.
@@ -274,6 +278,9 @@ type Deps struct {
 // any other missing required dependency) is refused with an
 // error, never a panic.
 type Poller struct {
+	commandContracts *catalogue.Contracts
+	limiter          *ratelimit.Limiter
+
 	client                transport.ClientOps
 	store                 Store
 	audit                 AuditWriter
@@ -454,6 +461,8 @@ func NewPoller(deps Deps) (*Poller, error) {
 		holder:                deps.Holder,
 		trigger:               deps.SyncTrigger,
 		registry:              deps.Registry,
+		commandContracts:      deps.Contracts,
+		limiter:               ratelimit.New(),
 		policyPath:            deps.PolicyPath,
 		policyLoader:          deps.PolicyLoader,
 		stderr:                stderr,
@@ -631,4 +640,19 @@ func (p *Poller) loadPolicy() (*policy.Policy, error) {
 		return p.policyLoader()
 	}
 	return policy.Load(p.policyPath)
+}
+
+func (p *Poller) contracts() *catalogue.Contracts {
+	if p.commandContracts != nil {
+		return p.commandContracts
+	}
+	return catalogue.ProductionContracts()
+}
+
+// admitRate applies the pipeline rate limit step to a job that passed
+// every earlier check.
+func (p *Poller) admitRate(cmd catalogue.Command, pol *policy.Policy) bool {
+	contract, _ := p.contracts().Lookup(cmd.ID)
+	return p.limiter.Allow(p.nowFn(), cmd.ID, time.Duration(contract.RateIntervalSeconds)*time.Second,
+		cmd.Risk == catalogue.RiskReadOnly, pol.MaxReadOnlyJobsPerHour())
 }

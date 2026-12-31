@@ -189,6 +189,10 @@ For a complete 200 body, in exact order:
    On any rejection: install nothing, swap nothing, audit exactly
    once, keep serving the last-good snapshot.
 
+Payload `format_version` 1 and 2 are accepted; see
+[command contracts](command-contracts.md) for the version 2 grammar
+and the consistency checks against compiled commands.
+
 Equal version with the same payload hash is idempotent acceptance,
 exactly as v0.1: the state file is **not** rewritten (the original
 `accepted_at` stands). If the local `catalogue.json` is missing or

@@ -256,8 +256,11 @@ Exactly these fields:
   accepted yet; a hint for the server, never an authorisation input.
   `uptime_seconds` is seconds since the agent process started
   (monotonic), never OS uptime. The `jobs` counters are since process
-  start, observability only. `capabilities` is a list of at most 32
-  capability strings (pattern `^[a-z][a-z0-9._-]{0,63}$`); phase 2 defines
+  start, observability only. `capabilities` is a sorted list of at most
+  128 unique capability strings (pattern `^[a-z][a-z0-9._-]{0,95}$`);
+  phase 4A adds `platform.<os>`, `arch.<amd64|arm64>` and
+  `command.<id>.v<schema_version>` for every command compiled in for the
+  running OS, whatever the catalogue or policy say; phase 2 defines
   `heartbeat.v1`; phase 3 adds `operator-authorisation.v1`, advertised
   by the agent only when at least one non-revoked operator anchor is
   provisioned locally and local policy mode is `operate`, and
@@ -651,13 +654,14 @@ never on message text.
   audited, and never falls back to public CAs, plaintext, or a different
   server.
 
-## 10. Reason-code registry (closed list, 46 codes)
+## 10. Reason-code registry (closed list, 51 codes)
 
 The 19 v0.1 codes are unchanged and never renamed. Phase 2 adds exactly
 the 14 codes marked (new) below. Phase 3 registers exactly the 13 codes
-marked (phase 3) below — 46 in total, no others; codes whose first
+marked (phase 3) below, and phase 4A exactly the 5 marked (phase 4A) —
+51 in total, no others; codes whose first
 producer is a later phase-3 sibling are registered now so no sibling
-invents a near-duplicate. Adding any code beyond the 46 requires a spec
+invents a near-duplicate. Adding any code beyond the 51 requires a spec
 PR first. **Producer** is `agent` (produced by the
 agent; never sent in an HTTP error body), `server` (sent in an HTTP error
 body), or `both`. Agent-produced codes may additionally appear as the
@@ -717,6 +721,11 @@ otherwise).
 | `update_invalid` | Signed update package is malformed or does not verify (phase 3; first produced by the signed-update sibling) | agent | — | no | rejection |
 | `update_rollback` | Signed update health check failed and the retained previously approved pair was restored (phase 3; first produced by the signed-update sibling) | agent | — | no | rejection |
 | `audit_chain_invalid` | Audit hash chain verification failed (phase 3; first produced by the audit-chain sibling) | agent | — | no | rejection |
+| `policy_data_not_allowed` | Local policy does not allow the command data or a gated field (phase 4A) | agent | — | no | rejection |
+| `policy_operate_not_authorised` | Operate command refused because local policy mode is not `operate` (phase 4A) | agent | — | no | rejection |
+| `command_rate_limited` | Managed job refused by the per-command or hourly read-only rate limit (phase 4A) | agent | — | no | rejection |
+| `event_invalid` | Local event is malformed (registered now; first produced by the events sibling) (phase 4A) | agent | — | no | rejection |
+| `event_queue_full` | Bounded local event queue is full (registered now; first produced by the events sibling) (phase 4A) | agent | — | no | rejection |
 
 Pinned wire mappings (the server-writable subset):
 
@@ -778,6 +787,11 @@ Compatibility matrix — the only phase-2 combination:
 | Protocol `protocol_version` | Catalogue `format_version` | Policy `version` | Meaning |
 |---|---|---|---|
 | `"1"` | `1` | `1` | Phase-2 wire protocol over the v0.1 catalogue format and v0.1 policy format |
+
+Phase 4A adds catalogue `format_version` 2 and policy `version` 2 under the
+same protocol `"1"`; format 1 and version 1 stay accepted. Upgrade agents
+before publishing either. See
+[command contracts](../../docs/command-contracts.md).
 
 ## 13. Schemas and the pinned keyword subset
 
@@ -857,8 +871,8 @@ Minimum coverage per family (all present):
 - **heartbeat:** valid request/response, unknown field (pushed-config
   attempt in the response), `implemented_commands` carried as an unknown
   field (the pinned message has no such field — `capabilities` is the
-  only list field; protocol allows ≤32 while an implementation may send
-  exactly `["heartbeat.v1"]`), oversized `capabilities` (>32), negative
+  only list field; protocol allows ≤128 while an implementation may send
+  exactly `["heartbeat.v1"]`), oversized `capabilities` (>128), negative
   `catalogue_version`, negative `next_heartbeat_seconds` hint.
 - **catalogue:** valid envelope, tampered payload, unknown key, rollback
   pair (prior state + downgraded envelope), wrong `payloadType` —
@@ -901,7 +915,7 @@ hash, expiry against the vector `now`, and for the operator-authorisation
 family the pinned anchor/binding/temporal rules), and rejects every
 `invalid` vector for the pinned reason category. It also audits the
 schema keyword subset and closure, the OpenAPI operation/ref surface, and
-the §10 registry table (exactly the 46 codes), and self-tests prove drift
+the §10 registry table (exactly the 51 codes), and self-tests prove drift
 detection (a non-subset schema keyword fails, an extra OpenAPI path
 fails, an unknown error code fails). No network, no wall-clock
 dependence, no `-short` skipping. If the keyword subset ever proves

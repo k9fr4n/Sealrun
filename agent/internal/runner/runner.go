@@ -148,6 +148,11 @@ var fixedMessages = map[string]string{
 	rejection.CodeOutputTooLarge:               "command output exceeds the local policy limit",
 	rejection.CodeAuditUnavailable:             "audit log is unavailable",
 	rejection.CodeAuditChainInvalid:            "audit log chain is invalid",
+	rejection.CodePolicyDataNotAllowed:         "command data is not allowed by local policy",
+	rejection.CodePolicyOperateNotAuthorised:   "operate command is not authorised by local policy",
+	rejection.CodeCommandRateLimited:           "command rate limit exceeded",
+	rejection.CodeEventInvalid:                 "event is invalid",
+	rejection.CodeEventQueueFull:               "event queue is full",
 	rejection.CodeJobStateInvalid:              "job state is invalid",
 	rejection.CodeTrustAnchorRevoked:           "signer key is revoked",
 	rejection.CodeCertificateRevoked:           "certificate is revoked",
@@ -446,7 +451,7 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 		ctx = context.Background()
 	}
 	res, started, rawStarted, randFailed := r.baseResult()
-	params, paramNames, paramsHash := effectiveParams(r.cfg.Params)
+	params, paramNames, paramsHash := effectiveParams(catalogue.ProductionContracts().WithDefaults(commandID, r.cfg.Params))
 
 	// verified catalogue facts, logged only once cryptographically
 	// verified (rollback exception handled at stage 2).
@@ -693,6 +698,9 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 	if err := catalogue.ValidateParameters(catCmd.Parameters, params); err != nil {
 		return rejected(rejection.CodeParametersInvalid)
 	}
+	if contract, _ := catalogue.ProductionContracts().Lookup(catCmd.ID); !pol.GatedFieldsAllowed(contract.GatedFields, params) {
+		return rejected(rejection.CodePolicyDataNotAllowed)
+	}
 
 	// Stage 8: effective timeout (min of catalogue and policy maxima,
 	// from the policy package — never recomputed here). The context is
@@ -785,7 +793,7 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 		if marshalErr != nil || len(serialised) == 0 || serialised[0] != '{' {
 			return failed(rejection.CodeExecutionFailed)
 		}
-		if len(serialised) > limits.MaxOutputBytes {
+		if len(serialised) > pol.EffectiveOutputCap(catCmd) {
 			return failed(rejection.CodeOutputTooLarge)
 		}
 		return finalize("execution", "success", 0, "", verifiedVersion, verifiedSigner, json.RawMessage(serialised))

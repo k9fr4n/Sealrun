@@ -29,12 +29,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
+	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
 )
 
 // Heartbeat size caps, both directions (protocol §2).
@@ -259,6 +262,7 @@ func (c *Client) Heartbeat(ctx context.Context, provider StatusProvider, started
 			updateOutcome = v
 		}
 	}
+	capabilities = commandCapabilities(capabilities, runtime.GOOS, runtime.GOARCH, catalogue.ProductionContracts())
 	body, err := json.Marshal(heartbeatRequestBody{
 		ProtocolVersion:  "1",
 		MachineID:        c.machineID,
@@ -600,4 +604,25 @@ func isPlainIntegerSyntax(s string) bool {
 		}
 	}
 	return true
+}
+
+// commandCapabilities adds the platform, architecture and compiled
+// command capabilities and returns the list sorted. They describe the
+// binary only and never authorise anything.
+func commandCapabilities(base []string, goos, goarch string, contracts *catalogue.Contracts) []string {
+	out := slices.Clone(base)
+	if goos == "linux" || goos == "windows" {
+		out = append(out, "platform."+goos)
+		for _, id := range contracts.IDs() {
+			contract, ok := contracts.Lookup(id)
+			if ok && slices.Contains(contract.Platforms, goos) {
+				out = append(out, fmt.Sprintf("command.%s.v%d", id, contract.SchemaVersion))
+			}
+		}
+	}
+	if goarch == "amd64" || goarch == "arm64" {
+		out = append(out, "arch."+goarch)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }

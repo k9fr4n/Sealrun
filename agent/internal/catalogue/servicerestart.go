@@ -1,14 +1,12 @@
 package catalogue
 
 // The compiled-in contract for the one sensitive command of
-// issue #41, service.restart. A catalogue may declare the
-// command only in exactly this shape; any divergence (read-only
-// risk, missing or extra platform, wider or optional parameter
-// schema, looser length bounds, timeout above the registry cap)
-// makes the declaration invalid at catalogue acceptance. The
-// jobs pipeline re-checks the same predicate for catalogues
-// accepted under an older binary, so a divergent declaration is
-// never honoured even when acceptance could not detect it.
+// issue #41, service.restart. A catalogue may only restrict it:
+// any widening (lower risk, added platform, looser parameter
+// schema, higher timeout or output ceiling) makes the whole
+// catalogue invalid at acceptance. The jobs pipeline re-checks
+// the same contract for catalogues accepted under an older
+// binary.
 
 const (
 	// ServiceRestartCommandID is the pinned sensitive command.
@@ -23,53 +21,24 @@ const (
 	ServiceRestartServiceNameMaxLength = 128
 )
 
-// ValidServiceRestartDeclaration reports whether cmd is an exact
-// declaration of service.restart: sensitive risk, platforms
-// exactly {linux, windows}, a declared timeout within the
-// registry cap, and a parameter schema requiring exactly
-// service_name as a string with min_length 1 / max_length 128
-// and no other property or constraint. For any other command
-// id it returns true (the predicate constrains only
-// service.restart).
-func ValidServiceRestartDeclaration(cmd Command) bool {
-	if cmd.ID != ServiceRestartCommandID {
-		return true
+func serviceRestartContract() Contract {
+	minLength, maxLength := 1, ServiceRestartServiceNameMaxLength
+	return Contract{
+		ID:                  ServiceRestartCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskSensitive,
+		DataSensitivity:     SensitivityOperational,
+		Platforms:           []string{"linux", "windows"},
+		HelperOperation:     "restart_service",
+		TimeoutCapSeconds:   ServiceRestartMaxTimeoutSeconds,
+		OutputCapBytes:      16384,
+		RateIntervalSeconds: 60,
+		Parameters: Schema{
+			Type: "object",
+			Properties: map[string]Property{
+				"service_name": {Type: "string", MinLength: &minLength, MaxLength: &maxLength},
+			},
+			Required: []string{"service_name"},
+		},
 	}
-	if cmd.Risk != "sensitive" {
-		return false
-	}
-	if len(cmd.Platforms) != 2 {
-		return false
-	}
-	platforms := map[string]bool{}
-	for _, p := range cmd.Platforms {
-		platforms[p] = true
-	}
-	if !platforms["linux"] || !platforms["windows"] {
-		return false
-	}
-	if cmd.MaxTimeoutSeconds < 1 || cmd.MaxTimeoutSeconds > ServiceRestartMaxTimeoutSeconds {
-		return false
-	}
-	schema := cmd.Parameters
-	if schema.Type != "object" || schema.AdditionalProperties {
-		return false
-	}
-	if len(schema.Properties) != 1 || len(schema.Required) != 1 || schema.Required[0] != "service_name" {
-		return false
-	}
-	prop, ok := schema.Properties["service_name"]
-	if !ok {
-		return false
-	}
-	if prop.Type != "string" || prop.Enum != nil || prop.Minimum != nil || prop.Maximum != nil {
-		return false
-	}
-	if prop.MinLength == nil || *prop.MinLength != 1 {
-		return false
-	}
-	if prop.MaxLength == nil || *prop.MaxLength != ServiceRestartServiceNameMaxLength {
-		return false
-	}
-	return true
 }

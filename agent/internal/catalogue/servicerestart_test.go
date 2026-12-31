@@ -27,6 +27,8 @@ func TestServiceRestartExactDeclarationAccepted(t *testing.T) {
 	}{
 		{"exact", exactServiceRestartRaw()},
 		{"timeout at cap 120", serviceRestartCommandRaw(`["linux","windows"]`, `"sensitive"`, "120", serviceRestartSchemaRaw)},
+		{"linux only", serviceRestartCommandRaw(`["linux"]`, `"sensitive"`, "30", serviceRestartSchemaRaw)},
+		{"windows only", serviceRestartCommandRaw(`["windows"]`, `"sensitive"`, "30", serviceRestartSchemaRaw)},
 		{"platform order swapped", serviceRestartCommandRaw(`["windows","linux"]`, `"sensitive"`, "30", serviceRestartSchemaRaw)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -39,8 +41,8 @@ func TestServiceRestartExactDeclarationAccepted(t *testing.T) {
 			if !ok || cmd.Risk != "sensitive" {
 				t.Fatalf("lookup = %+v ok=%v", cmd, ok)
 			}
-			if !ValidServiceRestartDeclaration(cmd) {
-				t.Error("predicate false for accepted exact declaration")
+			if !ProductionContracts().Consistent(cmd) {
+				t.Error("accepted declaration is not consistent with its contract")
 			}
 		})
 	}
@@ -60,8 +62,6 @@ func TestServiceRestartDivergencesRejectedAtAcceptance(t *testing.T) {
 		raw  string
 	}{
 		{"read-only risk", serviceRestartCommandRaw(`["linux","windows"]`, `"read-only"`, "30", serviceRestartSchemaRaw)},
-		{"missing windows", serviceRestartCommandRaw(`["linux"]`, `"sensitive"`, "30", serviceRestartSchemaRaw)},
-		{"missing linux", serviceRestartCommandRaw(`["windows"]`, `"sensitive"`, "30", serviceRestartSchemaRaw)},
 		{"extra darwin platform", serviceRestartCommandRaw(`["linux","windows","darwin"]`, `"sensitive"`, "30", serviceRestartSchemaRaw)},
 		{"timeout above cap", serviceRestartCommandRaw(`["linux","windows"]`, `"sensitive"`, "121", serviceRestartSchemaRaw)},
 		{"timeout far above cap", serviceRestartCommandRaw(`["linux","windows"]`, `"sensitive"`, "3600", serviceRestartSchemaRaw)},
@@ -82,33 +82,5 @@ func TestServiceRestartDivergencesRejectedAtAcceptance(t *testing.T) {
 			cat, err := Verify(signedEnvelope(payload), defaultTrust(t))
 			assertRejected(t, cat, err, rejection.CodeCatalogueInvalid)
 		})
-	}
-}
-
-func TestServiceRestartDeclarationPredicateOtherCommandsUnaffected(t *testing.T) {
-	// The predicate constrains only service.restart: other
-	// commands keep their existing declaration freedom.
-	cmd := Command{ID: "system.info", Risk: "read-only", Platforms: []string{"linux"}, MaxTimeoutSeconds: 3600}
-	if !ValidServiceRestartDeclaration(cmd) {
-		t.Error("predicate constrained a non-service.restart command")
-	}
-	exact := Command{
-		ID: "service.restart", Risk: "sensitive",
-		Platforms: []string{"linux", "windows"}, MaxTimeoutSeconds: 30,
-		Parameters: Schema{
-			Type: "object",
-			Properties: map[string]Property{
-				"service_name": {Type: "string", MinLength: intPtr(1), MaxLength: intPtr(128)},
-			},
-			Required:             []string{"service_name"},
-			AdditionalProperties: false,
-		},
-	}
-	if !ValidServiceRestartDeclaration(exact) {
-		t.Error("hand-built exact declaration rejected by predicate")
-	}
-	exact.MaxTimeoutSeconds = 121
-	if ValidServiceRestartDeclaration(exact) {
-		t.Error("timeout 121 accepted by predicate")
 	}
 }

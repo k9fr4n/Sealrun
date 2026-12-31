@@ -39,7 +39,7 @@ func TestValidJobAdmittedExactlyOnce(t *testing.T) {
 		t.Fatalf("admissions = %d, want exactly 1", len(admitted))
 	}
 	job := admitted[0]
-	if job.JobID != jobID(1) || job.MachineID != e.id.MachineID || job.CommandID != "system.info" {
+	if job.JobID != jobID(1) || job.MachineID != e.id.MachineID || job.CommandID != "test.info" {
 		t.Errorf("job identity = %q/%q/%q", job.JobID, job.MachineID, job.CommandID)
 	}
 	if string(job.Parameters) != `{"count":2,"mode":"full"}` {
@@ -136,7 +136,7 @@ func TestParametersRawBytesPreservedExactly(t *testing.T) {
 	e.publishStandard(t, 1)
 	now := e.nowFn()
 	rawPayload := fmt.Sprintf(
-		`{"protocol_version":"1","job_id":%q,"machine_id":%q,"command_id":"system.info","parameters":{ "mode" : "full", "count" : 2 },"nonce":%q,"issued_at":%q,"expires_at":%q,"catalogue_version":1}`,
+		`{"protocol_version":"1","job_id":%q,"machine_id":%q,"command_id":"test.info","parameters":{ "mode" : "full", "count" : 2 },"nonce":%q,"issued_at":%q,"expires_at":%q,"catalogue_version":1}`,
 		jobID(7), e.id.MachineID, nonceFor(7),
 		now.Add(-60*time.Second).UTC().Format(time.RFC3339),
 		now.Add(540*time.Second).UTC().Format(time.RFC3339))
@@ -283,7 +283,7 @@ func (tc negCase) envelopeCommand(_ negCase, _ *env) string {
 	if tc.commandID != "" {
 		return tc.commandID
 	}
-	return "system.info"
+	return "test.info"
 }
 
 func mutateMap(m map[string]any, key string, value any) func(map[string]any) {

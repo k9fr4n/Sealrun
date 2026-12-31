@@ -119,7 +119,7 @@ func phase3ServiceRestartEntry() catalogueCommandEntry {
 func phase3Catalogue(t *testing.T, srv *refServer) signedCatalogue {
 	t.Helper()
 	return makeP2Catalogue(t, srv, 1, []catalogueCommandEntry{
-		commandEntry("system.info", "read-only", 60),
+		commandEntry("system.info", "read-only", 30),
 		phase3ServiceRestartEntry(),
 	})
 }

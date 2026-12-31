@@ -1,7 +1,9 @@
 # Sealrun Roadmap and Plan
 
-> **Phase 0 — design.** The threat model and the architecture decisions
-> underpinning the project's security are documented in
+> **Status: phases 0–3 are complete; phase 4 is designed and filed
+> (issues #58–#76) but not started.** The threat model and the
+> architecture decisions underpinning the project's security are
+> documented in
 > [docs/THREAT_MODEL.md](THREAT_MODEL.md) and the ADRs
 > [0001](adr/0001-catalogue-authorisation-manifest.md),
 > [0002](adr/0002-separate-trust-roots.md),
@@ -687,12 +689,16 @@ sealrun/
 
 ## Phase 0 — Threat model and architecture decisions
 
+**Status: complete.**
+
 - [Threat model](THREAT_MODEL.md): precise promise, attackers, accepted residual powers.
 - ADRs 0001 to 0005: catalogue as manifest, separate trust roots, privilege model, v0.1 scope, licence.
 
 Objective: freeze the security decisions before writing the code they constrain.
 
 ## Phase 1 — v0.1: standalone vertical slice
+
+**Status: complete.**
 
 - Go binary for Windows and Linux, CI on both platforms.
 - A single command, `system.info`, implemented natively.
@@ -704,6 +710,12 @@ Objective: freeze the security decisions before writing the code they constrain.
 Objective: prove the trust chain end to end, without a server (ADR 0004). Out of scope for v0.1: enrolment, mTLS, server, updates, relay/offline, service packaging.
 
 ## Phase 2 — Protocol and communication
+
+**Status: complete.** Implemented for configuration, machine
+identity, enrolment, mTLS heartbeat, catalogue synchronisation, job
+verification, persistent job state and signed result transmission,
+and proven end-to-end against a hostile-capable, test-only reference
+server.
 
 - OpenAPI definition.
 - Enrolment.
@@ -718,26 +730,45 @@ Objective: connect an agent to any compatible server.
 
 ## Phase 3 — Advanced security and production
 
-- Minimal privileged helper (ADR 0003) and first sensitive commands.
-- Windows and Linux service packaging, non-privileged account.
-- Operator-signed authorisations. Specification and agent-side verification merged (phase 3, issue #39: DSSE envelope/payload, canonical parameter digest, local operator anchors, replay store, capability hint, 46-code registry); production `sealrun serve` still executes no sensitive command — the privileged helper and first sensitive command follow in later phase-3 issues.
-- Privileged helper and typed IPC (phase 3, issue #40): separate `sealrun-helper` binary, length-prefixed strict-JSON IPC with peer authentication on both platforms, independent authorisation re-verification, helper allowlist/replay/audit state and the agent-side client library; production controller fail-closed and production `sealrun serve` still executes no sensitive command — the first sensitive command and packaging follow in later phase-3 issues.
-- Rotation and revocation.
-- Key management.
-- Log protection.
-- Signed update.
-- Security tests.
+**Status: complete.** The exit proof is the production-status table
+in [`../README.md`](../README.md); its named live-system residuals
+(full systemd PID 1 hardening on a live system, live polkit grants,
+real arm64 MSI installation, and packaged `service.restart` and
+update rollback under real supervision) remain open as stated there.
+
+- Minimal privileged helper (ADR 0003) and first sensitive command: `service.restart`, dispatched in managed mode only when the signed catalogue, `operate`-mode local policy with its exact `sensitive_services` allowlist, a fresh single-use operator authorisation, and the helper's own allowlist and re-verification all agree.
+- Windows and Linux service packaging, non-privileged account: Linux `.deb`/`.rpm`/tarball with systemd and polkit; Windows unsigned MSI (signing deferred) with pinned services and ACLs.
+- Operator-signed authorisations (issue #39): DSSE envelope/payload, canonical parameter digest, local operator anchors, replay store, capability hint, 46-code registry — verified by the agent and re-verified independently by the helper.
+- Privileged helper and typed IPC (issue #40): separate `sealrun-helper` binary, length-prefixed strict-JSON IPC with peer authentication on both platforms, independent authorisation re-verification, helper allowlist/replay/audit state and the agent-side client library.
+- Rotation and revocation: certificate renewal, trust-anchor rotation, and signed revocation lists with staleness bounds.
+- Key management: per-root generation, custody and ceremony procedures (see the [key ceremony](key-ceremony.md)).
+- Log protection: hash-chained audit log with signed checkpoints, verifier and signed export bundles.
+- Signed update: update-root manifests verified by agent and helper, manual approval by default, helper-only installation with health-checked rollback to the retained pair.
+- Security tests: compromised-server, stolen-key, revocation, update, tamper and corrupt-state suites, plus fuzz campaigns and vulnerability/static-analysis gates in CI.
 
 Objective: make the deployment suitable for production environments.
+That objective is met at the level the production-status table
+claims — with the live-system residuals it names, not beyond them.
 
-## Phase 4 — Extensibility
+## Phase 4 — RMM commands and extensibility
 
-- Capability system.
-- New executors.
-- Offline mode.
-- Relay mode.
-- macOS support.
-- Multi-implementation conformance tests.
+**Status: designed and filed, not started.** The filed scope is
+issues #58–#76:
+
+- Phase 4a — inventory and monitoring commands (system resources,
+  storage, network, services, processes, software, pending updates,
+  security posture, certificates/sessions, bounded log queries,
+  declarative local checks) on a capability and command-contract
+  foundation.
+- Phase 4b — controlled actions: service control and machine reboot,
+  process termination, and approved patch installation, plus a
+  design-only software deployment contract.
+- Phase 4c — security hardening and hostile tests for the new
+  commands, installed-system proofs on real Windows and Linux,
+  documentation and conformance closure.
+
+Later still: macOS support. Offline and relay modes remain design
+possibilities (§10), not part of the filed #58–#76 scope.
 
 # 17. Acceptance criteria
 

@@ -417,6 +417,12 @@ jobs:
           fuzz_one agent/internal/commands/updatespending FuzzFormatUpdateID
           fuzz_one agent/internal/commands/updatespending FuzzUpdatesParams
           fuzz_one agent/internal/commands/updatespending FuzzUpdatesCursor
+          fuzz_one agent/internal/commands/securityposture FuzzParseAccounts
+          fuzz_one agent/internal/commands/securityposture FuzzParseMountsAndCrypttab
+          fuzz_one agent/internal/commands/securityposture FuzzParseUfwConf
+          fuzz_one agent/internal/commands/securityposture FuzzDecodeSecureBootVar
+          fuzz_one agent/internal/commands/securityposture FuzzSecurityParams
+          fuzz_one agent/internal/commands/securityposture FuzzProductString
           fuzz_one agent/internal/transport FuzzCommandCapabilities
           fuzz_one agent/internal/jobs FuzzJobEnvelopeDecode
           fuzz_one agent/internal/jobs FuzzJobBatchDecode

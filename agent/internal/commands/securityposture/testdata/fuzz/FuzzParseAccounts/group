@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("sudo:x:27:alice,bob\n")

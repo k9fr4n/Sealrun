@@ -44,7 +44,7 @@ func decodeCommands(t *testing.T, format int, commands ...map[string]any) (*Cata
 
 func TestProductionContractsExact(t *testing.T) {
 	contracts := ProductionContracts()
-	if got := contracts.IDs(); !reflect.DeepEqual(got, []string{"network.interfaces", "process.list", "service.list", "service.restart", "service.status", "software.inventory", "storage.volumes", "system.info", "system.resources", "updates.pending"}) {
+	if got := contracts.IDs(); !reflect.DeepEqual(got, []string{"network.interfaces", "process.list", "security.posture", "service.list", "service.restart", "service.status", "software.inventory", "storage.volumes", "system.info", "system.resources", "updates.pending"}) {
 		t.Fatalf("IDs = %v", got)
 	}
 	for _, tc := range []struct {
@@ -61,6 +61,7 @@ func TestProductionContractsExact(t *testing.T) {
 		{"process.list", RiskReadOnly, SensitivitySensitiveData, "", 15, 131072, 30},
 		{"software.inventory", RiskReadOnly, SensitivitySensitiveData, "", 60, 262144, 300},
 		{"updates.pending", RiskReadOnly, SensitivityOperational, "", 60, 262144, 300},
+		{"security.posture", RiskReadOnly, SensitivitySensitiveData, "", 30, 65536, 300},
 	} {
 		c, ok := contracts.Lookup(tc.id)
 		if !ok || c.SchemaVersion != 1 || c.Risk != tc.risk || c.DataSensitivity != tc.data ||
@@ -154,6 +155,10 @@ func TestGatedFieldValidation(t *testing.T) {
 	upd, ok := ProductionContracts().Lookup(UpdatesPendingCommandID)
 	if !ok || upd.DataSensitivity != SensitivityOperational || len(upd.GatedFields) != 0 {
 		t.Errorf("updates contract = %+v, want operational with no gated fields", upd)
+	}
+	posture, ok := ProductionContracts().Lookup(SecurityPostureCommandID)
+	if !ok || posture.DataSensitivity != SensitivitySensitiveData || len(posture.GatedFields) != 0 {
+		t.Errorf("posture contract = %+v, want sensitive-data with no gated fields", posture)
 	}
 }
 

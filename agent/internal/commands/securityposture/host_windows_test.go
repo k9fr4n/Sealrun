@@ -9,9 +9,11 @@ import (
 
 // HRESULT classes for a broken COM binding: class not
 // registered, or the created object does not implement
-// the requested interface (wrong IID). Both are adapter
-// defects, never runner-availability states, for these
-// inbox coclasses on supported runners.
+// the requested interface (wrong IID). E_NOINTERFACE is
+// always an adapter defect; REGDB_E_CLASSNOTREG is a
+// defect for the firewall coclass but only an
+// availability skip for the client-only WSC class (see
+// the smoke test header).
 const (
 	regdbEClassNotReg = 0x80040154
 	eNoInterface      = 0x80004002
@@ -27,11 +29,24 @@ func isCreationDefect(hr uint32) bool {
 //   - COM initialization failure skips the whole test
 //     (the update/security services are unavailable to
 //     this account on this runner).
-//   - Object CREATION failure with REGDB_E_CLASSNOTREG
-//     or E_NOINTERFACE is fatal (our CLSID/IID binding
-//     is wrong); other creation HRESULTs (access denied,
-//     service unavailable styles) skip only that
-//     subsystem.
+//   - Object CREATION failure with E_NOINTERFACE is
+//     fatal (our IID binding is wrong) for every
+//     subsystem. REGDB_E_CLASSNOTREG is likewise fatal
+//     for the firewall policy coclass (HNetCfg is
+//     registered on server runners too), but for the
+//     Security Center product list it skips only that
+//     subsystem: IWSCProductList is a client-only API
+//     ("Minimum supported server: None supported"), so
+//     its class is legitimately unregistered on Server
+//     SKUs such as CI runners. The tradeoff: a wrong
+//     WSC CLSID literal would now skip instead of fail
+//     on Server runners — the literal is pinned by
+//     guid_test against the authoritative header values
+//     and exercised on client systems by installed
+//     proof (#75), while E_NOINTERFACE still catches a
+//     wrong IID whenever the class is registered. Other
+//     creation HRESULTs (access denied, service
+//     unavailable styles) skip only that subsystem.
 //   - Any failure AFTER successful object creation —
 //     profile/product getters, the group-members call —
 //     is fatal: the adapter demonstrably reached a real
@@ -74,8 +89,12 @@ func TestWindowsNativeEvidenceSmoke(t *testing.T) {
 	// Security Center product list subsystem.
 	list, createHR := src.wscCreate()
 	switch {
-	case isCreationDefect(createHR):
-		t.Fatalf("WSC product list creation defect (hr %#x): CLSID/IID defect", createHR)
+	case createHR == regdbEClassNotReg:
+		// Client-only coclass unregistered on this SKU
+		// (see header): environment state, not a defect.
+		t.Logf("WSC product list class unregistered on this host (hr %#x); skipping subsystem", createHR)
+	case createHR == eNoInterface:
+		t.Fatalf("WSC product list creation defect (hr %#x): IID defect", createHR)
 	case createHR != 0 || list == nil:
 		t.Logf("WSC product list unavailable on this host (hr %#x); skipping subsystem", createHR)
 	default:
@@ -89,7 +108,9 @@ func TestWindowsNativeEvidenceSmoke(t *testing.T) {
 		// requested, so the ProductName getter slot is
 		// exercised too; result discarded.
 		list2, createHR2 := src.wscCreate()
-		if isCreationDefect(createHR2) {
+		if createHR2 == regdbEClassNotReg {
+			t.Logf("WSC product list class unregistered on second create (hr %#x); skipping name pass", createHR2)
+		} else if isCreationDefect(createHR2) {
 			t.Fatalf("WSC product list second creation defect (hr %#x)", createHR2)
 		}
 		if createHR2 == 0 && list2 != nil {
@@ -98,7 +119,7 @@ func TestWindowsNativeEvidenceSmoke(t *testing.T) {
 			if readHR2 != 0 {
 				t.Fatalf("wscRead(includeNames) after successful create failed (hr %#x)", readHR2)
 			}
-		} else {
+		} else if createHR2 != regdbEClassNotReg {
 			t.Logf("WSC product list second create unavailable (hr %#x); skipping name pass", createHR2)
 		}
 		_ = products

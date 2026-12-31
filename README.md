@@ -150,7 +150,7 @@ format 2, policy version 2, heartbeat capabilities, common result
 envelope and ceilings) are frozen, and the first inventory commands
 build on them.
 
-Eight commands exist today:
+Nine commands exist today:
 
 | Command | Kind | What it does |
 |---|---|---|
@@ -162,6 +162,7 @@ Eight commands exist today:
 | `service.list` | Read-only | Lists services by bare name with normalised state, start mode and native state token, filtered by state and paginated (at most 10000 collected). systemd `.service` units on Linux, `SERVICE_WIN32` services on Windows; no unit is ever started or stopped and no command line, account, environment, dependency, description or display name is read. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 | `service.status` | Read-only | Reports one named service's state, start mode, native state, main PID, exit code and (Linux only) state-entry time, with pinned per-state null rules; a missing service is a successful `service: null` result. Same sources and limits as `service.list`. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 | `process.list` | Read-only | Lists the process table (pid, parent, base name, state, start time, resident/virtual bytes, cumulative CPU counter) in three pinned sort orders with cursor pagination. Sensitive-data classification: refused by default policies, and owner names and command lines each need a separate local opt-in on top of the request. No process is ever signalled and no path, environment, connection, module or numeric owner identifier is read. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
+| `software.inventory` | Read-only | Lists machine-wide registered software (both Windows registry views; installed dpkg packages on Linux) deduplicated and paginated. Sensitive-data classification: refused by default policies, install paths need a separate local opt-in, and RPM databases are reported unavailable rather than read without a standard-library reader. No uninstall commands, product codes, subkey names or maintainer addresses are read. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 
 Packaging exists for both platforms: Linux `.deb`, `.rpm` and
 tarball artefacts (amd64/arm64) with systemd units and a narrow

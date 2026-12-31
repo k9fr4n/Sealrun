@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"source\":\"debian\",\"limit\":5,\"include_install_paths\":true}")

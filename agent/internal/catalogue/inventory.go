@@ -11,6 +11,7 @@ const (
 	ServiceListCommandID       = "service.list"
 	ServiceStatusCommandID     = "service.status"
 	ProcessListCommandID       = "process.list"
+	SoftwareInventoryCommandID = "software.inventory"
 )
 
 func systemResourcesContract() Contract {
@@ -161,6 +162,43 @@ func processListContract() Contract {
 			"sort":                 json.RawMessage(`"pid"`),
 			"include_owner":        json.RawMessage(`false`),
 			"include_command_line": json.RawMessage(`false`),
+		},
+	}
+}
+
+func softwareInventoryContract() Contract {
+	minimum, maximum := 1.0, 500.0
+	maxCursorLength := 512
+	return Contract{
+		ID:                  SoftwareInventoryCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskReadOnly,
+		DataSensitivity:     SensitivitySensitiveData,
+		Platforms:           []string{"linux", "windows"},
+		TimeoutCapSeconds:   60,
+		OutputCapBytes:      262144,
+		RateIntervalSeconds: 300,
+		Parameters: Schema{
+			Type: "object",
+			Properties: map[string]Property{
+				"source": {Type: "string", Enum: []json.RawMessage{
+					json.RawMessage(`"all"`), json.RawMessage(`"windows_registry"`),
+					json.RawMessage(`"debian"`), json.RawMessage(`"rpm"`),
+				}},
+				"limit":                 {Type: "integer", Minimum: &minimum, Maximum: &maximum},
+				"cursor":                {Type: "string", MaxLength: &maxCursorLength},
+				"include_install_paths": {Type: "boolean"},
+			},
+			Required: []string{},
+		},
+		GatedFields: []GatedField{
+			{Parameter: "include_install_paths", OptIn: "allow_install_paths"},
+		},
+		Defaults: map[string]json.RawMessage{
+			"source":                json.RawMessage(`"all"`),
+			"limit":                 json.RawMessage(`100`),
+			"cursor":                json.RawMessage(`""`),
+			"include_install_paths": json.RawMessage(`false`),
 		},
 	}
 }

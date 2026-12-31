@@ -538,12 +538,95 @@ func phase3ClearJobs(t *testing.T, env *phase3Env) {
 // read-only job after an attack scenario.
 func phase3Recover(t *testing.T, env *phase3Env) {
 	t.Helper()
-	env.ag.recoveryJob(1)
+	phase3RecoverV(t, env, 1)
 }
 
 // phase3RecoverV is phase3Recover at a specific accepted
 // catalogue version (after a genuine rotation).
+//
+// Hardening against the Windows store latch flake: a
+// transient job-store persist failure at admission sets the
+// store degraded by design, after which every admission is
+// refused `job_state_invalid` until a restart revalidates
+// the store. On loaded Windows runners that transient
+// failure was observed at recovery-job admission, turning a
+// healthy agent into a 30-second refusal loop. The recovery
+// therefore runs bounded attempts: one attempt, and only
+// when the refusal signature is exactly that latch (repeat
+// `job_state_invalid` audits for the recovery job itself),
+// one serve restart — the designed recovery — and one retry
+// with a fresh job. Any other failure shape fails at once
+// with full diagnostics, so a real regression is never
+// masked by the retry.
 func phase3RecoverV(t *testing.T, env *phase3Env, catalogueVersion uint64) {
 	t.Helper()
-	env.ag.recoveryJob(catalogueVersion)
+	for attempt := 0; ; attempt++ {
+		jobID, acked := phase3RecoveryAttempt(t, env, catalogueVersion)
+		if acked {
+			return
+		}
+		if attempt == 1 || !phase3StoreLatchSignature(env.ag, jobID) {
+			t.Fatalf("%s: recovery job %s not acknowledged (attempt %d); diagnostics:\n%s",
+				t.Name(), jobID, attempt+1, env.ag.diagnosticBundle())
+		}
+		t.Logf("%s: recovery job %s hit the degraded-store latch; restarting serve once (designed recovery) and retrying",
+			t.Name(), jobID)
+		env.ag.restartServe()
+	}
+}
+
+// phase3RecoveryAttempt serves one legitimate read-only job
+// and waits, with a bounded deadline, for the same settled
+// outcome serveJobAndWaitAcked waits for: completed record,
+// acknowledgement marked, queue entry gone, result stored
+// server-side. It returns acked=false without failing the
+// test when the deadline expires or the degraded-latch
+// signature is confirmed (two `job_state_invalid` refusal
+// audits for this job), leaving the decision to the caller.
+func phase3RecoveryAttempt(t *testing.T, env *phase3Env, catalogueVersion uint64) (string, bool) {
+	t.Helper()
+	payload, spec := buildJobPayload(t, p2JobSpec{
+		MachineID:        env.ag.machineID,
+		CatalogueVersion: catalogueVersion,
+	})
+	envelope := signJob(t, env.srv, payload)
+	env.srv.serveJobs([][]byte{envelope})
+	jobID := spec.JobID
+	deadline := time.Now().Add(25 * time.Second)
+	acked := false
+	for time.Now().Before(deadline) {
+		rec, ok := env.ag.jobRecord(jobID)
+		if ok && rec.State == "completed" && rec.ResultAckedAt != nil &&
+			!env.ag.queueEntryExists(jobID) && env.srv.storedHash(jobID) != "" {
+			acked = true
+			break
+		}
+		if phase3StoreLatchCount(env.ag, jobID) >= 2 {
+			break
+		}
+		if exited, _ := env.ag.procExited(); exited {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	env.srv.clearJobs()
+	return jobID, acked
+}
+
+// phase3StoreLatchCount counts `job_state_invalid` refusal
+// audits for one job: the admission-refusal signature of
+// the degraded-store latch (catalogue version 0 entries
+// written by the store-side refusal path).
+func phase3StoreLatchCount(ag *p2Agent, jobID string) int {
+	count := 0
+	for _, e := range ag.auditEntries() {
+		if e.JobID == jobID && e.ReasonCode == "job_state_invalid" {
+			count++
+		}
+	}
+	return count
+}
+
+func phase3StoreLatchSignature(ag *p2Agent, jobID string) bool {
+	return phase3StoreLatchCount(ag, jobID) >= 2
 }

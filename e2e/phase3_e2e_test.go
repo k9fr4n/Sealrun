@@ -53,6 +53,20 @@ func phase3WaitHelperUnavailable(t *testing.T, env *phase3Env, envelope []byte, 
 		}
 		return false
 	})
+	// Drain fully before the next admission: wait until the
+	// acknowledgement is marked and the result queue entry
+	// is gone. A transient store persist failure at the next
+	// admission latches the store degraded by design (only a
+	// restart revalidates it), and on loaded Windows runners
+	// that failure was observed when the next job was served
+	// while ack marking for this job was still in flight.
+	// Settling this job first removes that contention window;
+	// phase3Recover additionally handles a latched store by
+	// the designed restart recovery.
+	env.ag.waitFor("result drain for job "+jobID, func() bool {
+		rec, ok := env.ag.jobRecord(jobID)
+		return ok && rec.ResultAckedAt != nil && !env.ag.queueEntryExists(jobID)
+	})
 	// Non-execution at the agent: the terminal audit entry is
 	// a failure carrying helper_unavailable, never a success,
 	// and no transmitted result for the job is a success.

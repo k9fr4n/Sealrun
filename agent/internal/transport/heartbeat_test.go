@@ -100,6 +100,7 @@ func TestHeartbeatPayloadGoldenFields(t *testing.T) {
 		"arch." + runtime.GOARCH,
 		"command.network.interfaces.v1",
 		"command.process.list.v1",
+		"command.security.posture.v1",
 		"command.service.list.v1",
 		"command.service.restart.v1",
 		"command.service.status.v1",

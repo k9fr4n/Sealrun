@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("/dev/sda2 / ext4 rw 0 1\n")

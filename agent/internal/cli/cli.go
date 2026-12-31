@@ -30,6 +30,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/networkinterfaces"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/processlist"
+	"github.com/k9fr4n/sealrun/agent/internal/commands/securityposture"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/serviceinventory"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/servicerestart"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/softwareinventory"
@@ -195,6 +196,9 @@ func registerCommands(reg *commands.Registry) error {
 		return err
 	}
 	if err := reg.Register(updatespending.New()); err != nil {
+		return err
+	}
+	if err := reg.Register(securityposture.New()); err != nil {
 		return err
 	}
 	return reg.Register(servicerestart.New())

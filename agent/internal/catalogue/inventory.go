@@ -13,6 +13,7 @@ const (
 	ProcessListCommandID       = "process.list"
 	SoftwareInventoryCommandID = "software.inventory"
 	UpdatesPendingCommandID    = "updates.pending"
+	SecurityPostureCommandID   = "security.posture"
 )
 
 func systemResourcesContract() Contract {
@@ -234,6 +235,29 @@ func updatesPendingContract() Contract {
 			"limit":          json.RawMessage(`100`),
 			"cursor":         json.RawMessage(`""`),
 			"include_titles": json.RawMessage(`true`),
+		},
+	}
+}
+
+func securityPostureContract() Contract {
+	return Contract{
+		ID:                  SecurityPostureCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskReadOnly,
+		DataSensitivity:     SensitivitySensitiveData,
+		Platforms:           []string{"linux", "windows"},
+		TimeoutCapSeconds:   30,
+		OutputCapBytes:      65536,
+		RateIntervalSeconds: 300,
+		Parameters: Schema{
+			Type: "object",
+			Properties: map[string]Property{
+				"include_product_names": {Type: "boolean"},
+			},
+			Required: []string{},
+		},
+		Defaults: map[string]json.RawMessage{
+			"include_product_names": json.RawMessage(`true`),
 		},
 	}
 }

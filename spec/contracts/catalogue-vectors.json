@@ -2917,6 +2917,274 @@
   }
  ,
   {
+   "name": "format2-security-posture",
+   "accept": true,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "security.posture",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 65536,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_product_names": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-security-posture-tighter",
+   "accept": true,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "security.posture",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux"
+      ],
+      "max_timeout_seconds": 20,
+      "max_output_bytes": 32768,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_product_names": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-security-posture-widening-output",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "security.posture",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 65537,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_product_names": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-security-posture-widening-timeout",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "security.posture",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 31,
+      "max_output_bytes": 65536,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_product_names": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-security-posture-widening-sensitivity",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "security.posture",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "operational",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 65536,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_product_names": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-security-posture-widening-risk",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "security.posture",
+      "schema_version": 1,
+      "risk": "operate",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 65536,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_product_names": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-security-posture-widening-schema",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "security.posture",
+      "schema_version": 2,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 65536,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_product_names": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format1-security-posture",
+   "accept": false,
+   "payload": {
+    "format_version": 1,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "security.posture",
+      "risk": "read-only",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_product_names": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
    "name": "format1-updates-pending",
    "accept": false,
    "payload": {

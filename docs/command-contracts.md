@@ -4,8 +4,11 @@ The contracts every phase 4A command consumes. The binary implements
 `system.info`, `service.restart`, and the inventory commands
 `system.resources`, `storage.volumes`, `network.interfaces`,
 `service.list`, `service.status`, `process.list`,
-`software.inventory` and `updates.pending`; no
-`operate` command exists outside test code.
+`software.inventory`, `updates.pending` and
+`security.posture`; no
+`operate` command exists outside test code. The
+[security posture](security-posture.md) command documents
+its per-platform evidence in its own page.
 
 ## Three independent gates
 
@@ -33,8 +36,9 @@ and authorises nothing.
 | `process.list` | 1 | `read-only` | `sensitive-data` | none | 15 s | 128 KiB | 30 s |
 | `software.inventory` | 1 | `read-only` | `sensitive-data` | none | 60 s | 256 KiB | 300 s |
 | `updates.pending` | 1 | `read-only` | `operational` | none | 60 s | 256 KiB | 300 s |
+| `security.posture` | 1 | `read-only` | `sensitive-data` | none | 30 s | 64 KiB | 300 s |
 
-All ten run on Linux and Windows. Dispatch of `service.restart` stays
+All eleven run on Linux and Windows. Dispatch of `service.restart` stays
 additionally bounded by the helper IPC deadline. The registry is
 compiled in and immutable.
 
@@ -122,7 +126,8 @@ on the running platform — including `command.system.resources.v1`,
 `command.storage.volumes.v1`, `command.network.interfaces.v1`,
 `command.service.list.v1`, `command.service.status.v1`,
 `command.process.list.v1`, `command.software.inventory.v1`
-and `command.updates.pending.v1` on
+and `command.updates.pending.v1` and
+`command.security.posture.v1` on
 both platforms. The software capability claims no RPM
 coverage and the updates capability claims no dnf
 coverage; coverage is reported per result through the
@@ -1176,6 +1181,70 @@ lists evidence is `source: "apt"` with `items: null` and
 evidence is stat-only (`/var/cache/dnf` or `/var/lib/rpm`
 directory presence) and always claim-none in this build.
 
+### `security.posture`
+
+Seven normalised protection checks plus a local
+administrator count, in one bounded read with no
+pagination. Full per-platform evidence, mappings and
+expected-unknown cases are documented in
+[`docs/security-posture.md`](security-posture.md); the
+contract summary follows. The command is `sensitive-data`
+(refused under the default `operational` ceiling before
+anything is collected, and by a version 1 policy), needs
+no operator authorisation, and has exactly one parameter,
+`include_product_names` (boolean, default `true`; any
+check/product selector is `parameters_invalid`). When
+`false`, product names/versions are `null` with no entry
+and are never read into the result at the backend seam;
+`signatures_age_seconds` is still computed when stated.
+
+`data` is the envelope plus `checks` (exactly the seven
+keys `firewall`, `realtime_protection`, `antivirus`,
+`disk_encryption_system_volume`, `secure_boot`, `tpm`,
+`reboot_pending`, always all present) and
+`local_admin_count`. Each check carries `state`
+(`enabled`/`disabled`/`unknown`/`not_applicable`),
+closed-vocabulary `detail_code` or `null`,
+`product_name`/`product_version` (antivirus and realtime
+only, when stated and requested; 256/128-byte UTF-8
+truncation with `checks.<name>.product_<field>`
+`truncated` entries) and `signatures_age_seconds`
+(antivirus only). An `unknown` check always carries its
+`unavailable` entry; `not_applicable` only on affirmative
+evidence. Timeout behaviour mirrors `updates.pending`
+(internal deadline with render reserve; uncollected
+checks `unknown`/`timeout`, collected checks preserved,
+all-unknown is a successful partial). The merged audit
+schema is unchanged: no partial flag, per-state counts,
+admin count value or product strings enter audit.
+
+Evidence summary: Windows firewall policy COM (all
+current profiles enabled, else `profile_disabled`),
+Security Center COM product list for antivirus/realtime
+(the interface has no product-version property, and its
+product-state timestamp is a locale display string rather
+than a computable signature time, so version and age stay
+`null`), BitLocker
+always `unknown` (no non-WMI stdlib route), Secure Boot
+from firmware type plus the SecureBoot registry DWORD,
+TPM from TBS device info, reboot from the three enumerated
+registry checks, and the Administrators count from the
+local-group API with names/SIDs discarded in memory.
+Linux: firewall precedence is firewalld (no file
+evidence — D‑Bus only, never affirms), then the ufw state
+file, then no remaining file evidence → `unknown` (kernel
+presence is not consulted), realtime `not_applicable`/`no_platform_concept`,
+antivirus `unknown`/`not_supported`, encryption from the
+`/proc/mounts` root chain plus `/etc/crypttab` (plain
+partition disabled, crypttab-backed mapper enabled,
+everything else unknown), Secure Boot from the efivars
+variable with absent EFI interface as the legacy evidence,
+TPM from sysfs, reboot markers, and the local-files-only
+administrator count from `/etc/passwd` plus
+`/etc/group` (`sudo`/`wheel`), names discarded after
+counting. No rule, key, name, SID, UID, PCR or exclusion
+value is ever returned, logged or audited.
+
 ### Platform sources and matrix
 
 | Topic | Linux | Windows |
@@ -1195,6 +1264,7 @@ directory presence) and always claim-none in this build.
 | Interface counters / MTU | MTU from `net.Interface`; counters from `/sys/class/net/<name>/statistics/{rx,tx}_bytes`, strict unsigned decimal parsers; missing/unreadable degrades per field (`permission_denied` vs `source_unavailable`) | MTU from the adapter record; counters from `GetIfEntry2` (`MIB_IF_ROW2` InOctets/OutOctets, by interface LUID) with the struct pinned by size/offset assertions for amd64/arm64; a failed call degrades counters to `source_unavailable`, never fails the item. No ARP (`GetIpNetTable`), forward-table, TCP/UDP-table or WLAN API is referenced (proven by a symbol test); no cgo, WMI or PowerShell |
 | Service enumeration (`service.list` / `service.status`) | System bus `/run/dbus/system_bus_socket` (AUTH EXTERNAL, Hello), standard-library D-Bus wire client with a 16 MiB message cap enforced before allocation. List calls `Manager.ListUnits` + `Manager.ListUnitFiles` joined on the bare `.service` name (descriptions parsed and discarded); status calls `Manager.GetUnit` then `Properties.Get` for `ActiveState`, `SubState`, `UnitFileState`, `MainPID`, `ExecMainStatus`, `ActiveEnterTimestamp`, `InactiveEnterTimestamp` only. No other method is ever called | SCM opened with `SC_MANAGER_CONNECT \| SC_MANAGER_ENUMERATE_SERVICE` only; `EnumServicesStatusEx` restricted to `SERVICE_WIN32` + `SERVICE_STATE_ALL` with a buffer grown under a 4 MiB ceiling (buffer treated as untrusted: counts and pointers bounds-checked, display names validated for position and discarded). Each service is opened with `SERVICE_QUERY_STATUS \| SERVICE_QUERY_CONFIG` only, read via `QueryServiceStatusEx` + `QueryServiceConfig` plus a best-effort `QueryServiceConfig2` delayed-auto-start query; handles closed on every path, deadline checked between services. No start/stop/configure access is ever requested |
 | Service coverage limits | `.service` units only; at most 10000 collected entries | `SERVICE_WIN32` only (no drivers in schema 1); at most 10000 collected entries; `state_since` always `null`/`not_supported` |
+| Security posture (`security.posture`) | Bounded reads of enumerated files only: `/etc/ufw/ufw.conf` (firewalld has no file evidence — D‑Bus only — and kernel module presence is not consulted), `/proc/mounts` + `/etc/crypttab`, the SecureBoot efivariable under `/sys/firmware/efi/efivars`, `/sys/class/tpm/*/device/tpm_version`, `/var/run/reboot-required` + `/run/reboot-required`, and `/etc/passwd` + `/etc/group` for the UID‑0/sudo/wheel count (names discarded after counting). Realtime is `not_applicable`; antivirus is `unknown`/`not_supported` — absence is never proof of absence | Firewall policy COM (`HNetCfg.FwPolicy2`, current profiles only), Security Center product-list COM (antivirus: state + signature status; no version property and only a display-string state timestamp, so version/age stay null; realtime from the same products), BitLocker always `unknown` (no non-WMI stdlib route), Secure Boot from `GetFirmwareType` + the `UEFISecureBootEnabled` registry DWORD, TPM from `Tbsi_GetDeviceInfo`, reboot from the three enumerated registry checks, Administrators count from `NetLocalGroupGetMembers` (group resolved by well-known SID) with names/SIDs discarded in memory. All COM on one locked thread with deterministic release |
 | Pending updates (`updates.pending`) | `/var/lib/dpkg/status` (installed `Package`/`Version`/`Architecture` retained) compared in-process against `/var/lib/apt/lists/*_Packages[.gz]` candidates (JSON-free bounded streaming, gzip via stdlib, ≤64 files / ≤16 MiB compressed each / ≤64 MiB expanded total, symlink-contained, security pockets by `-security` suite segment) with full Debian version comparison; `cache_updated_at` is the newest mtime among lists files parsed to completion. dnf is claim-none: stat-only evidence (`/var/cache/dnf`, `/var/lib/rpm`) selects `source: "dnf"` with `items: null`/`source_unavailable` because the rpmdb formats have no stdlib reader. Reboot marker stat'ed at `/var/run/reboot-required` and `/run/reboot-required` | Windows Update Agent COM in-proc session (`Microsoft.Update.Session`), searcher put **offline** (`Online=false`) before the fixed `(IsInstalled=0 and IsHidden=0)` search; per update only identity (`guid:revision`), title (when requested), MSRC severity, category IDs/names, last-deployment-change time and installation reboot behavior are read, every object released on one locked thread. No download/install/EULA/hide/refresh call exists. Reboot state from the three enumerated `KEY_READ` registry checks (CBS `RebootPending`, WindowsUpdate `RebootRequired`, `PendingFileRenameOperations`). No last-search-time accessor exists, so `cache_updated_at` is `null` with an entry |
 | Software enumeration (`software.inventory`) | `/var/lib/dpkg/status` only, streamed read-only under a 64 MiB cap; only `Package`/`Status`/`Version`/`Architecture` retained (case-insensitive names), only `install ok installed` reported; malformed paragraphs skipped with resync at the next blank line; at most 20000 items. RPM database directories are stat'ed for existence only (`/var/lib/rpm`, `/usr/lib/sysimage/rpm`) and never read — no stdlib BDB/SQLite reader exists, so RPM reports `source_unavailable` per the pinned rule | `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall` in the 64-bit and 32-bit views (`KEY_READ` + view flag only; 386 builds read the native view once), at most 10000 subkeys per view; queries only `DisplayName`, `Publisher`, `DisplayVersion`, `InstallDate`, `SystemComponent` (+ `InstallLocation` only when paths are requested and opted in) under an 8192-byte retained cap; architecture derived from the view and the agent binary architecture. No other key or value is ever queried; subkey names order the walk and are never emitted |
 | Process enumeration (`process.list`) | Numeric `/proc` entries; per process `stat` (identity, state, CPU ticks, start ticks) + `status` (`VmRSS`, `VmSize`, effective `Uid`) only, plus `cmdline` (8192-byte cap) only when requested and opted in; `/proc/stat` `btime` once; `/etc/passwd` (4 MiB, once) only when owners are requested and opted in. Tick-derived fields degrade `not_supported` (no pure-stdlib tick rate; see the command section) | Toolhelp32 snapshot (`TH32CS_SNAPPROCESS`, pid/parent/base name), then per process `PROCESS_QUERY_LIMITED_INFORMATION` only: `GetProcessTimes`, `GetProcessMemoryInfo` (working set), native VM-counters query (virtual size), token + `LookupAccountSid` only when owners are requested and opted in, native command-line query class (8192-byte cap; `not_supported` where unavailable) only when requested and opted in. No broader access mask, no target-memory read, no privilege |
@@ -1447,6 +1517,35 @@ allowed_commands:
   - updates.pending
 data:
   max_sensitivity: operational   # the v2 default already admits this command
+```
+
+```json
+{
+  "id": "security.posture",
+  "schema_version": 1,
+  "risk": "read-only",
+  "data_sensitivity": "sensitive-data",
+  "platforms": ["linux", "windows"],
+  "max_timeout_seconds": 30,
+  "max_output_bytes": 65536,
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "include_product_names": {"type": "boolean"}
+    },
+    "required": [],
+    "additional_properties": false
+  }
+}
+```
+
+```yaml
+version: 2
+mode: read-only
+allowed_commands:
+  - security.posture
+data:
+  max_sensitivity: sensitive-data   # required: the default operational refuses this command
 ```
 
 A catalogue may only tighten these declarations (smaller timeout or

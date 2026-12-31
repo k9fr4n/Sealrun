@@ -81,6 +81,8 @@ func TestAgentBinaryPurity(t *testing.T) {
 		"advapi32",
 		"ole32",
 		"oleaut32",
+		"netapi32.dll",
+		"tbs.dll",
 	}
 	for len(queue) > 0 {
 		path := queue[0]
@@ -160,6 +162,13 @@ func TestAgentBinaryPurity(t *testing.T) {
 				if (tokenText == "advapi32" || tokenText == "ole32" || tokenText == "oleaut32") && rel == "agent/internal/commands/updatespending" {
 					continue
 				}
+				// The security.posture checks bind the same
+				// query-only libraries plus netapi32/tbs for
+				// the admin count and TPM device info.
+				if (tokenText == "advapi32" || tokenText == "ole32" || tokenText == "oleaut32" ||
+					tokenText == "netapi32.dll" || tokenText == "tbs.dll") && rel == "agent/internal/commands/securityposture" {
+					continue
+				}
 				if rel != "agent/internal/commands/serviceinventory" {
 					t.Errorf("%s/%s contains read-only inventory token %q outside the serviceinventory package", rel, name, tokenText)
 				}
@@ -175,6 +184,7 @@ func TestAgentBinaryPurity(t *testing.T) {
 		purityModulePrefix + "agent/internal/commands/processlist",
 		purityModulePrefix + "agent/internal/commands/serviceinventory",
 		purityModulePrefix + "agent/internal/commands/softwareinventory",
+		purityModulePrefix + "agent/internal/commands/securityposture",
 		purityModulePrefix + "agent/internal/commands/updatespending",
 		purityModulePrefix + "agent/internal/servicerestart",
 		purityModulePrefix + "agent/internal/helperclient",

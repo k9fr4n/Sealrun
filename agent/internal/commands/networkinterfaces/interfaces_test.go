@@ -134,10 +134,10 @@ func (f linuxVectorFixture) api() linuxAPI {
 			}
 			return nil, errors.New("fixture: no such sysfs entry")
 		},
-		sysExists:   func(path string) bool { return exists[path] },
-		readRoute:   file(f.Route, f.RouteError),
-		readRoute6:  file(f.Route6, f.Route6Error),
-		readResolv:  file(f.Resolv, f.ResolvError),
+		sysExists:  func(path string) bool { return exists[path] },
+		readRoute:  file(f.Route, f.RouteError),
+		readRoute6: file(f.Route6, f.Route6Error),
+		readResolv: file(f.Resolv, f.ResolvError),
 	}
 }
 
@@ -203,9 +203,9 @@ func TestParameters(t *testing.T) {
 		return nil, nil, nil
 	})
 	for raw, want := range map[string]options{
-		`{}`                                      : {macAddress: false, ipData: true},
-		`{"include_mac_address":true}`            : {macAddress: true, ipData: true},
-		`{"include_ip_addresses":false}`          : {macAddress: false, ipData: false},
+		`{}`:                             {macAddress: false, ipData: true},
+		`{"include_mac_address":true}`:   {macAddress: true, ipData: true},
+		`{"include_ip_addresses":false}`: {macAddress: false, ipData: false},
 		`{"include_mac_address":false,"include_ip_addresses":true}`: {macAddress: false, ipData: true},
 	} {
 		if _, err := c.Execute(context.Background(), json.RawMessage(raw)); err != nil {
@@ -381,7 +381,7 @@ func TestOutputTooLargeBackstop(t *testing.T) {
 		f := baseFound(fmt.Sprintf("eth%d", i), i+2)
 		for j := 0; j < maxAddresses; j++ {
 			f.addresses = append(f.addresses, foundAddress{
-				addr: netip.MustParseAddr(fmt.Sprintf("2001:db8:ffff:ffff:ffff:ffff:ffff:%04x", j)),
+				addr:   netip.MustParseAddr(fmt.Sprintf("2001:db8:ffff:ffff:ffff:ffff:ffff:%04x", j)),
 				prefix: 64, prefixKnown: true,
 			})
 		}

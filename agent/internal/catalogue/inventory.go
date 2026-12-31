@@ -5,8 +5,8 @@ import "encoding/json"
 
 // Inventory command IDs.
 const (
-	SystemResourcesCommandID = "system.resources"
-	StorageVolumesCommandID  = "storage.volumes"
+	SystemResourcesCommandID   = "system.resources"
+	StorageVolumesCommandID    = "storage.volumes"
 	NetworkInterfacesCommandID = "network.interfaces"
 )
 
@@ -73,8 +73,8 @@ func networkInterfacesContract() Contract {
 		Parameters: Schema{
 			Type: "object",
 			Properties: map[string]Property{
-				"include_mac_address":   {Type: "boolean"},
-				"include_ip_addresses":  {Type: "boolean"},
+				"include_mac_address":  {Type: "boolean"},
+				"include_ip_addresses": {Type: "boolean"},
 			},
 			Required: []string{},
 		},

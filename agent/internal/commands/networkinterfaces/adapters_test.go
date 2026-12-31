@@ -189,7 +189,6 @@ func buildSynthetic(corrupt int, tweak byte) ([]byte, uintptr) {
 	return buf, base
 }
 
-
 func synthCounters(luid uint64) (uint64, uint64, bool) {
 	if luid == 0xAABB {
 		return 111, 222, true

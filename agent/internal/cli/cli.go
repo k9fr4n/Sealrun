@@ -28,8 +28,8 @@ import (
 
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
-	"github.com/k9fr4n/sealrun/agent/internal/commands/servicerestart"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/networkinterfaces"
+	"github.com/k9fr4n/sealrun/agent/internal/commands/servicerestart"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/storagevolumes"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/systeminfo"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/systemresources"

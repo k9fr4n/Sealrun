@@ -572,6 +572,7 @@ type env struct {
 	source     *fakeSource
 	trigger    *fakeTrigger
 	registry   *commands.Registry
+	contracts  *catalogue.Contracts
 	policyPath string
 	goos       string
 
@@ -663,7 +664,7 @@ func newEnv(t *testing.T) *env {
 			if err := r.Register(systeminfo.New()); err != nil {
 				t.Fatal(err)
 			}
-			for _, cid := range []string{"test.echo", "test.sensitive", "test.windows"} {
+			for _, cid := range []string{"test.info", "test.echo", "test.sensitive", "test.windows"} {
 				if err := r.Register(fakeCommand{id: cid}); err != nil {
 					t.Fatal(err)
 				}
@@ -680,7 +681,7 @@ func newEnv(t *testing.T) *env {
 	e.now = now
 	// Trust the test catalogue key through the real trust-dir path.
 	writeTrustKey(t, trustDir, pubOf(e.catKey))
-	e.writePolicy(t, "read-only", []string{"system.info", "test.echo", "test.pending", "test.sensitive", "test.windows"}, "")
+	e.writePolicy(t, "read-only", []string{"system.info", "test.info", "test.echo", "test.pending", "test.sensitive", "test.windows"}, "")
 	return e
 }
 
@@ -758,6 +759,7 @@ func (e *env) buildPollerClient(t *testing.T, client *transport.Client) *Poller 
 		Holder:                e.source,
 		SyncTrigger:           e.trigger,
 		Registry:              e.registry,
+		Contracts:             e.contracts,
 		PolicyPath:            e.policyPath,
 		Config:                e.cfg,
 		Stderr:                e.stderr,
@@ -792,7 +794,8 @@ func commandRaw(id string, platforms string, risk string, maxTimeout int, schema
 
 func standardCommands() string {
 	return "[" + strings.Join([]string{
-		commandRaw("system.info", `["linux","windows"]`, "read-only", 30, schemaSysInfo),
+		commandRaw("system.info", `["linux","windows"]`, "read-only", 30, schemaEmpty),
+		commandRaw("test.info", `["linux","windows"]`, "read-only", 30, schemaSysInfo),
 		commandRaw("test.echo", `["linux","windows"]`, "read-only", 30, schemaEcho),
 		commandRaw("test.pending", `["linux","windows"]`, "read-only", 30, schemaEmpty),
 		commandRaw("test.sensitive", `["linux","windows"]`, "sensitive", 30, schemaEmpty),
@@ -811,7 +814,11 @@ func (e *env) cataloguePayload(version int, commandsRaw string) []byte {
 // and publishes the resulting snapshot into the fake source.
 func (e *env) publishCatalogue(t *testing.T, version int, commandsRaw string) *catalogue.Catalogue {
 	t.Helper()
-	payload := e.cataloguePayload(version, commandsRaw)
+	return e.publishPayload(t, e.cataloguePayload(version, commandsRaw))
+}
+
+func (e *env) publishPayload(t *testing.T, payload []byte) *catalogue.Catalogue {
+	t.Helper()
 	envBytes := signCatalogueEnvelope(t, e.catKey, payload)
 	trustStore, err := catalogue.LoadTrustStore(e.trustDir)
 	if err != nil {
@@ -819,7 +826,7 @@ func (e *env) publishCatalogue(t *testing.T, version int, commandsRaw string) *c
 	}
 	cat, err := catalogue.VerifyAndAccept(envBytes, trustStore, e.stateDir)
 	if err != nil {
-		t.Fatalf("publish catalogue v%d: %v", version, err)
+		t.Fatalf("publish catalogue: %v", err)
 	}
 	e.source.publish(&cataloguesync.Snapshot{
 		Catalogue:     cat,
@@ -853,7 +860,7 @@ func (e *env) basePayloadMap() map[string]any {
 		"protocol_version":  "1",
 		"job_id":            jobID(1),
 		"machine_id":        e.id.MachineID,
-		"command_id":        "system.info",
+		"command_id":        "test.info",
 		"parameters":        map[string]any{},
 		"nonce":             nonceFor(1),
 		"issued_at":         now.Add(-60 * time.Second).UTC().Format(time.RFC3339),

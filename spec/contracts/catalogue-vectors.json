@@ -1,0 +1,480 @@
+{
+ "description": "Catalogue payload grammar and consistency with the compiled registry. Rejections are catalogue_invalid.",
+ "vectors": [
+  {
+   "name": "format2-both-commands",
+   "accept": true,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.info",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "public-machine",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {},
+       "required": [],
+       "additional_properties": false
+      }
+     },
+     {
+      "id": "service.restart",
+      "schema_version": 1,
+      "risk": "sensitive",
+      "data_sensitivity": "operational",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 120,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "service_name": {
+         "type": "string",
+         "min_length": 1,
+         "max_length": 128
+        }
+       },
+       "required": [
+        "service_name"
+       ],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "format1-registry-defaults",
+   "accept": true,
+   "payload": {
+    "format_version": 1,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.info",
+      "risk": "read-only",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "parameters": {
+       "type": "object",
+       "properties": {},
+       "required": [],
+       "additional_properties": false
+      }
+     },
+     {
+      "id": "service.restart",
+      "risk": "sensitive",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 120,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "service_name": {
+         "type": "string",
+         "min_length": 1,
+         "max_length": 128
+        }
+       },
+       "required": [
+        "service_name"
+       ],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "format2-tighter",
+   "accept": true,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.info",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "public-machine",
+      "platforms": [
+       "linux"
+      ],
+      "max_timeout_seconds": 5,
+      "max_output_bytes": 1024,
+      "parameters": {
+       "type": "object",
+       "properties": {},
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "format2-unknown-command-inert",
+   "accept": true,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "evil.exec",
+      "schema_version": 1,
+      "risk": "operate",
+      "data_sensitivity": "public-machine",
+      "platforms": [
+       "darwin"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {},
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "widen-schema-version",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.info",
+      "schema_version": 2,
+      "risk": "read-only",
+      "data_sensitivity": "public-machine",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {},
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "widen-risk",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "service.restart",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "operational",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 120,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "service_name": {
+         "type": "string",
+         "min_length": 1,
+         "max_length": 128
+        }
+       },
+       "required": [
+        "service_name"
+       ],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "widen-sensitivity",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "service.restart",
+      "schema_version": 1,
+      "risk": "sensitive",
+      "data_sensitivity": "public-machine",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 120,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "service_name": {
+         "type": "string",
+         "min_length": 1,
+         "max_length": 128
+        }
+       },
+       "required": [
+        "service_name"
+       ],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "widen-platform",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.info",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "public-machine",
+      "platforms": [
+       "linux",
+       "darwin"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {},
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "widen-timeout",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.info",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "public-machine",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 31,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {},
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "widen-output",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.info",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "public-machine",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 16385,
+      "parameters": {
+       "type": "object",
+       "properties": {},
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "widen-parameters",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "service.restart",
+      "schema_version": 1,
+      "risk": "sensitive",
+      "data_sensitivity": "operational",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 120,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "service_name": {
+         "type": "string",
+         "min_length": 1,
+         "max_length": 128
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "format1-with-format2-field",
+   "accept": false,
+   "payload": {
+    "format_version": 1,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.info",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "public-machine",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {},
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "format-3",
+   "accept": false,
+   "payload": {
+    "format_version": 3,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.info",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "public-machine",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {},
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "execution-field",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.info",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "public-machine",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {},
+       "required": [],
+       "additional_properties": false
+      },
+      "argv": [
+       "x"
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

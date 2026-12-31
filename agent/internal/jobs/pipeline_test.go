@@ -59,7 +59,7 @@ func TestTemporalBoundaries(t *testing.T) {
 			if tc.wantCode == rejection.CodeJobInvalid {
 				assertStep4(t, events[0], tc.wantCode)
 			} else {
-				assertAuthenticated(t, events[0], tc.wantCode, jobID(1), "system.info", 0, []string{}, sha256Hex([]byte("{}")))
+				assertAuthenticated(t, events[0], tc.wantCode, jobID(1), "test.info", 0, []string{}, sha256Hex([]byte("{}")))
 			}
 			if tc.wantDetail != "" && !strings.Contains(e.stderr.String(), tc.wantDetail) {
 				t.Errorf("stderr = %q, want detail %q", e.stderr.String(), tc.wantDetail)
@@ -83,7 +83,7 @@ func TestWrongTargetAndServerTimeIgnored(t *testing.T) {
 		t.Fatalf("events = %d, want 1", len(events))
 	}
 	// Authenticated (step 5) but no catalogue version yet (step 8 not reached).
-	assertAuthenticated(t, events[0], rejection.CodeJobWrongTarget, jobID(1), "system.info", 0, []string{}, sha256Hex([]byte("{}")))
+	assertAuthenticated(t, events[0], rejection.CodeJobWrongTarget, jobID(1), "test.info", 0, []string{}, sha256Hex([]byte("{}")))
 
 	// server_time skew never drives expiry: a wildly skewed
 	// server_time with a locally-valid job still admits.
@@ -111,7 +111,7 @@ func TestPolicyCases(t *testing.T) {
 			name: "policy forbidden command",
 			setup: func(t *testing.T, e *env) {
 				e.publishStandard(t, 1)
-				e.writePolicy(t, "read-only", []string{"system.info"}, "")
+				e.writePolicy(t, "read-only", []string{"test.info"}, "")
 			},
 			envelope: func(t *testing.T, e *env) []byte {
 				return e.validEnvelope(t, mutateMap(nil, "command_id", "test.echo"))
@@ -129,7 +129,7 @@ func TestPolicyCases(t *testing.T) {
 			name: "sensitive listed operate",
 			setup: func(t *testing.T, e *env) {
 				e.publishStandard(t, 1)
-				e.writePolicy(t, "operate", []string{"system.info", "test.sensitive"}, "")
+				e.writePolicy(t, "operate", []string{"test.info", "test.sensitive"}, "")
 			},
 			envelope: func(t *testing.T, e *env) []byte {
 				return e.validEnvelope(t, mutateMap(nil, "command_id", "test.sensitive"))
@@ -142,7 +142,7 @@ func TestPolicyCases(t *testing.T) {
 			name: "sensitive unlisted read-only",
 			setup: func(t *testing.T, e *env) {
 				e.publishStandard(t, 1)
-				e.writePolicy(t, "read-only", []string{"system.info"}, "")
+				e.writePolicy(t, "read-only", []string{"test.info"}, "")
 			},
 			envelope: func(t *testing.T, e *env) []byte {
 				return e.validEnvelope(t, mutateMap(nil, "command_id", "test.sensitive"))
@@ -153,7 +153,7 @@ func TestPolicyCases(t *testing.T) {
 			name: "sensitive unlisted operate",
 			setup: func(t *testing.T, e *env) {
 				e.publishStandard(t, 1)
-				e.writePolicy(t, "operate", []string{"system.info"}, "")
+				e.writePolicy(t, "operate", []string{"test.info"}, "")
 			},
 			envelope: func(t *testing.T, e *env) []byte {
 				return e.validEnvelope(t, mutateMap(nil, "command_id", "test.sensitive"))
@@ -243,7 +243,7 @@ func TestPolicyLoadedFreshPerBatch(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("events = %d, want 1", len(events))
 	}
-	assertAuthenticated(t, events[0], rejection.CodePolicyCommandNotAllowed, jobID(2), "system.info", 1, []string{}, sha256Hex([]byte("{}")))
+	assertAuthenticated(t, events[0], rejection.CodePolicyCommandNotAllowed, jobID(2), "test.info", 1, []string{}, sha256Hex([]byte("{}")))
 }
 
 func TestCatalogueMissingThenPublished(t *testing.T) {
@@ -260,7 +260,7 @@ func TestCatalogueMissingThenPublished(t *testing.T) {
 		t.Fatalf("events/admissions = %d/%d, want 2/0", len(events), len(e.store.admittedJobs()))
 	}
 	for i, ev := range events {
-		assertAuthenticated(t, ev, rejection.CodeCatalogueMissing, jobID(i+1), "system.info", 0, []string{}, sha256Hex([]byte("{}")))
+		assertAuthenticated(t, ev, rejection.CodeCatalogueMissing, jobID(i+1), "test.info", 0, []string{}, sha256Hex([]byte("{}")))
 	}
 	if e.trigger.callCount() != 0 {
 		t.Errorf("sync trigger calls = %d, want 0 with no snapshot", e.trigger.callCount())
@@ -318,7 +318,7 @@ func TestCatalogueVersionMinimumTrigger(t *testing.T) {
 		if len(events) != 1 || len(e.store.admittedJobs()) != 0 {
 			t.Fatalf("events/admissions = %d/%d, want 1/0", len(events), len(e.store.admittedJobs()))
 		}
-		assertAuthenticated(t, events[0], rejection.CodeCommandNotInCatalogue, jobID(1), "system.info", 1, []string{}, sha256Hex([]byte("{}")))
+		assertAuthenticated(t, events[0], rejection.CodeCommandNotInCatalogue, jobID(1), "test.info", 1, []string{}, sha256Hex([]byte("{}")))
 	})
 	t.Run("no trigger when snapshot satisfies minimum", func(t *testing.T) {
 		e := newEnv(t)
@@ -355,7 +355,7 @@ func TestInBatchDuplicates(t *testing.T) {
 		if len(events) != 1 {
 			t.Fatalf("events = %d, want 1", len(events))
 		}
-		assertAuthenticated(t, events[0], rejection.CodeJobReplay, jobID(1), "system.info", 0, []string{}, sha256Hex([]byte("{}")))
+		assertAuthenticated(t, events[0], rejection.CodeJobReplay, jobID(1), "test.info", 0, []string{}, sha256Hex([]byte("{}")))
 		if dup := p.Snapshot().JobsDuplicate; dup != 1 {
 			t.Errorf("jobs_duplicate = %d, want 1", dup)
 		}
@@ -377,7 +377,7 @@ func TestInBatchDuplicates(t *testing.T) {
 		if len(events) != 1 {
 			t.Fatalf("events = %d, want 1", len(events))
 		}
-		assertAuthenticated(t, events[0], rejection.CodeJobReplay, jobID(2), "system.info", 0, []string{}, sha256Hex([]byte("{}")))
+		assertAuthenticated(t, events[0], rejection.CodeJobReplay, jobID(2), "test.info", 0, []string{}, sha256Hex([]byte("{}")))
 	})
 	t.Run("exact duplicate envelope", func(t *testing.T) {
 		e := newEnv(t)
@@ -391,7 +391,7 @@ func TestInBatchDuplicates(t *testing.T) {
 		if len(e.store.admittedJobs()) != 1 || len(e.faudit.snapshot()) != 1 {
 			t.Fatalf("admissions/events = %d/%d, want 1/1", len(e.store.admittedJobs()), len(e.faudit.snapshot()))
 		}
-		assertAuthenticated(t, e.faudit.snapshot()[0], rejection.CodeJobReplay, jobID(1), "system.info", 0, []string{}, sha256Hex([]byte("{}")))
+		assertAuthenticated(t, e.faudit.snapshot()[0], rejection.CodeJobReplay, jobID(1), "test.info", 0, []string{}, sha256Hex([]byte("{}")))
 	})
 }
 
@@ -423,7 +423,7 @@ func TestStoreOutcomes(t *testing.T) {
 		if len(events) != 1 {
 			t.Fatalf("events = %d, want exactly 1 per delivery attempt", len(events))
 		}
-		assertAuthenticated(t, events[0], rejection.CodeJobReplay, jobID(1), "system.info", 1, []string{}, sha256Hex([]byte("{}")))
+		assertAuthenticated(t, events[0], rejection.CodeJobReplay, jobID(1), "test.info", 1, []string{}, sha256Hex([]byte("{}")))
 		snap := p.Snapshot()
 		if snap.JobsDuplicate != 1 || snap.JobsAccepted != 0 {
 			t.Errorf("status duplicate/accepted = %d/%d, want 1/0", snap.JobsDuplicate, snap.JobsAccepted)
@@ -443,7 +443,7 @@ func TestStoreOutcomes(t *testing.T) {
 		if len(events) != 1 {
 			t.Fatalf("events = %d, want 1", len(events))
 		}
-		assertAuthenticated(t, events[0], rejection.CodeJobReplay, jobID(1), "system.info", 1, []string{}, sha256Hex([]byte("{}")))
+		assertAuthenticated(t, events[0], rejection.CodeJobReplay, jobID(1), "test.info", 1, []string{}, sha256Hex([]byte("{}")))
 		if len(e.store.admittedJobs()) != 0 {
 			t.Errorf("admissions = %d, want 0", len(e.store.admittedJobs()))
 		}
@@ -506,7 +506,7 @@ func TestMultiFaultEarliestStep(t *testing.T) {
 			name: "wrong target and policy forbidden reports wrong target",
 			setup: func(t *testing.T, e *env) {
 				e.publishStandard(t, 1)
-				e.writePolicy(t, "read-only", []string{"system.info"}, "")
+				e.writePolicy(t, "read-only", []string{"test.info"}, "")
 			},
 			envelope: func(t *testing.T, e *env) []byte {
 				return e.validEnvelope(t, combine(
@@ -576,7 +576,7 @@ func TestMultiFaultEarliestStep(t *testing.T) {
 			name: "declared unimplemented and policy forbidden reports not implemented",
 			setup: func(t *testing.T, e *env) {
 				e.publishStandard(t, 1)
-				e.writePolicy(t, "read-only", []string{"system.info"}, "")
+				e.writePolicy(t, "read-only", []string{"test.info"}, "")
 			},
 			envelope: func(t *testing.T, e *env) []byte {
 				return e.validEnvelope(t, mutateMap(nil, "command_id", "test.pending"))
@@ -676,7 +676,7 @@ func TestMultiFaultEarliestStep(t *testing.T) {
 		if len(events) != 1 {
 			t.Fatalf("events = %d, want 1", len(events))
 		}
-		assertAuthenticated(t, events[0], rejection.CodeJobExpired, jobID(1), "system.info", 0, []string{}, sha256Hex([]byte("{}")))
+		assertAuthenticated(t, events[0], rejection.CodeJobExpired, jobID(1), "test.info", 0, []string{}, sha256Hex([]byte("{}")))
 	})
 }
 

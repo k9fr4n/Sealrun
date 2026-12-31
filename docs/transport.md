@@ -194,14 +194,15 @@ Request — exactly these fields, no others:
 | `catalogue_version` | last accepted catalogue version via the status provider, else `0` (hint only) |
 | `uptime_seconds` | whole seconds since this `serve` process started (monotonic, never OS uptime) |
 | `jobs` | `completed_total` / `rejected_total` / `failed_total` since process start (zero in this issue: no jobs run yet) |
-| `capabilities` | `heartbeat.v1`, then `operator-authorisation.v1` only when advertised, then `renewal.v1`, `trust-rotation.v1`, `revocation.v1` and `signed-update.v1` unconditionally |
+| `capabilities` | sorted: `heartbeat.v1`, `renewal.v1`, `trust-rotation.v1`, `revocation.v1`, `signed-update.v1`, `operator-authorisation.v1` only when advertised, and the platform, architecture and command capabilities of [command contracts](command-contracts.md) |
 | `trust_bundle_versions` | object with exactly `catalogue`, `job_signing`, `operator`, `update`, `ca` unsigned integers: accepted bundle versions per role, `0` while only bootstrap trust exists (issue #44 amendment H) |
 | `agent_build_number` | monotonic release build counter encoded from `agent_version`, `0` for development builds (signed-update amendment F) |
 | `update_outcome` | last signed-update outcome: exactly one of `none`, `staged`, `held`, `installing`, `committed`, `rolled_back`, `failed`, `rejected` (amendment F) |
 | `sent_at` | RFC 3339 UTC, second precision (informational; the agent never adjusts its clock from the server) |
 
-Nothing else is sent: no hostname, IPs, OS, parameters, secrets
-or enrolment token.
+Nothing else is sent: no hostname, IPs, OS version, parameters,
+secrets or enrolment token. Only the coarse platform and
+architecture appear, as capabilities.
 
 Response — exactly `protocol_version` and `server_time`
 (required), plus optional `next_heartbeat_seconds`,

@@ -3,6 +3,8 @@ package transport
 import (
 	"encoding/json"
 	"fmt"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -86,17 +88,27 @@ func TestHeartbeatPayloadGoldenFields(t *testing.T) {
 		t.Errorf("jobs = %v, want completed 1 rejected 2 failed 3", jobs)
 	}
 	caps, ok := fields["capabilities"].([]any)
-	// Amendment H: renewal.v1 and trust-rotation.v1 are
-	// advertised unconditionally, heartbeat.v1 first.
-	// Issue #45 adds revocation.v1 unconditionally too.
+	// Amendment H and issue #45 capabilities stay unconditional; the
+	// list is sorted and adds platform, architecture and commands.
 	if fields["agent_build_number"] != float64(0) {
 		t.Errorf("agent_build_number = %v, want 0 for a provider without the update hook", fields["agent_build_number"])
 	}
 	if fields["update_outcome"] != "none" {
 		t.Errorf("update_outcome = %v, want none", fields["update_outcome"])
 	}
-	if !ok || len(caps) != 5 || caps[0] != "heartbeat.v1" || caps[1] != "renewal.v1" || caps[2] != "trust-rotation.v1" || caps[3] != "revocation.v1" || caps[4] != "signed-update.v1" {
-		t.Errorf("capabilities = %v, want exactly [heartbeat.v1 renewal.v1 trust-rotation.v1 revocation.v1]", fields["capabilities"])
+	wantCaps := []any{
+		"arch." + runtime.GOARCH,
+		"command.service.restart.v1",
+		"command.system.info.v1",
+		"heartbeat.v1",
+		"platform." + runtime.GOOS,
+		"renewal.v1",
+		"revocation.v1",
+		"signed-update.v1",
+		"trust-rotation.v1",
+	}
+	if !ok || !slices.Equal(caps, wantCaps) {
+		t.Errorf("capabilities = %v, want exactly %v", fields["capabilities"], wantCaps)
 	}
 	rv, ok := fields["revocation_versions"].(map[string]any)
 	if !ok || len(rv) != 5 {
@@ -254,6 +266,9 @@ func TestStrictHeartbeatResponseDecoding(t *testing.T) {
 		{"string jobs_available", `{"protocol_version":"1","server_time":"2026-12-29T10:00:00Z","jobs_available":"yes"}`},
 		{"malformed json", `{"protocol_version":`},
 		{"not an object", `[1,2,3]`},
+		{"capabilities claim", `{"protocol_version":"1","server_time":"2026-12-29T10:00:00Z","capabilities":["command.system.info.v1"]}`},
+		{"policy claim", `{"protocol_version":"1","server_time":"2026-12-29T10:00:00Z","policy":{"mode":"operate"}}`},
+		{"catalogue claim", `{"protocol_version":"1","server_time":"2026-12-29T10:00:00Z","catalogue":{"commands":[]}}`},
 		{"empty body", ``},
 	}
 	for _, tc := range tests {
@@ -350,8 +365,13 @@ func TestHeartbeatCapabilityOperatorAuthorisation(t *testing.T) {
 			if found != tc.wantCap {
 				t.Errorf("capabilities = %v, operator-authorisation.v1 present=%v want %v", caps, found, tc.wantCap)
 			}
-			if len(caps) == 0 || caps[0] != "heartbeat.v1" {
-				t.Errorf("capabilities = %v, want heartbeat.v1 first", caps)
+			names := make([]string, 0, len(caps))
+			for _, c := range caps {
+				name, _ := c.(string)
+				names = append(names, name)
+			}
+			if !slices.Contains(names, "heartbeat.v1") || !slices.IsSorted(names) {
+				t.Errorf("capabilities = %v, want sorted with heartbeat.v1", caps)
 			}
 		})
 	}

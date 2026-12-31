@@ -198,7 +198,9 @@ machine itself.
 
 Phases 0–3 are complete. Phase 4 — RMM-style commands for inventory
 and monitoring, controlled actions, and approved patch installation —
-is designed and filed as issues #58–#76, and has not been started.
+is designed and filed as issues #58–#76. It has started with the
+[command contracts](docs/command-contracts.md); no new command ships
+yet.
 macOS support comes later still. The full plan, phase by phase, is in
 the [roadmap](docs/ROADMAP.md).
 

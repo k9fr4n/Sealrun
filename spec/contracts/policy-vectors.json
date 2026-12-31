@@ -1,0 +1,45 @@
+{
+ "description": "Local policy grammar. Rejections are policy_invalid.",
+ "vectors": [
+  {
+   "name": "v2-full",
+   "accept": true,
+   "yaml": "version: 2\nmode: read-only\nallowed_commands: []\nlimits:\n  max_read_only_jobs_per_hour: 60\ndata:\n  max_sensitivity: sensitive-data\n  allow_mount_paths: true\nlogs:\n  allowed_sources: [system, journal]\nchecks:\n  allowed_types: [service_state]\n"
+  },
+  {
+   "name": "v2-minimal",
+   "accept": true,
+   "yaml": "version: 2\nmode: read-only\nallowed_commands: []\n"
+  },
+  {
+   "name": "v1",
+   "accept": true,
+   "yaml": "version: 1\nmode: read-only\nallowed_commands: []\n"
+  },
+  {
+   "name": "v1-with-v2-field",
+   "accept": false,
+   "yaml": "version: 1\nmode: read-only\nallowed_commands: []\ndata: {}\n"
+  },
+  {
+   "name": "wildcard",
+   "accept": false,
+   "yaml": "version: 2\nmode: read-only\nallowed_commands: ['*']\n"
+  },
+  {
+   "name": "rate-limit-121",
+   "accept": false,
+   "yaml": "version: 2\nmode: read-only\nallowed_commands: []\nlimits:\n  max_read_only_jobs_per_hour: 121\n"
+  },
+  {
+   "name": "unknown-log-source",
+   "accept": false,
+   "yaml": "version: 2\nmode: read-only\nallowed_commands: []\nlogs:\n  allowed_sources: [kernel]\n"
+  },
+  {
+   "name": "duplicate-check-type",
+   "accept": false,
+   "yaml": "version: 2\nmode: read-only\nallowed_commands: []\nchecks:\n  allowed_types: [service_state, service_state]\n"
+  }
+ ]
+}

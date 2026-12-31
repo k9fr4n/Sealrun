@@ -488,7 +488,7 @@ func TestInvalidSchemaValues(t *testing.T) {
 		// version
 		{"version missing", doc("", "mode: read-only", allowedOK, "")},
 		{"version zero", doc("version: 0", "mode: read-only", allowedOK, "")},
-		{"version two", doc("version: 2", "mode: read-only", allowedOK, "")},
+		{"version three", doc("version: 3", "mode: read-only", allowedOK, "")},
 		{"version negative", doc("version: -1", "mode: read-only", allowedOK, "")},
 		{"version quoted", doc(`version: "1"`, "mode: read-only", allowedOK, "")},
 		{"version float", doc("version: 1.0", "mode: read-only", allowedOK, "")},

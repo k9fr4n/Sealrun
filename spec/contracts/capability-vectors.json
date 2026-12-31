@@ -1,0 +1,81 @@
+{
+ "description": "Heartbeat capability lists, before the local-state operator-authorisation.v1 hint.",
+ "vectors": [
+  {
+   "name": "linux-amd64",
+   "goos": "linux",
+   "goarch": "amd64",
+   "registry": {
+    "service.restart": [
+     "linux",
+     "windows"
+    ],
+    "system.info": [
+     "linux",
+     "windows"
+    ]
+   },
+   "capabilities": [
+    "arch.amd64",
+    "command.service.restart.v1",
+    "command.system.info.v1",
+    "heartbeat.v1",
+    "platform.linux",
+    "renewal.v1",
+    "revocation.v1",
+    "signed-update.v1",
+    "trust-rotation.v1"
+   ]
+  },
+  {
+   "name": "windows-arm64",
+   "goos": "windows",
+   "goarch": "arm64",
+   "registry": {
+    "service.restart": [
+     "linux",
+     "windows"
+    ],
+    "system.info": [
+     "linux",
+     "windows"
+    ]
+   },
+   "capabilities": [
+    "arch.arm64",
+    "command.service.restart.v1",
+    "command.system.info.v1",
+    "heartbeat.v1",
+    "platform.windows",
+    "renewal.v1",
+    "revocation.v1",
+    "signed-update.v1",
+    "trust-rotation.v1"
+   ]
+  },
+  {
+   "name": "platform-restricted",
+   "goos": "windows",
+   "goarch": "amd64",
+   "registry": {
+    "system.info": [
+     "linux",
+     "windows"
+    ],
+    "service.restart": [
+     "linux"
+    ]
+   },
+   "capabilities": [
+    "arch.amd64",
+    "command.system.info.v1",
+    "heartbeat.v1",
+    "platform.windows",
+    "renewal.v1",
+    "revocation.v1",
+    "signed-update.v1",
+    "trust-rotation.v1"
+   ]
+  }
+ ]
+}

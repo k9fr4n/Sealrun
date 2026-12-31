@@ -1,0 +1,213 @@
+package catalogue
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const emptyParams = `{"type":"object","properties":{},"required":[],"additional_properties":false}`
+
+const serviceParams = `{"type":"object","properties":{"service_name":{"type":"string","min_length":1,"max_length":%d}},"required":["service_name"],"additional_properties":false}`
+
+func systemInfoV2() map[string]any {
+	return map[string]any{
+		"id": "system.info", "schema_version": 1, "risk": "read-only",
+		"data_sensitivity": "public-machine", "platforms": []string{"linux", "windows"},
+		"max_timeout_seconds": 30, "max_output_bytes": 16384,
+		"parameters": json.RawMessage(emptyParams),
+	}
+}
+
+func serviceRestartV2() map[string]any {
+	return map[string]any{
+		"id": "service.restart", "schema_version": 1, "risk": "sensitive",
+		"data_sensitivity": "operational", "platforms": []string{"linux", "windows"},
+		"max_timeout_seconds": 120, "max_output_bytes": 16384,
+		"parameters": json.RawMessage(fmt.Sprintf(serviceParams, ServiceRestartServiceNameMaxLength)),
+	}
+}
+
+func decodeCommands(t *testing.T, format int, commands ...map[string]any) (*Catalogue, error) {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{
+		"format_version": format, "version": 8, "issued_at": "2026-12-30T09:00:00Z",
+		"commands": commands,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decodePayload(raw, "test")
+}
+
+func TestProductionContractsExact(t *testing.T) {
+	contracts := ProductionContracts()
+	if got := contracts.IDs(); !reflect.DeepEqual(got, []string{"service.restart", "system.info"}) {
+		t.Fatalf("IDs = %v", got)
+	}
+	for _, tc := range []struct {
+		id, risk, data, helper string
+		timeout, output, rate  int
+	}{
+		{"system.info", RiskReadOnly, SensitivityPublicMachine, "", 30, 16384, 10},
+		{"service.restart", RiskSensitive, SensitivityOperational, "restart_service", 120, 16384, 60},
+	} {
+		c, ok := contracts.Lookup(tc.id)
+		if !ok || c.SchemaVersion != 1 || c.Risk != tc.risk || c.DataSensitivity != tc.data ||
+			c.HelperOperation != tc.helper || c.TimeoutCapSeconds != tc.timeout ||
+			c.OutputCapBytes != tc.output || c.RateIntervalSeconds != tc.rate ||
+			!reflect.DeepEqual(c.Platforms, []string{"linux", "windows"}) {
+			t.Errorf("%s = %+v", tc.id, c)
+		}
+	}
+}
+
+func TestContractsImmutable(t *testing.T) {
+	c, _ := ProductionContracts().Lookup("service.restart")
+	c.Platforms[0] = "darwin"
+	c.Parameters.Required[0] = "other"
+	*c.Parameters.Properties["service_name"].MaxLength = 9999
+	delete(c.Parameters.Properties, "service_name")
+	again, _ := ProductionContracts().Lookup("service.restart")
+	if again.Platforms[0] != "linux" || again.Parameters.Required[0] != "service_name" ||
+		*again.Parameters.Properties["service_name"].MaxLength != ServiceRestartServiceNameMaxLength {
+		t.Errorf("registry mutated through a lookup: %+v", again)
+	}
+}
+
+func TestContractInvariants(t *testing.T) {
+	for name, mutate := range map[string]func(*Contract){
+		"id":                    func(c *Contract) { c.ID = "Bad ID" },
+		"schema version":        func(c *Contract) { c.SchemaVersion = 0 },
+		"risk":                  func(c *Contract) { c.Risk = "admin" },
+		"sensitivity":           func(c *Contract) { c.DataSensitivity = "secret" },
+		"helper on read-only":   func(c *Contract) { c.HelperOperation = "restart_service" },
+		"timeout cap":           func(c *Contract) { c.TimeoutCapSeconds = 3601 },
+		"output cap":            func(c *Contract) { c.OutputCapBytes = 524289 },
+		"rate interval":         func(c *Contract) { c.RateIntervalSeconds = 0 },
+		"no platform":           func(c *Contract) { c.Platforms = nil },
+		"darwin":                func(c *Contract) { c.Platforms = []string{"darwin"} },
+		"duplicate platform":    func(c *Contract) { c.Platforms = []string{"linux", "linux"} },
+		"open schema":           func(c *Contract) { c.Parameters.AdditionalProperties = true },
+		"undeclared required":   func(c *Contract) { c.Parameters.Required = []string{"x"} },
+		"non object parameters": func(c *Contract) { c.Parameters.Type = "string" },
+	} {
+		entry, _ := ProductionContracts().Lookup("system.info")
+		mutate(&entry)
+		if _, err := NewContracts(entry); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	entry, _ := ProductionContracts().Lookup("system.info")
+	if _, err := NewContracts(entry, entry); err == nil {
+		t.Error("duplicate id accepted")
+	}
+}
+
+func TestCatalogueFormat2(t *testing.T) {
+	cat, err := decodeCommands(t, 2, systemInfoV2(), serviceRestartV2())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := cat.Lookup("system.info"); !ok || c.MaxOutputBytes != 16384 || c.DataSensitivity != "public-machine" {
+		t.Errorf("system.info = %+v", c)
+	}
+	tighter := systemInfoV2()
+	tighter["platforms"] = []string{"linux"}
+	tighter["max_timeout_seconds"] = 5
+	tighter["max_output_bytes"] = 1024
+	if _, err := decodeCommands(t, 2, tighter); err != nil {
+		t.Errorf("tighter declaration refused: %v", err)
+	}
+	unknown := systemInfoV2()
+	unknown["id"], unknown["risk"], unknown["platforms"] = "evil.exec", "operate", []string{"darwin"}
+	if _, err := decodeCommands(t, 2, unknown); err != nil {
+		t.Errorf("unknown command not inert: %v", err)
+	}
+}
+
+func TestCatalogueFormat2Widening(t *testing.T) {
+	for name, tc := range map[string]struct {
+		base  func() map[string]any
+		field string
+		value any
+	}{
+		"schema version": {systemInfoV2, "schema_version", 2},
+		"risk raised":    {systemInfoV2, "risk", "operate"},
+		"risk lowered":   {serviceRestartV2, "risk", "operate"},
+		"sensitivity":    {serviceRestartV2, "data_sensitivity", "public-machine"},
+		"platform":       {systemInfoV2, "platforms", []string{"linux", "darwin"}},
+		"timeout":        {systemInfoV2, "max_timeout_seconds", 31},
+		"output":         {systemInfoV2, "max_output_bytes", 16385},
+		"parameters":     {serviceRestartV2, "parameters", json.RawMessage(fmt.Sprintf(serviceParams, ServiceRestartServiceNameMaxLength+1))},
+		"missing field":  {systemInfoV2, "max_output_bytes", nil},
+		"execution key":  {systemInfoV2, "argv", []string{"x"}},
+	} {
+		command := tc.base()
+		if tc.value == nil {
+			delete(command, tc.field)
+		} else {
+			command[tc.field] = tc.value
+		}
+		if _, err := decodeCommands(t, 2, command); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := decodeCommands(t, 3, systemInfoV2()); err == nil {
+		t.Error("format_version 3 accepted")
+	}
+}
+
+func TestCatalogueFormat1Defaults(t *testing.T) {
+	old := func(command map[string]any) map[string]any {
+		delete(command, "schema_version")
+		delete(command, "data_sensitivity")
+		delete(command, "max_output_bytes")
+		return command
+	}
+	cat, err := decodeCommands(t, 1, old(systemInfoV2()), old(serviceRestartV2()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := cat.Lookup("service.restart")
+	if c.SchemaVersion != 1 || c.DataSensitivity != "operational" || c.MaxOutputBytes != 16384 {
+		t.Errorf("defaults = %+v", c)
+	}
+	operate := old(systemInfoV2())
+	operate["id"], operate["risk"] = "other.command", "operate"
+	if _, err := decodeCommands(t, 1, operate); err == nil || !strings.Contains(err.Error(), "risk") {
+		t.Errorf("format 1 operate risk: %v", err)
+	}
+}
+
+func TestFormat1OnlyGrandfathersTwoCommands(t *testing.T) {
+	contract, _ := ProductionContracts().Lookup("system.info")
+	if err := format1Defaults(&Command{ID: "system.resources"}, contract); err == nil {
+		t.Error("format 1 declaration of a newer command accepted")
+	}
+}
+
+func TestWithDefaults(t *testing.T) {
+	entry, _ := ProductionContracts().Lookup("system.info")
+	entry.ID = "test.list"
+	entry.Parameters.Properties = map[string]Property{"limit": {Type: "integer"}}
+	entry.Defaults = map[string]json.RawMessage{"limit": json.RawMessage(`100`)}
+	contracts, err := NewContracts(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for raw, want := range map[string]string{
+		`{}`: `{"limit":100}`, ``: `{"limit":100}`, `{ "limit": 100 }`: `{"limit":100}`,
+		`{"limit":5}`: `{"limit":5}`, `[1]`: `[1]`, `null`: `null`,
+	} {
+		if got := string(contracts.WithDefaults("test.list", json.RawMessage(raw))); got != want {
+			t.Errorf("WithDefaults(%q) = %s, want %s", raw, got, want)
+		}
+	}
+	entry.Defaults = map[string]json.RawMessage{"limit": json.RawMessage(`"x"`)}
+	if _, err := NewContracts(entry); err == nil {
+		t.Error("ill-typed default accepted")
+	}
+}

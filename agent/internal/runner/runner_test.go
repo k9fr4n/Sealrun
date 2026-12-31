@@ -677,10 +677,10 @@ func TestPipelineShortCircuits(t *testing.T) {
 			name: "platform mismatch darwin only",
 			setup: func(t *testing.T, f *fixture) {
 				f.writeTrustValid(t)
-				f.writeCatalogue(t, 1, "["+systemInfoRaw(`["darwin"]`, "read-only", 30)+"]", f.priv)
-				f.writeDefaultPolicy(t)
+				f.writeCatalogue(t, 1, "["+commandRaw("test.darwin", `["darwin"]`, "read-only", 30, emptySchemaRaw)+"]", f.priv)
+				f.writePolicy(t, policyYAML([]string{"test.darwin"}, 1, 30, 300, 1048576))
 			},
-			runID: "system.info", code: rejection.CodePlatformNotSupported,
+			runID: "test.darwin", code: rejection.CodePlatformNotSupported,
 		},
 		{
 			name: "policy missing",
@@ -712,10 +712,10 @@ func TestPipelineShortCircuits(t *testing.T) {
 			name: "policy sensitive not authorised",
 			setup: func(t *testing.T, f *fixture) {
 				f.writeTrustValid(t)
-				f.writeCatalogue(t, 1, "["+systemInfoRaw(bothPlatforms, "sensitive", 30)+"]", f.priv)
-				f.writeDefaultPolicy(t)
+				f.writeCatalogue(t, 1, "["+commandRaw("test.sensitive", bothPlatforms, "sensitive", 30, emptySchemaRaw)+"]", f.priv)
+				f.writePolicy(t, policyYAML([]string{"test.sensitive"}, 1, 30, 300, 1048576))
 			},
-			runID: "system.info", code: rejection.CodePolicySensitiveNotAuthorised,
+			runID: "test.sensitive", code: rejection.CodePolicySensitiveNotAuthorised,
 		},
 		{
 			name:  "parameters invalid object",
@@ -762,7 +762,11 @@ func TestPipelineShortCircuits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
 			tc.setup(t, f)
-			fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+			implID := "system.info"
+			if strings.HasPrefix(tc.runID, "test.") {
+				implID = tc.runID
+			}
+			fake := &fakeCommand{id: implID, data: map[string]string{"k": "v"}}
 			res := f.run(t, registryWith(t, fake), tc.runID, tc.params)
 			assertEnvelope(t, res, "rejected", 3, tc.code)
 			assertNotExecuted(t, fake)
@@ -1306,9 +1310,9 @@ func TestAuditSecretCanaryAbsent(t *testing.T) {
 	canary := "FAKE-SECRET-CANARY-7d3a9e1b-unique"
 	f := newFixture(t)
 	f.writeTrustValid(t)
-	f.writeCatalogue(t, 1, "["+commandRaw("system.info", `["linux","windows"]`, "read-only", 30, tokenCountSchemaRaw)+"]", f.priv)
-	f.writeDefaultPolicy(t)
-	fake := &fakeCommand{id: "system.info", data: map[string]string{"k": "v"}}
+	f.writeCatalogue(t, 1, "["+commandRaw("test.info", `["linux","windows"]`, "read-only", 30, tokenCountSchemaRaw)+"]", f.priv)
+	f.writePolicy(t, policyYAML([]string{"test.info"}, 1, 30, 300, 1048576))
+	fake := &fakeCommand{id: "test.info", data: map[string]string{"k": "v"}}
 	reg := registryWith(t, fake)
 	assertAbsent := func(label string, res Result) {
 		t.Helper()
@@ -1330,7 +1334,7 @@ func TestAuditSecretCanaryAbsent(t *testing.T) {
 		}
 	}
 	rawParams := `{"token":"` + canary + `","count":1}`
-	res := f.run(t, reg, "system.info", rawParams)
+	res := f.run(t, reg, "test.info", rawParams)
 	assertEnvelope(t, res, "success", 0, "")
 	assertAbsent("success", res)
 	entries := readAuditEntries(t, f.auditPath())
@@ -1345,7 +1349,7 @@ func TestAuditSecretCanaryAbsent(t *testing.T) {
 	}
 	// Rejection carrying the canary (invalid extra parameter).
 	rawBad := `{"token":"` + canary + `","count":1,"unexpected":true}`
-	res2 := f.run(t, reg, "system.info", rawBad)
+	res2 := f.run(t, reg, "test.info", rawBad)
 	assertEnvelope(t, res2, "rejected", 3, rejection.CodeParametersInvalid)
 	assertAbsent("rejection", res2)
 	entries2 := readAuditEntries(t, f.auditPath())

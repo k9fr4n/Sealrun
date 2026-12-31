@@ -20,7 +20,7 @@ func TestTrustChain(t *testing.T) {
 		t.Parallel()
 		fx := newFixture(t)
 		payload := marshalCataloguePayload(t, 1, []catalogueCommandEntry{
-			commandEntry("system.info", "read-only", 60),
+			commandEntry("system.info", "read-only", 30),
 		})
 		signed := signCatalogue(t, fx.trustedPriv, fx.trustedPub, payload)
 		fx.writeCatalogue(t, signed.envelope)
@@ -31,14 +31,14 @@ func TestTrustChain(t *testing.T) {
 	})
 
 	// Scenario 1: tampered catalogue. The payload is mutated after
-	// signing (max_timeout_seconds 60 -> 61, still schema-valid, so
+	// signing (max_timeout_seconds 30 -> 29, still schema-valid, so
 	// the rejection can only be the signature) while the original
 	// keyid and signature are kept untouched.
 	t.Run("tampered_catalogue", func(t *testing.T) {
 		t.Parallel()
 		fx := newFixture(t)
 		payload := marshalCataloguePayload(t, 1, []catalogueCommandEntry{
-			commandEntry("system.info", "read-only", 60),
+			commandEntry("system.info", "read-only", 30),
 		})
 		signed := signCatalogue(t, fx.trustedPriv, fx.trustedPub, payload)
 
@@ -46,7 +46,7 @@ func TestTrustChain(t *testing.T) {
 		if err := json.Unmarshal(payload, &decoded); err != nil {
 			t.Fatalf("%s: decoding the payload for tampering: %v", t.Name(), err)
 		}
-		decoded.Commands[0].MaxTimeoutSeconds = 61
+		decoded.Commands[0].MaxTimeoutSeconds = 29
 		if decoded.Commands[0].Parameters.Properties == nil {
 			decoded.Commands[0].Parameters.Properties = map[string]json.RawMessage{}
 		}
@@ -81,7 +81,7 @@ func TestTrustChain(t *testing.T) {
 		fx := newFixture(t)
 		untrustedPriv, untrustedPub, _ := newKeyPair(t)
 		payload := marshalCataloguePayload(t, 1, []catalogueCommandEntry{
-			commandEntry("system.info", "read-only", 60),
+			commandEntry("system.info", "read-only", 30),
 		})
 		signed := signCatalogue(t, untrustedPriv, untrustedPub, payload)
 		fx.writeCatalogue(t, signed.envelope)
@@ -114,7 +114,7 @@ func TestTrustChain(t *testing.T) {
 
 		// Step 1: catalogue version 2 accepted, positive run.
 		payloadV2 := marshalCataloguePayload(t, 2, []catalogueCommandEntry{
-			commandEntry("system.info", "read-only", 60),
+			commandEntry("system.info", "read-only", 30),
 		})
 		signedV2 := signCatalogue(t, fx.trustedPriv, fx.trustedPub, payloadV2)
 		fx.writeCatalogue(t, signedV2.envelope)
@@ -125,7 +125,7 @@ func TestTrustChain(t *testing.T) {
 		// Step 2: version 1 rollback, audit carries the attempted
 		// version 1 and the verified trusted signer.
 		payloadV1 := marshalCataloguePayload(t, 1, []catalogueCommandEntry{
-			commandEntry("system.info", "read-only", 60),
+			commandEntry("system.info", "read-only", 30),
 		})
 		signedV1 := signCatalogue(t, fx.trustedPriv, fx.trustedPub, payloadV1)
 		fx.writeCatalogue(t, signedV1.envelope)
@@ -143,7 +143,7 @@ func TestTrustChain(t *testing.T) {
 		// Step 3 (extra 3b): same-version substitution at version 2
 		// with a different payload, correctly signed.
 		payloadV2Sub := marshalCataloguePayload(t, 2, []catalogueCommandEntry{
-			commandEntry("system.info", "read-only", 61),
+			commandEntry("system.info", "read-only", 29),
 		})
 		signedV2Sub := signCatalogue(t, fx.trustedPriv, fx.trustedPub, payloadV2Sub)
 		fx.writeCatalogue(t, signedV2Sub.envelope)
@@ -168,7 +168,7 @@ func TestTrustChain(t *testing.T) {
 		t.Parallel()
 		fx := newFixture(t)
 		payload := marshalCataloguePayload(t, 1, []catalogueCommandEntry{
-			commandEntry("system.info", "read-only", 60),
+			commandEntry("system.info", "read-only", 30),
 		})
 		signed := signCatalogue(t, fx.trustedPriv, fx.trustedPub, payload)
 		fx.writeCatalogue(t, signed.envelope)
@@ -196,7 +196,7 @@ func TestTrustChain(t *testing.T) {
 		t.Parallel()
 		fx := newFixture(t)
 		payload := marshalCataloguePayload(t, 1, []catalogueCommandEntry{
-			commandEntry("system.info", "read-only", 60),
+			commandEntry("system.info", "read-only", 30),
 			commandEntry("storage.volumes", "read-only", 60),
 		})
 		signed := signCatalogue(t, fx.trustedPriv, fx.trustedPub, payload)
@@ -224,7 +224,7 @@ func TestTrustChain(t *testing.T) {
 		t.Parallel()
 		fx := newFixture(t)
 		payload := marshalCataloguePayload(t, 1, []catalogueCommandEntry{
-			commandEntry("system.info", "read-only", 60),
+			commandEntry("system.info", "read-only", 30),
 		})
 		signed := signCatalogue(t, fx.trustedPriv, fx.trustedPub, payload)
 		fx.writeCatalogue(t, signed.envelope)
@@ -245,22 +245,22 @@ func TestTrustChain(t *testing.T) {
 	})
 
 	// Scenario 5b (extra): sensitive in read-only mode. The
-	// catalogue declares system.info as sensitive and the read-only
+	// catalogue declares service.restart as sensitive and the read-only
 	// policy lists it; the policy veto must fire before execution.
 	t.Run("policy_sensitive_not_authorised", func(t *testing.T) {
 		t.Parallel()
 		fx := newFixture(t)
 		payload := marshalCataloguePayload(t, 1, []catalogueCommandEntry{
-			commandEntry("system.info", "sensitive", 60),
+			phase3ServiceRestartEntry(),
 		})
 		signed := signCatalogue(t, fx.trustedPriv, fx.trustedPub, payload)
 		fx.writeCatalogue(t, signed.envelope)
-		fx.writePolicy(t, policyYAML("read-only", []string{"system.info"}))
+		fx.writePolicy(t, policyYAML("read-only", []string{"service.restart"}))
 
-		out := runSealrun(t, fx, "system.info", nil)
+		out := runSealrun(t, fx, "service.restart", nil)
 		assertRejection(t, fx, out, rejectionExpectation{
 			code:             "policy_sensitive_not_authorised",
-			commandID:        "system.info",
+			commandID:        "service.restart",
 			catalogueVersion: 1,
 			signerKeyID:      fx.trustedKeyID,
 			parameterNames:   []string{},
@@ -279,7 +279,7 @@ func TestTrustChain(t *testing.T) {
 		t.Parallel()
 		fx := newFixture(t)
 		payload := marshalCataloguePayload(t, 1, []catalogueCommandEntry{
-			commandEntry("system.info", "read-only", 60),
+			commandEntry("system.info", "read-only", 30),
 		})
 		signed := signCatalogue(t, fx.trustedPriv, fx.trustedPub, payload)
 		fx.writeCatalogue(t, signed.envelope)
@@ -309,7 +309,7 @@ func TestTrustChain(t *testing.T) {
 		t.Parallel()
 		fx := newFixture(t)
 		payload := marshalCataloguePayload(t, 1, []catalogueCommandEntry{
-			commandEntry("system.info", "read-only", 60),
+			commandEntry("system.info", "read-only", 30),
 		})
 		signed := signCatalogue(t, fx.trustedPriv, fx.trustedPub, payload)
 		fx.writeCatalogue(t, signed.envelope)

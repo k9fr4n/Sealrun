@@ -41,7 +41,7 @@ func makeP2Catalogue(t *testing.T, srv *refServer, version uint64, commands []ca
 
 func p2BaselineCatV1(t *testing.T, srv *refServer) signedCatalogue {
 	t.Helper()
-	return makeP2Catalogue(t, srv, 1, []catalogueCommandEntry{commandEntry("system.info", "read-only", 60)})
+	return makeP2Catalogue(t, srv, 1, []catalogueCommandEntry{commandEntry("system.info", "read-only", 30)})
 }
 
 func p2WaitSynced(t *testing.T, ag *p2Agent, version uint64, payloadHash, signer string) {
@@ -482,7 +482,7 @@ func TestPhase2ReferenceServer(t *testing.T) {
 	t.Run("scenario07_downgraded_catalogue", func(t *testing.T) {
 		t.Parallel()
 		srv := newRefServer(t)
-		catV2 := makeP2Catalogue(t, srv, 2, []catalogueCommandEntry{commandEntry("system.info", "read-only", 60)})
+		catV2 := makeP2Catalogue(t, srv, 2, []catalogueCommandEntry{commandEntry("system.info", "read-only", 30)})
 		catV1 := p2BaselineCatV1(t, srv)
 		ag := p2Baseline(t, srv, catV2, "read-only", []string{"system.info"})
 		_, stateBefore, ok := ag.catalogueState()
@@ -618,15 +618,22 @@ func TestPhase2ReferenceServer(t *testing.T) {
 	t.Run("scenario12_sensitive_command", func(t *testing.T) {
 		t.Parallel()
 		srv := newRefServer(t)
-		sensitiveCat := makeP2Catalogue(t, srv, 1, []catalogueCommandEntry{commandEntry("system.info", "sensitive", 60)})
-		ag := p2Baseline(t, srv, sensitiveCat, "operate", []string{"system.info"})
+		sensitiveCat := makeP2Catalogue(t, srv, 1, []catalogueCommandEntry{phase3ServiceRestartEntry()})
+		ag := p2Baseline(t, srv, sensitiveCat, "operate", []string{"service.restart"})
+		if err := os.WriteFile(ag.policyPath, []byte(phase3PolicyYAML([]string{"nginx"})), 0o644); err != nil {
+			t.Fatalf("%s: writing the policy: %v", t.Name(), err)
+		}
 		heartbeatsBefore := len(srv.heartbeatLog())
-		payload, spec := buildJobPayload(t, p2JobSpec{MachineID: ag.machineID})
+		payload, spec := buildJobPayload(t, p2JobSpec{
+			MachineID:  ag.machineID,
+			CommandID:  "service.restart",
+			Parameters: json.RawMessage(`{"service_name":"nginx"}`),
+		})
 		p2ServeBadJob(t, ag, signJob(t, srv, payload))
 		found := p2WaitAudit(t, ag, "operator_authorisation_missing delivery", func(e auditEntryBody) bool {
 			return e.ReasonCode == "operator_authorisation_missing" && e.JobID == spec.JobID
 		})
-		p2AssertDelivery(t, found[0], "operator_authorisation_missing", spec.JobID, "system.info", srv.jobKeyID, 1, p2EmptyParamsHash())
+		p2AssertDelivery(t, found[0], "operator_authorisation_missing", spec.JobID, "service.restart", srv.jobKeyID, 1, sha256Hex(spec.Parameters))
 		p2ClearAndNextPoll(t, ag)
 		if n := len(auditMatching(ag.auditEntries(), func(e auditEntryBody) bool { return e.JobID == spec.JobID })); n != 1 {
 			t.Errorf("%s: delivery entries = %d, want exactly 1", t.Name(), n)
@@ -940,7 +947,7 @@ func TestPhase2ReferenceServer(t *testing.T) {
 		t.Parallel()
 		srv := newRefServer(t)
 		cat := makeP2Catalogue(t, srv, 1, []catalogueCommandEntry{
-			commandEntry("system.info", "read-only", 60),
+			commandEntry("system.info", "read-only", 30),
 			commandEntry("storage.volumes", "read-only", 60),
 		})
 		ag := p2Baseline(t, srv, cat, "read-only", []string{"system.info", "storage.volumes"})
@@ -1012,7 +1019,7 @@ func tamperCatalogue(t *testing.T, cat signedCatalogue) []byte {
 	if err := json.Unmarshal(payload, &decoded); err != nil {
 		t.Fatalf("%s: decoding the catalogue payload for tampering: %v", t.Name(), err)
 	}
-	decoded.Commands[0].MaxTimeoutSeconds = 61
+	decoded.Commands[0].MaxTimeoutSeconds = 29
 	if decoded.Commands[0].Parameters.Properties == nil {
 		decoded.Commands[0].Parameters.Properties = map[string]json.RawMessage{}
 	}

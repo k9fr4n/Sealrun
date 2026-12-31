@@ -1,0 +1,68 @@
+{
+ "description": "Common data envelope examples.",
+ "vectors": [
+  {
+   "name": "complete",
+   "missing": [],
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": false,
+    "unavailable": []
+   }
+  },
+  {
+   "name": "partial",
+   "missing": [
+    {
+     "field": "b",
+     "reason": "timeout"
+    },
+    {
+     "field": "a",
+     "reason": "not_found"
+    }
+   ],
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": true,
+    "unavailable": [
+     {
+      "field": "a",
+      "reason": "not_found"
+     },
+     {
+      "field": "b",
+      "reason": "timeout"
+     }
+    ]
+   }
+  },
+  {
+   "name": "withheld-field",
+   "missing": [],
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": false,
+    "unavailable": []
+   }
+  },
+  {
+   "name": "truncated-list",
+   "generate": 257,
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": true,
+    "unavailable": [
+     {
+      "field": "unavailable",
+      "reason": "truncated"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -19,8 +19,8 @@
     },
     "capabilities": {
       "type": "array",
-      "maxItems": 32,
-      "items": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$"}
+      "maxItems": 128,
+      "items": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,95}$"}
     },
     "trust_bundle_versions": {
       "type": "object",

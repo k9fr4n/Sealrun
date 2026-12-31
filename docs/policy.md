@@ -40,6 +40,11 @@ rejection reasons (and consumes this file's `audit:` limits) is
 #6; and the end-to-end negative tests are #7. Nothing in this
 document should be read as claiming the #7 proof.
 
+> Policy `version` 2 adds data sensitivity, field opt-ins, log
+> sources, check types, a read-only hourly cap and the `operate` risk.
+> See [command contracts](command-contracts.md). The tables below
+> describe version 1 files, which remain accepted.
+
 ## Default location, and no environment variables
 
 The default policy location is `<config>/policy.yaml`:

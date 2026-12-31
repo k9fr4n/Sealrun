@@ -1,7 +1,8 @@
 # Sealrun Roadmap and Plan
 
 > **Status: phases 0–3 are complete; phase 4 is designed and filed
-> (issues #58–#76) but not started.** The threat model and the
+> (issues #58–#76); phase 4a has started with its contracts (#58),
+> which ship no new command.** The threat model and the
 > architecture decisions underpinning the project's security are
 > documented in
 > [docs/THREAT_MODEL.md](THREAT_MODEL.md) and the ADRs
@@ -752,8 +753,9 @@ claims — with the live-system residuals it names, not beyond them.
 
 ## Phase 4 — RMM commands and extensibility
 
-**Status: designed and filed, not started.** The filed scope is
-issues #58–#76:
+**Status: in progress.** The capability and command contracts (#58,
+[command contracts](command-contracts.md)) are in place; no new
+command ships yet. The filed scope is issues #58–#76:
 
 - Phase 4a — inventory and monitoring commands (system resources,
   storage, network, services, processes, software, pending updates,

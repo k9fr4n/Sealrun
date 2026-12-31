@@ -25,8 +25,10 @@ package policy
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -93,6 +95,12 @@ type Policy struct {
 	sensitiveSet      map[string]struct{}
 	limits            Limits
 	auditLimits       AuditLimits
+
+	maxSensitivity  string
+	optIns          DataOptIns
+	logSources      []string
+	checkTypes      []string
+	readOnlyPerHour int
 }
 
 // Decision is the outcome of Authorize. ReasonCode is empty if and
@@ -110,6 +118,8 @@ const (
 	maxAllowedCommands   = 256
 	maxCommandIDLength   = 128
 	maxSensitiveServices = 64
+
+	maxReadOnlyJobsPerHour = 120
 
 	defaultMaxParallelJobs       = 1
 	defaultDefaultTimeoutSeconds = 30
@@ -293,13 +303,21 @@ func (p *Policy) Authorize(cmd catalogue.Command) (Decision, error) {
 		return refuse(rejection.CodePolicyCommandNotAllowed,
 			"command %q is not allowed by local policy", cmd.ID)
 	}
-	if cmd.Risk == "sensitive" {
-		if p.mode == ModeOperate {
-			return refuse(rejection.CodePolicySensitiveNotAuthorised,
-				"command %q is sensitive and operator authorisation is not available in this version", cmd.ID)
-		}
+	if cmd.Risk == catalogue.RiskOperate && p.mode != ModeOperate {
+		return refuse(rejection.CodePolicyOperateNotAuthorised,
+			"command %q requires policy mode operate", cmd.ID)
+	}
+	if cmd.Risk == catalogue.RiskSensitive && p.mode != ModeOperate {
 		return refuse(rejection.CodePolicySensitiveNotAuthorised,
 			"command %q is sensitive and policy mode is read-only", cmd.ID)
+	}
+	if !p.DataAllowed(cmd.DataSensitivity) {
+		return refuse(rejection.CodePolicyDataNotAllowed,
+			"command %q exceeds the local data sensitivity ceiling", cmd.ID)
+	}
+	if cmd.Risk == catalogue.RiskSensitive {
+		return refuse(rejection.CodePolicySensitiveNotAuthorised,
+			"command %q is sensitive and operator authorisation is not available in this version", cmd.ID)
 	}
 	return Decision{Allowed: true, ReasonCode: ""}, nil
 }
@@ -348,7 +366,7 @@ func validDescriptor(cmd catalogue.Command) bool {
 	if !isCommandIDPattern(cmd.ID) {
 		return false
 	}
-	if cmd.Risk != "read-only" && cmd.Risk != "sensitive" {
+	if cmd.Risk != catalogue.RiskReadOnly && cmd.Risk != catalogue.RiskOperate && cmd.Risk != catalogue.RiskSensitive {
 		return false
 	}
 	if cmd.MaxTimeoutSeconds < 1 || cmd.MaxTimeoutSeconds > 3600 {
@@ -389,6 +407,8 @@ type rawLimits struct {
 	DefaultTimeoutSeconds *int `yaml:"default_timeout_seconds"`
 	MaxTimeoutSeconds     *int `yaml:"max_timeout_seconds"`
 	MaxOutputBytes        *int `yaml:"max_output_bytes"`
+
+	MaxReadOnlyJobsPerHour *int `yaml:"max_read_only_jobs_per_hour"`
 }
 
 type rawAudit struct {
@@ -403,6 +423,9 @@ type rawPolicy struct {
 	SensitiveServices *[]string  `yaml:"sensitive_services"`
 	Limits            *rawLimits `yaml:"limits"`
 	Audit             *rawAudit  `yaml:"audit"`
+	Data              *rawData   `yaml:"data"`
+	Logs              *rawLogs   `yaml:"logs"`
+	Checks            *rawChecks `yaml:"checks"`
 }
 
 // structuralPass decodes the bytes into a YAML node tree and rejects
@@ -439,10 +462,26 @@ func structuralPass(data []byte) error {
 	if root.Kind != yaml.MappingNode || root.Tag != "!!map" {
 		return policyInvalid("top level must be a mapping")
 	}
+	version2Field := false
 	for i := 0; i < len(root.Content); i += 2 {
 		key := root.Content[i].Value
 		value := root.Content[i+1]
 		switch key {
+		case "data":
+			version2Field = true
+			if err := checkData(value); err != nil {
+				return err
+			}
+		case "logs":
+			version2Field = true
+			if err := checkListMapping(value, "logs", "allowed_sources"); err != nil {
+				return err
+			}
+		case "checks":
+			version2Field = true
+			if err := checkListMapping(value, "checks", "allowed_types"); err != nil {
+				return err
+			}
 		case "version":
 			if err := checkDecimalInt(value, "version must be a decimal integer"); err != nil {
 				return err
@@ -471,7 +510,34 @@ func structuralPass(data []byte) error {
 			return policyInvalid("unknown field")
 		}
 	}
+	if isVersion1(root) && (version2Field || hasKey(root, "limits", "max_read_only_jobs_per_hour")) {
+		return policyInvalid("field requires version 2")
+	}
 	return nil
+}
+
+func isVersion1(root *yaml.Node) bool {
+	for i := 0; i < len(root.Content); i += 2 {
+		if root.Content[i].Value == "version" {
+			return root.Content[i+1].Value == "1"
+		}
+	}
+	return false
+}
+
+func hasKey(root *yaml.Node, section, key string) bool {
+	for i := 0; i < len(root.Content); i += 2 {
+		if root.Content[i].Value != section {
+			continue
+		}
+		node := root.Content[i+1]
+		for j := 0; j < len(node.Content); j += 2 {
+			if node.Content[j].Value == key {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // walkNodes rejects anchors, aliases, explicit tags, merge keys,
@@ -562,7 +628,7 @@ func checkLimits(node *yaml.Node) error {
 		value := node.Content[i+1]
 		switch key {
 		case "max_parallel_jobs", "default_timeout_seconds",
-			"max_timeout_seconds", "max_output_bytes":
+			"max_timeout_seconds", "max_output_bytes", "max_read_only_jobs_per_hour":
 			if err := checkDecimalInt(value, key+" must be a decimal integer"); err != nil {
 				return err
 			}
@@ -649,8 +715,8 @@ func validate(raw *rawPolicy) (*Policy, error) {
 	if raw.Version == nil {
 		return nil, policyInvalid("version is required")
 	}
-	if *raw.Version != 1 {
-		return nil, policyInvalid("version must be 1")
+	if *raw.Version != 1 && *raw.Version != 2 {
+		return nil, policyInvalid("version must be 1 or 2")
 	}
 	if raw.Mode == nil {
 		return nil, policyInvalid("mode is required")
@@ -763,7 +829,7 @@ func validate(raw *rawPolicy) (*Policy, error) {
 	copy(copied, allowed)
 	copiedSensitive := make([]string, len(sensitive))
 	copy(copiedSensitive, sensitive)
-	return &Policy{
+	policy := &Policy{
 		mode:              mode,
 		allowedCommands:   copied,
 		allowedSet:        allowedSet,
@@ -771,5 +837,245 @@ func validate(raw *rawPolicy) (*Policy, error) {
 		sensitiveSet:      sensitiveSet,
 		limits:            limits,
 		auditLimits:       auditLimits,
-	}, nil
+	}
+	if err := policy.applyVersion2(raw); err != nil {
+		return nil, err
+	}
+	return policy, nil
+}
+
+// DataOptIns gates individual sensitive fields inside commands whose
+// overall sensitivity already passed. All default to false.
+type DataOptIns struct {
+	ProcessOwner       bool
+	ProcessCommandLine bool
+	SessionIdentity    bool
+	LogMessages        bool
+	MountPaths         bool
+	InstallPaths       bool
+}
+
+// Allows reports whether the opt-in named as in the policy file is set.
+// An unknown name is refused.
+func (o DataOptIns) Allows(name string) bool {
+	switch name {
+	case "allow_process_owner":
+		return o.ProcessOwner
+	case "allow_process_command_line":
+		return o.ProcessCommandLine
+	case "allow_session_identity":
+		return o.SessionIdentity
+	case "allow_log_messages":
+		return o.LogMessages
+	case "allow_mount_paths":
+		return o.MountPaths
+	case "allow_install_paths":
+		return o.InstallPaths
+	}
+	return false
+}
+
+// DataAllowed reports whether a data sensitivity level is within
+// data.max_sensitivity. An empty level (a format 1 command with no
+// contract, which never executes) counts as operational.
+func (p *Policy) DataAllowed(level string) bool {
+	if p == nil {
+		return false
+	}
+	if level == "" {
+		level = catalogue.SensitivityOperational
+	}
+	rank := catalogue.SensitivityRank(level)
+	return rank > 0 && rank <= catalogue.SensitivityRank(p.maxSensitivity)
+}
+
+// DataOptIns returns the field-level opt-ins.
+func (p *Policy) DataOptIns() DataOptIns {
+	if p == nil {
+		return DataOptIns{}
+	}
+	return p.optIns
+}
+
+// LogSources returns a copy of logs.allowed_sources.
+func (p *Policy) LogSources() []string {
+	if p == nil {
+		return nil
+	}
+	return slices.Clone(p.logSources)
+}
+
+// CheckTypes returns a copy of checks.allowed_types.
+func (p *Policy) CheckTypes() []string {
+	if p == nil {
+		return nil
+	}
+	return slices.Clone(p.checkTypes)
+}
+
+// MaxReadOnlyJobsPerHour returns the global read-only rate limit.
+func (p *Policy) MaxReadOnlyJobsPerHour() int {
+	if p == nil {
+		return 0
+	}
+	return p.readOnlyPerHour
+}
+
+var (
+	logSourceSet = []string{"system", "security", "application", "auth", "journal"}
+	checkTypeSet = []string{
+		"disk_free_percent", "service_state", "certificate_expiry",
+		"security_updates_pending_age", "reboot_pending_age", "memory_used_percent",
+		"cpu_used_percent", "antivirus_state", "server_contact_age",
+	}
+)
+
+type rawData struct {
+	MaxSensitivity          *string `yaml:"max_sensitivity"`
+	AllowProcessOwner       *bool   `yaml:"allow_process_owner"`
+	AllowProcessCommandLine *bool   `yaml:"allow_process_command_line"`
+	AllowSessionIdentity    *bool   `yaml:"allow_session_identity"`
+	AllowLogMessages        *bool   `yaml:"allow_log_messages"`
+	AllowMountPaths         *bool   `yaml:"allow_mount_paths"`
+	AllowInstallPaths       *bool   `yaml:"allow_install_paths"`
+}
+
+type rawLogs struct {
+	AllowedSources *[]string `yaml:"allowed_sources"`
+}
+
+type rawChecks struct {
+	AllowedTypes *[]string `yaml:"allowed_types"`
+}
+
+func checkMapping(node *yaml.Node, field string, check func(key string, value *yaml.Node) error) error {
+	if node.Kind != yaml.MappingNode || node.Tag != "!!map" {
+		return policyInvalid(field + " must be a mapping")
+	}
+	for i := 0; i < len(node.Content); i += 2 {
+		if err := check(node.Content[i].Value, node.Content[i+1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkData(node *yaml.Node) error {
+	return checkMapping(node, "data", func(key string, value *yaml.Node) error {
+		switch key {
+		case "max_sensitivity":
+			return checkString(value, "max_sensitivity must be a string")
+		case "allow_process_owner", "allow_process_command_line", "allow_session_identity",
+			"allow_log_messages", "allow_mount_paths", "allow_install_paths":
+			if value.Kind != yaml.ScalarNode || value.Tag != "!!bool" {
+				return policyInvalid(key + " must be a boolean")
+			}
+			return nil
+		}
+		return policyInvalid("unknown field")
+	})
+}
+
+func checkListMapping(node *yaml.Node, field, list string) error {
+	return checkMapping(node, field, func(key string, value *yaml.Node) error {
+		if key != list {
+			return policyInvalid("unknown field")
+		}
+		return checkStringSequence(value, list)
+	})
+}
+
+func closedList(values, set []string, field string) ([]string, error) {
+	for i, value := range values {
+		if !slices.Contains(set, value) {
+			return nil, policyInvalid(field + " contains an unknown value")
+		}
+		if slices.Contains(values[:i], value) {
+			return nil, policyInvalid("duplicate entry in " + field)
+		}
+	}
+	return slices.Clone(values), nil
+}
+
+func (p *Policy) applyVersion2(raw *rawPolicy) error {
+	p.maxSensitivity = catalogue.SensitivityOperational
+	p.logSources = []string{"system"}
+	p.checkTypes = []string{}
+	p.readOnlyPerHour = maxReadOnlyJobsPerHour
+	if raw.Limits != nil && raw.Limits.MaxReadOnlyJobsPerHour != nil {
+		v := *raw.Limits.MaxReadOnlyJobsPerHour
+		if v < 1 || v > maxReadOnlyJobsPerHour {
+			return policyInvalid("max_read_only_jobs_per_hour is outside 1..120")
+		}
+		p.readOnlyPerHour = v
+	}
+	if data := raw.Data; data != nil {
+		if data.MaxSensitivity != nil {
+			if catalogue.SensitivityRank(*data.MaxSensitivity) == 0 {
+				return policyInvalid("max_sensitivity is not a known level")
+			}
+			p.maxSensitivity = *data.MaxSensitivity
+		}
+		set := func(v *bool) bool { return v != nil && *v }
+		p.optIns = DataOptIns{
+			ProcessOwner:       set(data.AllowProcessOwner),
+			ProcessCommandLine: set(data.AllowProcessCommandLine),
+			SessionIdentity:    set(data.AllowSessionIdentity),
+			LogMessages:        set(data.AllowLogMessages),
+			MountPaths:         set(data.AllowMountPaths),
+			InstallPaths:       set(data.AllowInstallPaths),
+		}
+	}
+	if raw.Logs != nil && raw.Logs.AllowedSources != nil {
+		sources, err := closedList(*raw.Logs.AllowedSources, logSourceSet, "allowed_sources")
+		if err != nil {
+			return err
+		}
+		p.logSources = sources
+	}
+	if raw.Checks != nil && raw.Checks.AllowedTypes != nil {
+		types, err := closedList(*raw.Checks.AllowedTypes, checkTypeSet, "allowed_types")
+		if err != nil {
+			return err
+		}
+		p.checkTypes = types
+	}
+	return nil
+}
+
+// EffectiveOutputCap returns the tightest of the policy limit, the
+// catalogue declaration and the registry cap on serialised data.
+func (p *Policy) EffectiveOutputCap(cmd catalogue.Command) int {
+	if p == nil {
+		return 0
+	}
+	limit := p.limits.MaxOutputBytes
+	if cmd.MaxOutputBytes > 0 {
+		limit = min(limit, cmd.MaxOutputBytes)
+	}
+	if contract, ok := catalogue.ProductionContracts().Lookup(cmd.ID); ok {
+		limit = min(limit, contract.OutputCapBytes)
+	}
+	return limit
+}
+
+// GatedFieldsAllowed reports whether every gated field requested by
+// params has its local opt-in and is within the data ceiling.
+func (p *Policy) GatedFieldsAllowed(gates []catalogue.GatedField, params []byte) bool {
+	if len(gates) == 0 {
+		return true
+	}
+	var values map[string]any
+	if err := json.Unmarshal(params, &values); err != nil {
+		return false
+	}
+	for _, gate := range gates {
+		if values[gate.Parameter] != true {
+			continue
+		}
+		if !p.DataOptIns().Allows(gate.OptIn) || (gate.Sensitivity != "" && !p.DataAllowed(gate.Sensitivity)) {
+			return false
+		}
+	}
+	return true
 }

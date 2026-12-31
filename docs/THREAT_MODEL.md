@@ -94,7 +94,7 @@ These powers are **accepted and documented**, not denied. Reducing them is a des
 | Inventory exfiltration | Reading everything the authorised read-only commands return (inventory, volumes, services, processes according to policy) | Local policy: authorise only what is necessary; risk classification per command in the catalogue; local logging of every collection |
 | Denial of service by saturation | Flooding the agent with jobs, large parameters or catalogues to verify | Local limits: maximum concurrency, parameter and result sizes, timeouts, backoff, rejection without execution beyond quotas |
 | Refusal of service | No longer proposing jobs, no longer relaying results, withholding a newer catalogue | Accepted: the agent remains functional standalone; anti-rollback prevents moving backwards, not withholding |
-| Metadata observation | Knowing the connection rhythm, agent version, announced capabilities | Minimise announced capabilities to what is necessary; no secret in the heartbeat |
+| Metadata observation | Knowing the connection rhythm, agent version, announced capabilities (platform, architecture, compiled commands) | Minimise announced capabilities to what is necessary; no secret in the heartbeat; capability fingerprinting accepted |
 
 By contrast, a compromised server **cannot**: execute a command absent from the catalogue or the binary, exceed read-only without a signed operator authorisation, modify local policy, downgrade the catalogue, replay an already processed job, push an update, nor enrol a new machine.
 

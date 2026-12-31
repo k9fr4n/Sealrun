@@ -79,6 +79,15 @@ const (
 	CodeUpdateInvalid                   = "update_invalid"
 	CodeUpdateRollback                  = "update_rollback"
 	CodeAuditChainInvalid               = "audit_chain_invalid"
+
+	// Phase-4A codes: the closed set of five, 51 total. event_invalid
+	// and event_queue_full have no producer until the local checks and
+	// events issue.
+	CodePolicyDataNotAllowed       = "policy_data_not_allowed"
+	CodePolicyOperateNotAuthorised = "policy_operate_not_authorised"
+	CodeCommandRateLimited         = "command_rate_limited"
+	CodeEventInvalid               = "event_invalid"
+	CodeEventQueueFull             = "event_queue_full"
 )
 
 // Error is a typed rejection carrying a stable reason code.

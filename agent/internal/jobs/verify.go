@@ -496,7 +496,7 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 			graceEnd := window.NotAfter.Add(72 * time.Hour)
 			var detail string
 			switch {
-			case catCmd.Risk == "sensitive":
+			case catCmd.Risk != catalogue.RiskReadOnly:
 				detail = "catalogue anchor expired"
 			case now.After(graceEnd):
 				detail = "catalogue grace expired"
@@ -517,7 +517,7 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		graceEnd := jobKey.NotAfter.Add(72 * time.Hour)
 		var detail string
 		switch {
-		case catCmd.Risk == "sensitive":
+		case catCmd.Risk != catalogue.RiskReadOnly:
 			detail = "job-signing anchor expired"
 		case payload.ExpiresAt.After(graceEnd):
 			detail = "job expiry beyond job-signing grace"
@@ -533,8 +533,7 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 	// that diverges from the compiled-in contract (accepted
 	// under an older binary, before acceptance enforced it) is
 	// refused here and never honoured, whatever its risk label.
-	if payload.CommandID == catalogue.ServiceRestartCommandID &&
-		!catalogue.ValidServiceRestartDeclaration(catCmd) {
+	if !p.contracts().Consistent(catCmd) {
 		r := reject(rejection.CodeCommandNotInCatalogue, 8)
 		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 		return r
@@ -591,6 +590,17 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 		return r
 	}
+	if catCmd.Risk == catalogue.RiskOperate && pol.Mode() != policy.ModeOperate {
+		r := reject(rejection.CodePolicyOperateNotAuthorised, 11)
+		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+		return r
+	}
+	// Step 11c: data sensitivity, before any parameter is read.
+	if !pol.DataAllowed(catCmd.DataSensitivity) {
+		r := reject(rejection.CodePolicyDataNotAllowed, 11)
+		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+		return r
+	}
 	if catCmd.Risk != "sensitive" {
 		// Read-only path: policy.Authorize keeps its pinned
 		// decision (the allowlist was just re-checked above, so
@@ -606,7 +616,9 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 			switch code {
 			case rejection.CodePolicyMissing,
 				rejection.CodePolicyCommandNotAllowed,
-				rejection.CodePolicySensitiveNotAuthorised:
+				rejection.CodePolicySensitiveNotAuthorised,
+				rejection.CodePolicyOperateNotAuthorised,
+				rejection.CodePolicyDataNotAllowed:
 				// pinned step-11 codes, used as-is
 			default:
 				code = rejection.CodePolicyInvalid
@@ -626,6 +638,10 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 		return r
 	}
+	if contract, ok := p.contracts().Lookup(catCmd.ID); ok && len(contract.Defaults) > 0 {
+		payload.Parameters = p.contracts().WithDefaults(catCmd.ID, payload.Parameters)
+		payload.ParametersSHA256 = parametersSHA256(payload.Parameters)
+	}
 	var canonicalDigest string
 	var canonicalBytes []byte
 	if catCmd.Risk == "sensitive" {
@@ -640,6 +656,14 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		payload.ParametersSHA256 = digest
 	}
 	// Steps 12 (grammar) and 12b (exact sensitive_services),
+	// Step 12b: a requested gated field needs its local opt-in; it is
+	// refused, never silently redacted.
+	contract, _ := p.contracts().Lookup(catCmd.ID)
+	if !pol.GatedFieldsAllowed(contract.GatedFields, payload.Parameters) {
+		r := reject(rejection.CodePolicyDataNotAllowed, 12)
+		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+		return r
+	}
 	// service.restart only, after schema validation and the
 	// canonical digest, before any authorisation presence
 	// check: the local veto still precedes operator
@@ -665,6 +689,13 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 	// new read-only work is admitted. Sensitive jobs are
 	// gated separately after operator verification below.
 	if catCmd.Risk != "sensitive" && p.readOnlyFresh != nil && !p.readOnlyFresh() {
+		r := reject(rejection.CodeTrustStoreInvalid, 12)
+		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+		return r
+	}
+	// An operate command changes state, so it also needs the
+	// stricter revocation freshness of sensitive work.
+	if catCmd.Risk == catalogue.RiskOperate && p.sensitiveFresh != nil && !p.sensitiveFresh() {
 		r := reject(rejection.CodeTrustStoreInvalid, 12)
 		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 		return r
@@ -721,6 +752,14 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 			r.opKeyID = verified.KeyID
 			return r
 		}
+		// Step 20b: before the reservation, so a refused job
+		// keeps its single-use authorisation.
+		if !p.admitRate(catCmd, pol) {
+			r := reject(rejection.CodeCommandRateLimited, 20)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			r.opKeyID = verified.KeyID
+			return r
+		}
 		if failure := operatorauth.ReserveVerified(verified, p.operatorReplay, now); failure != nil {
 			r := reject(failure.Code, 14)
 			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
@@ -734,6 +773,12 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		v.opKeyID = verified.KeyID
 		v.verifiedSensitive = p.verifiedSensitive(payload, env, snap, canonicalBytes, canonicalDigest, verified, now, pol, catCmd)
 		return v
+	}
+	// Step 20b: rate limit.
+	if !p.admitRate(catCmd, pol) {
+		r := reject(rejection.CodeCommandRateLimited, 20)
+		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+		return r
 	}
 	v.step = 12
 	v.catVersion = snap.Version

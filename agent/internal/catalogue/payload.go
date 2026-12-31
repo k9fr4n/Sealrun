@@ -1,10 +1,11 @@
 // Catalogue payload decoding and semantic validation.
 //
 // The decoded payload is one strict JSON object with exactly
-// format_version (exactly 1), version (1..2^64-1), issued_at (RFC 3339
-// UTC ending in Z) and commands (0..256 objects). Each command declares
-// id, platforms, risk, max_timeout_seconds and a parameter schema. Any
-// unknown field anywhere — including any execution field such as script,
+// format_version (exactly 1 or 2), version (1..2^64-1), issued_at (RFC
+// 3339 UTC ending in Z) and commands (0..256 objects). Each command
+// declares id, platforms, risk, max_timeout_seconds and a parameter
+// schema; format 2 adds schema_version, data_sensitivity and
+// max_output_bytes. Any unknown field anywhere — including any execution field such as script,
 // command, shell or exec — is rejected by the allowlist: there is no
 // blocklist. Failures are catalogue_invalid. issued_at is validated for
 // form only and never compared to the local clock in v0.1.
@@ -39,6 +40,12 @@ type Command struct {
 	Risk              string
 	MaxTimeoutSeconds int
 	Parameters        Schema
+	// Format 2 fields. A format 1 declaration of a grandfathered
+	// command takes them from the registry; for an unknown format 1
+	// command they stay zero.
+	SchemaVersion   int
+	DataSensitivity string
+	MaxOutputBytes  int
 }
 
 // Lookup returns the declared command with the given id. It performs no
@@ -131,7 +138,7 @@ func decodePayload(payload []byte, signerKeyID string) (*Catalogue, error) {
 	if err != nil {
 		return nil, invalid("format_version: %v", err)
 	}
-	if formatVersion != 1 {
+	if formatVersion != 1 && formatVersion != 2 {
 		return nil, invalid("format_version %d is not supported", formatVersion)
 	}
 	version, err := uint64Value(obj["version"])
@@ -159,7 +166,7 @@ func decodePayload(payload []byte, signerKeyID string) (*Catalogue, error) {
 	commands := make([]Command, 0, len(commandsArr))
 	seenIDs := make(map[string]struct{}, len(commandsArr))
 	for i, elem := range commandsArr {
-		command, err := decodeCommand(elem)
+		command, err := decodeCommand(elem, int(formatVersion))
 		if err != nil {
 			return nil, invalid("commands[%d]: %v", i, err)
 		}
@@ -179,12 +186,16 @@ func decodePayload(payload []byte, signerKeyID string) (*Catalogue, error) {
 	}, nil
 }
 
-func decodeCommand(v any) (Command, error) {
+func decodeCommand(v any, format int) (Command, error) {
 	obj, ok := asObject(v)
 	if !ok {
 		return Command{}, fmt.Errorf("command is not an object")
 	}
 	keys := keySet("id", "platforms", "risk", "max_timeout_seconds", "parameters")
+	if format == 2 {
+		keys = keySet("id", "platforms", "risk", "max_timeout_seconds", "parameters",
+			"schema_version", "data_sensitivity", "max_output_bytes")
+	}
 	if err := checkObjectKeys(obj, keys, keys); err != nil {
 		return Command{}, err
 	}
@@ -224,7 +235,7 @@ func decodeCommand(v any) (Command, error) {
 	if !ok {
 		return Command{}, fmt.Errorf("risk is not a string")
 	}
-	if risk != "read-only" && risk != "sensitive" {
+	if !isRisk(risk) || (format == 1 && risk == RiskOperate) {
 		return Command{}, fmt.Errorf("risk %q is not supported", risk)
 	}
 	timeout, err := integerValue(obj["max_timeout_seconds"])
@@ -258,11 +269,55 @@ func decodeCommand(v any) (Command, error) {
 		MaxTimeoutSeconds: int(timeout),
 		Parameters:        schema,
 	}
-	// Issue #41: the one sensitive command may be declared only
-	// in its exact compiled-in shape. Any divergence is
-	// catalogue_invalid at acceptance, never honoured.
-	if !ValidServiceRestartDeclaration(command) {
-		return Command{}, fmt.Errorf("command %q declaration diverges from the compiled-in service.restart contract", id)
+	contract, known := ProductionContracts().Lookup(id)
+	if format == 2 {
+		if err := decodeFormat2Fields(obj, &command); err != nil {
+			return Command{}, err
+		}
+	} else if known {
+		if err := format1Defaults(&command, contract); err != nil {
+			return Command{}, err
+		}
+	}
+	if !ProductionContracts().Consistent(command) {
+		return Command{}, fmt.Errorf("command %q declaration diverges from the compiled-in contract", id)
 	}
 	return command, nil
+}
+
+// format1Defaults completes a format 1 declaration from the registry,
+// for the two commands that predate format 2 only.
+func format1Defaults(command *Command, contract Contract) error {
+	if command.ID != "system.info" && command.ID != ServiceRestartCommandID {
+		return fmt.Errorf("command %q requires format_version 2", command.ID)
+	}
+	command.SchemaVersion = contract.SchemaVersion
+	command.DataSensitivity = contract.DataSensitivity
+	command.MaxOutputBytes = contract.OutputCapBytes
+	return nil
+}
+
+func decodeFormat2Fields(obj map[string]any, command *Command) error {
+	schemaVersion, err := integerValue(obj["schema_version"])
+	if err != nil {
+		return fmt.Errorf("schema_version: %v", err)
+	}
+	if schemaVersion < 1 || schemaVersion > maxSchemaVersion {
+		return fmt.Errorf("schema_version %d is outside 1..999", schemaVersion)
+	}
+	sensitivity, ok := asString(obj["data_sensitivity"])
+	if !ok || SensitivityRank(sensitivity) == 0 {
+		return fmt.Errorf("data_sensitivity is not supported")
+	}
+	output, err := integerValue(obj["max_output_bytes"])
+	if err != nil {
+		return fmt.Errorf("max_output_bytes: %v", err)
+	}
+	if output < minOutputCapBytes || output > maxOutputCapBytes {
+		return fmt.Errorf("max_output_bytes %d is outside 1024..524288", output)
+	}
+	command.SchemaVersion = int(schemaVersion)
+	command.DataSensitivity = sensitivity
+	command.MaxOutputBytes = int(output)
+	return nil
 }

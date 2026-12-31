@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("VmSize:\t163840 kB\nVmRSS:\t12288 kB\nUid:\t0\t1000\t0\t0\n")

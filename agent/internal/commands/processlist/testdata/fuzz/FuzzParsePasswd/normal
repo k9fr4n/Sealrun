@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("root:x:0:0:r:/r:/bin/sh\nalice:x:1000:1000::/h:/bin/bash\n")

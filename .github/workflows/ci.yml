@@ -399,6 +399,13 @@ jobs:
           fuzz_one agent/internal/commands/serviceinventory FuzzParseListUnitsBody
           fuzz_one agent/internal/commands/serviceinventory FuzzParseSCMEnumBuffer
           fuzz_one agent/internal/commands/serviceinventory FuzzServiceParams
+          fuzz_one agent/internal/commands/processlist FuzzParseProcStat
+          fuzz_one agent/internal/commands/processlist FuzzParseProcStatus
+          fuzz_one agent/internal/commands/processlist FuzzParseCmdline
+          fuzz_one agent/internal/commands/processlist FuzzParsePasswd
+          fuzz_one agent/internal/commands/processlist FuzzParseBtime
+          fuzz_one agent/internal/commands/processlist FuzzWindowsBuffers
+          fuzz_one agent/internal/commands/processlist FuzzProcessParams
           fuzz_one agent/internal/transport FuzzCommandCapabilities
           fuzz_one agent/internal/jobs FuzzJobEnvelopeDecode
           fuzz_one agent/internal/jobs FuzzJobBatchDecode

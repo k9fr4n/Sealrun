@@ -44,7 +44,7 @@ func decodeCommands(t *testing.T, format int, commands ...map[string]any) (*Cata
 
 func TestProductionContractsExact(t *testing.T) {
 	contracts := ProductionContracts()
-	if got := contracts.IDs(); !reflect.DeepEqual(got, []string{"network.interfaces", "service.restart", "storage.volumes", "system.info", "system.resources"}) {
+	if got := contracts.IDs(); !reflect.DeepEqual(got, []string{"network.interfaces", "service.list", "service.restart", "service.status", "storage.volumes", "system.info", "system.resources"}) {
 		t.Fatalf("IDs = %v", got)
 	}
 	for _, tc := range []struct {
@@ -56,6 +56,8 @@ func TestProductionContractsExact(t *testing.T) {
 		{"system.resources", RiskReadOnly, SensitivityOperational, "", 10, 16384, 10},
 		{"storage.volumes", RiskReadOnly, SensitivityOperational, "", 10, 65536, 30},
 		{"network.interfaces", RiskReadOnly, SensitivityOperational, "", 10, 65536, 30},
+		{"service.list", RiskReadOnly, SensitivityOperational, "", 15, 131072, 30},
+		{"service.status", RiskReadOnly, SensitivityOperational, "", 10, 16384, 10},
 	} {
 		c, ok := contracts.Lookup(tc.id)
 		if !ok || c.SchemaVersion != 1 || c.Risk != tc.risk || c.DataSensitivity != tc.data ||

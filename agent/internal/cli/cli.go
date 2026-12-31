@@ -29,6 +29,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/networkinterfaces"
+	"github.com/k9fr4n/sealrun/agent/internal/commands/serviceinventory"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/servicerestart"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/storagevolumes"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/systeminfo"
@@ -173,6 +174,15 @@ func registerCommands(reg *commands.Registry) error {
 		return err
 	}
 	if err := reg.Register(networkinterfaces.New()); err != nil {
+		return err
+	}
+	// service.list and service.status share one backend
+	// instance (and its serialising mutex).
+	inventory := serviceinventory.New()
+	if err := reg.Register(inventory.ListCommand()); err != nil {
+		return err
+	}
+	if err := reg.Register(inventory.StatusCommand()); err != nil {
 		return err
 	}
 	return reg.Register(servicerestart.New())

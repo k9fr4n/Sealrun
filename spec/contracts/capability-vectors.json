@@ -25,12 +25,22 @@
     "network.interfaces": [
      "linux",
      "windows"
+    ],
+    "service.list": [
+     "linux",
+     "windows"
+    ],
+    "service.status": [
+     "linux",
+     "windows"
     ]
    },
    "capabilities": [
     "arch.amd64",
     "command.network.interfaces.v1",
+    "command.service.list.v1",
     "command.service.restart.v1",
+    "command.service.status.v1",
     "command.storage.volumes.v1",
     "command.system.info.v1",
     "command.system.resources.v1",
@@ -66,12 +76,22 @@
     "network.interfaces": [
      "linux",
      "windows"
+    ],
+    "service.list": [
+     "linux",
+     "windows"
+    ],
+    "service.status": [
+     "linux",
+     "windows"
     ]
    },
    "capabilities": [
     "arch.arm64",
     "command.network.interfaces.v1",
+    "command.service.list.v1",
     "command.service.restart.v1",
+    "command.service.status.v1",
     "command.storage.volumes.v1",
     "command.system.info.v1",
     "command.system.resources.v1",

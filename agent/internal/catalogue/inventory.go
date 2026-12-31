@@ -8,6 +8,8 @@ const (
 	SystemResourcesCommandID   = "system.resources"
 	StorageVolumesCommandID    = "storage.volumes"
 	NetworkInterfacesCommandID = "network.interfaces"
+	ServiceListCommandID       = "service.list"
+	ServiceStatusCommandID     = "service.status"
 )
 
 func systemResourcesContract() Contract {
@@ -85,6 +87,60 @@ func networkInterfacesContract() Contract {
 		Defaults: map[string]json.RawMessage{
 			"include_mac_address":  json.RawMessage(`false`),
 			"include_ip_addresses": json.RawMessage(`true`),
+		},
+	}
+}
+
+func serviceListContract() Contract {
+	minimum, maximum := 1.0, 500.0
+	maxCursorLength := 512
+	return Contract{
+		ID:                  ServiceListCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskReadOnly,
+		DataSensitivity:     SensitivityOperational,
+		Platforms:           []string{"linux", "windows"},
+		TimeoutCapSeconds:   15,
+		OutputCapBytes:      131072,
+		RateIntervalSeconds: 30,
+		Parameters: Schema{
+			Type: "object",
+			Properties: map[string]Property{
+				"state": {Type: "string", Enum: []json.RawMessage{
+					json.RawMessage(`"all"`), json.RawMessage(`"running"`),
+					json.RawMessage(`"stopped"`), json.RawMessage(`"failed"`),
+					json.RawMessage(`"unknown"`),
+				}},
+				"limit":  {Type: "integer", Minimum: &minimum, Maximum: &maximum},
+				"cursor": {Type: "string", MaxLength: &maxCursorLength},
+			},
+			Required: []string{},
+		},
+		Defaults: map[string]json.RawMessage{
+			"state":  json.RawMessage(`"all"`),
+			"limit":  json.RawMessage(`100`),
+			"cursor": json.RawMessage(`""`),
+		},
+	}
+}
+
+func serviceStatusContract() Contract {
+	minLength, maxLength := 1, ServiceRestartServiceNameMaxLength
+	return Contract{
+		ID:                  ServiceStatusCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskReadOnly,
+		DataSensitivity:     SensitivityOperational,
+		Platforms:           []string{"linux", "windows"},
+		TimeoutCapSeconds:   10,
+		OutputCapBytes:      16384,
+		RateIntervalSeconds: 10,
+		Parameters: Schema{
+			Type: "object",
+			Properties: map[string]Property{
+				"service_name": {Type: "string", MinLength: &minLength, MaxLength: &maxLength},
+			},
+			Required: []string{"service_name"},
 		},
 	}
 }

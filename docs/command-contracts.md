@@ -2,7 +2,8 @@
 
 The contracts every phase 4A command consumes. The binary implements
 `system.info`, `service.restart`, and the inventory commands
-`system.resources`, `storage.volumes` and `network.interfaces`; no
+`system.resources`, `storage.volumes`, `network.interfaces`,
+`service.list` and `service.status`; no
 `operate` command exists outside test code.
 
 ## Three independent gates
@@ -26,8 +27,10 @@ and authorises nothing.
 | `system.resources` | 1 | `read-only` | `operational` | none | 10 s | 16 KiB | 10 s |
 | `storage.volumes` | 1 | `read-only` | `operational` | none | 10 s | 64 KiB | 30 s |
 | `network.interfaces` | 1 | `read-only` | `operational` | none | 10 s | 64 KiB | 30 s |
+| `service.list` | 1 | `read-only` | `operational` | none | 15 s | 128 KiB | 30 s |
+| `service.status` | 1 | `read-only` | `operational` | none | 10 s | 16 KiB | 10 s |
 
-All five run on Linux and Windows. Dispatch of `service.restart` stays
+All seven run on Linux and Windows. Dispatch of `service.restart` stays
 additionally bounded by the helper IPC deadline. The registry is
 compiled in and immutable.
 
@@ -112,7 +115,8 @@ existing capabilities are kept, plus `platform.linux` or
 `platform.windows`, `arch.amd64` or `arch.arm64`, and
 `command.<id>.v<schema_version>` for each compiled command supported
 on the running platform — including `command.system.resources.v1`,
-`command.storage.volumes.v1` and `command.network.interfaces.v1` on
+`command.storage.volumes.v1`, `command.network.interfaces.v1`,
+`command.service.list.v1` and `command.service.status.v1` on
 both platforms. Catalogue and
 policy do not change the list.
 Servers must ignore unknown capabilities. No hostname, address, OS
@@ -122,9 +126,9 @@ build supports; this is accepted.
 ## Result data and pagination
 
 These are reusable helpers (`agent/internal/datacontract`).
-`system.resources`, `storage.volumes` and `network.interfaces` (next
-section) consume them; `system.info` and `service.restart` results
-are unchanged.
+`system.resources`, `storage.volumes`, `network.interfaces` and the
+service inventory commands (next section) consume them;
+`system.info` and `service.restart` results are unchanged.
 
 The data object carries `schema_version`, `collected_at` (UTC,
 seconds), `partial` and `unavailable` (`{field, reason}`, at most 256,
@@ -389,6 +393,211 @@ reports the container's interfaces, not necessarily the host's);
 Linux DNS is system-wide and repeated per non-loopback interface;
 `interface_id` stability is best-effort; counters wrap and reset.
 
+### `service.list` and `service.status`
+
+A bounded, read-only view of operating-system services on Linux
+(systemd `.service` units only) and Windows (`SERVICE_WIN32`
+services only). Plainly: **no service is started, stopped, enabled,
+disabled, masked or otherwise changed; no command line, executable
+path, argument, execution account, environment variable, working
+directory, dependency list, failure action, trigger, free-text
+description or display name is ever read, returned, logged or
+audited, in any mode, under any policy opt-in**. There is no opt-in
+for them, and no other unit type (sockets, timers, mounts, paths,
+slices, scopes, devices, targets, or Windows drivers) is inventoried
+in schema 1. Both commands run in the unprivileged agent, never
+contact the helper, and share one backend (at most one inventory
+execution at a time). Service names reveal installed software and
+patch posture, so both commands are `operational`: a
+`data.max_sensitivity: public-machine` ceiling refuses both with
+`policy_data_not_allowed`, the command must be named exactly in
+`allowed_commands`, and an operator authorisation on either job is
+`operator_authorisation_mismatch`. Audit entries carry the command,
+code, parameter names and the effective-parameter hash only — never
+a service name, native state or result data. Rate limits are 30 s
+(`service.list`) and 10 s (`service.status`) refill, burst 5, plus
+the global read-only hourly cap.
+
+Legacy behaviour: a format 1 catalogue cannot declare either
+command (`catalogue_invalid` — only `system.info` and
+`service.restart` are grandfathered), and a version 1 policy behaves
+exactly as the policy section above describes (defaults applied,
+exact `allowed_commands` membership still required).
+
+#### `service.list` parameters
+
+| Parameter | Default | Range / vocabulary |
+|---|---|---|
+| `state` | `"all"` | one of `all`, `running`, `stopped`, `failed`, `unknown`; anything else (including `starting`/`stopping`, which appear only under `all`) is `parameters_invalid` |
+| `limit` | `100` | integer 1..500; floats, strings, zero, negatives and values above 500 are `parameters_invalid` |
+| `cursor` | `""` (absent) | opaque string of at most 512 characters minted by a previous `service.list` page with the same effective `state`; a cursor from another command or filter, malformed or tampered, is `parameters_invalid`. `null` is not accepted in schema 1 (write `""` or omit the parameter) |
+
+No other parameter exists: no name pattern, prefix or substring
+search, sort selector or detail flag. Filtering by `state` happens
+before pagination, and sorting is by `name` ascending, byte-wise on
+the exact returned bare name (total, because names are unique after
+the exclusion rule below). The cursor is a position in the live
+table, not a snapshot: services installed or removed between pages
+may be skipped or repeated, which is documented behaviour, not an
+error.
+
+#### `service.list` result
+
+The envelope plus `items` and `page`. Each item has exactly four
+fields: `name` (bare service name — Linux unit name without the
+`.service` suffix, Windows service key name, never the display
+name), `state` (`running`, `stopped`, `starting`, `stopping`,
+`failed` or `unknown`), `start_mode` (`automatic`, `manual`,
+`disabled`, `masked` or `unknown`; `masked` is Linux-only and
+Windows never emits it) and `native_state` (the pinned platform
+token below, at most 64 characters). A source entry whose bare name
+cannot match the service-name grammar is excluded with one
+aggregated `{field: "items", reason: "invalid_source_data"}` entry;
+names are never normalised, lower-cased, trimmed or truncated to
+fit. At most 10000 service entries are collected: beyond that the
+result is `partial: true` with `{field: "items", reason:
+"truncated"}` and pages over the deterministically sorted collected
+subset. An empty `items` with `partial: false` means no matching
+service is known to exist; no source at all is `execution_failed`,
+never an empty list. Example:
+
+```json
+{
+  "schema_version": 1,
+  "collected_at": "2026-12-30T18:00:00Z",
+  "partial": false,
+  "unavailable": [],
+  "items": [
+    {
+      "name": "sshd",
+      "state": "running",
+      "start_mode": "automatic",
+      "native_state": "active/running"
+    }
+  ],
+  "page": { "limit": 100, "returned": 1, "next_cursor": null, "truncated": false }
+}
+```
+
+#### `service.status` parameters and result
+
+Exactly one required parameter, `service_name`, matching the shared
+bare-name grammar `^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,127}$` (the same
+single definition as `service.restart`, which additionally rejects
+a `.service` suffix): `sshd.service`, display names with spaces,
+`a/b`, `a\b`, `-sshd`, empty, 129 characters and non-ASCII are all
+`parameters_invalid` — in managed mode at pipeline step 12 (before
+any authorisation check, and with no `sensitive_services` lookup)
+and again at standalone execution. Template instances such as
+`worker@3` name that instance exactly. No other parameter exists.
+
+The result is the envelope plus `service`: exactly seven fields —
+`name` (the exact requested name, echoed only after the service is
+found), `state`, `start_mode` and `native_state` as in list items,
+plus `main_pid`, `exit_code` and `state_since`. The three extras
+follow pinned per-state null rules: `main_pid` is systemd `MainPID`
+or Windows `dwProcessId` (0 becomes `null`; a running service with
+no reported main process is `null` with
+`{field: "service.main_pid", reason: "source_unavailable"}`, a
+transitional or stopped/failed service is a plain `null`).
+`exit_code` is Linux `ExecMainStatus` or Windows `dwWin32ExitCode`,
+reported only for stopped/failed services (while
+running/starting/stopping it is a plain `null`); the Windows
+service-specific code is **never** substituted — a stopped service
+with `ERROR_SERVICE_SPECIFIC_ERROR` (1064) is `stopped` with
+`exit_code: null` and `{field: "service.exit_code", reason:
+"source_unavailable"}`. `state_since` is the Linux systemd
+state-entry timestamp (`ActiveEnterTimestamp` for active/failed,
+`InactiveEnterTimestamp` for inactive, microseconds since the
+epoch; zero or absent is `null` with `source_unavailable`), and on
+Windows is always `null` with `{field: "service.state_since",
+reason: "not_supported"}` and `partial: true`, because SCM query
+APIs expose no trustworthy state-entry time. A service that does
+not exist succeeds with `service: null`, `partial: true` and
+`{field: "service", reason: "not_found"}`; permission denied on the
+single-service query likewise succeeds with reason
+`permission_denied`. Only a wholesale source failure (system bus or
+SCM unreachable) is `execution_failed`, and a deadline expiry is
+`execution_timeout`; neither returns partial JSON. Example:
+
+```json
+{
+  "schema_version": 1,
+  "collected_at": "2026-12-30T18:00:00Z",
+  "partial": false,
+  "unavailable": [],
+  "service": {
+    "name": "sshd",
+    "state": "running",
+    "start_mode": "automatic",
+    "native_state": "active/running",
+    "main_pid": 1234,
+    "exit_code": null,
+    "state_since": "2026-12-30T08:15:00Z"
+  }
+}
+```
+
+#### State and start-mode mapping (exhaustive; unmapped is `unknown`)
+
+Linux `native_state` is `<ActiveState>/<SubState>` after each token
+is validated against `^[a-z][a-z0-9-]{0,31}$` (an invalid token
+becomes `unknown` with an aggregated `invalid_source_data` entry on
+`items.native_state` / `service.native_state`; a joined token over
+64 characters is truncated on a character boundary with
+`truncated`). Any other value maps as follows:
+
+| Linux `ActiveState` (+ `SubState`) | Normalised state |
+|---|---|
+| `active` with substate `running`, `exited` or `reloading` | `running` |
+| `reloading` | `running` |
+| `activating` | `starting` |
+| `deactivating` | `stopping` |
+| `inactive` | `stopped` |
+| `failed` | `failed` |
+| anything else (including `maintenance`, `active` with any other substate) | `unknown` |
+
+| Linux `UnitFileState` | `start_mode` |
+|---|---|
+| `enabled`, `enabled-runtime`, `static` | `automatic` (the `static` step is lossy: "started by dependency" has no closer value) |
+| `disabled` | `manual` |
+| `masked`, `masked-runtime` | `masked` |
+| `linked`, `linked-runtime`, `alias`, `indirect`, `generated`, `transient`, `bad`, empty, anything else | `unknown` |
+
+A unit file with no loaded unit has no determinable loaded state
+from the list calls, so it is `unknown` with `native_state`
+`unknown`. A loaded unit with no unit file (transient or generated)
+keeps its mapped state with `start_mode: unknown`.
+
+Windows `native_state` is the exact `dwCurrentState` constant name
+(`SERVICE_RUNNING`, etc.; unrecognised codes are `unknown`):
+
+| Windows `dwCurrentState` | Normalised state |
+|---|---|
+| `SERVICE_RUNNING` | `running` |
+| `SERVICE_STOPPED` | `stopped`, or `failed` when `dwWin32ExitCode` is non-zero and not 1064 (see the B4 rule above) |
+| `SERVICE_START_PENDING`, `SERVICE_CONTINUE_PENDING` | `starting` |
+| `SERVICE_STOP_PENDING`, `SERVICE_PAUSE_PENDING` | `stopping` |
+| `SERVICE_PAUSED` | `unknown` (the normalised vocabulary has no paused value; the native token is preserved) |
+| anything else | `unknown` |
+
+| Windows `dwStartType` | `start_mode` |
+|---|---|
+| `SERVICE_AUTO_START` (delayed or not), `SERVICE_BOOT_START`, `SERVICE_SYSTEM_START` | `automatic` |
+| `SERVICE_DEMAND_START` | `manual` |
+| `SERVICE_DISABLED` | `disabled` |
+| anything else | `unknown` |
+
+Never returned, in any mode: service command lines, executable
+paths or arguments, execution accounts, environment variables,
+working directories, dependency lists, failure actions, triggers,
+free-text descriptions, display names, unit-object paths, and (in
+list items) process identifiers, exit codes or timestamps. The
+serialised `data` must fit the effective cap (128 KiB for list,
+16 KiB for status, tightened by catalogue and policy); a page that
+does not fit is `output_too_large` with no items — JSON is never
+silently truncated and items are never dropped to make a page fit.
+
 ### Platform sources and matrix
 
 | Topic | Linux | Windows |
@@ -406,6 +615,8 @@ Linux DNS is system-wide and repeated per non-loopback interface;
 | Default gateways | Default lines only of `/proc/net/route` (destination `00000000`, gateway little-endian hex, matched by interface name) and `/proc/net/ipv6_route` (destination `::/0`); on-link defaults contribute nothing, all other lines are ignored without being stored; bounded files, strict parsers, fuzzed | The adapter gateway list returned with the include-gateways flag; only default gateways are ever listed by this API |
 | DNS servers | `nameserver` lines only of `/etc/resolv.conf` (bounded, strict IP parsing, comments and search domains ignored, never stored). System-wide: repeated on each non-loopback item; loopback gets `[]`. A stub resolver is reported as configured | Per-adapter DNS server list from the same `GetAdaptersAddresses` buffer |
 | Interface counters / MTU | MTU from `net.Interface`; counters from `/sys/class/net/<name>/statistics/{rx,tx}_bytes`, strict unsigned decimal parsers; missing/unreadable degrades per field (`permission_denied` vs `source_unavailable`) | MTU from the adapter record; counters from `GetIfEntry2` (`MIB_IF_ROW2` InOctets/OutOctets, by interface LUID) with the struct pinned by size/offset assertions for amd64/arm64; a failed call degrades counters to `source_unavailable`, never fails the item. No ARP (`GetIpNetTable`), forward-table, TCP/UDP-table or WLAN API is referenced (proven by a symbol test); no cgo, WMI or PowerShell |
+| Service enumeration (`service.list` / `service.status`) | System bus `/run/dbus/system_bus_socket` (AUTH EXTERNAL, Hello), standard-library D-Bus wire client with a 16 MiB message cap enforced before allocation. List calls `Manager.ListUnits` + `Manager.ListUnitFiles` joined on the bare `.service` name (descriptions parsed and discarded); status calls `Manager.GetUnit` then `Properties.Get` for `ActiveState`, `SubState`, `UnitFileState`, `MainPID`, `ExecMainStatus`, `ActiveEnterTimestamp`, `InactiveEnterTimestamp` only. No other method is ever called | SCM opened with `SC_MANAGER_CONNECT \| SC_MANAGER_ENUMERATE_SERVICE` only; `EnumServicesStatusEx` restricted to `SERVICE_WIN32` + `SERVICE_STATE_ALL` with a buffer grown under a 4 MiB ceiling (buffer treated as untrusted: counts and pointers bounds-checked, display names validated for position and discarded). Each service is opened with `SERVICE_QUERY_STATUS \| SERVICE_QUERY_CONFIG` only, read via `QueryServiceStatusEx` + `QueryServiceConfig` plus a best-effort `QueryServiceConfig2` delayed-auto-start query; handles closed on every path, deadline checked between services. No start/stop/configure access is ever requested |
+| Service coverage limits | `.service` units only; at most 10000 collected entries | `SERVICE_WIN32` only (no drivers in schema 1); at most 10000 collected entries; `state_since` always `null`/`not_supported` |
 
 Linux text sources are read unprivileged with size caps (256 KiB for
 `/proc` files) and strict parsers: non-UTF8 or control bytes, overflow
@@ -486,6 +697,48 @@ Format 1 catalogues cannot declare these commands
 }
 ```
 
+```json
+{
+  "id": "service.list",
+  "schema_version": 1,
+  "risk": "read-only",
+  "data_sensitivity": "operational",
+  "platforms": ["linux", "windows"],
+  "max_timeout_seconds": 15,
+  "max_output_bytes": 131072,
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "state": {"type": "string", "enum": ["all", "running", "stopped", "failed", "unknown"]},
+      "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+      "cursor": {"type": "string", "max_length": 512}
+    },
+    "required": [],
+    "additional_properties": false
+  }
+}
+```
+
+```json
+{
+  "id": "service.status",
+  "schema_version": 1,
+  "risk": "read-only",
+  "data_sensitivity": "operational",
+  "platforms": ["linux", "windows"],
+  "max_timeout_seconds": 10,
+  "max_output_bytes": 16384,
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "service_name": {"type": "string", "min_length": 1, "max_length": 128}
+    },
+    "required": ["service_name"],
+    "additional_properties": false
+  }
+}
+```
+
 ```yaml
 version: 2
 mode: read-only
@@ -493,6 +746,8 @@ allowed_commands:
   - system.resources
   - storage.volumes
   - network.interfaces
+  - service.list
+  - service.status
 data:
   max_sensitivity: operational   # sensitive-data additionally allows include_mac_address requests
   allow_mount_paths: false   # true also allows include_mount_paths requests
@@ -503,7 +758,8 @@ output cap, fewer platforms); anything wider is `catalogue_invalid`.
 Conformance vectors are in
 [`spec/contracts/`](../spec/contracts/) (`resources-vectors.json`,
 `volumes-vectors.json`, `interfaces-vectors.json`, plus the
-catalogue, policy, pipeline and capability vectors).
+catalogue, policy, pipeline and capability vectors — including the
+`service.list` / `service.status` catalogue and capability vectors).
 
 ## Compatibility and rollout order
 

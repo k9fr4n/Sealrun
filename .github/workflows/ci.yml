@@ -395,6 +395,10 @@ jobs:
           fuzz_one agent/internal/commands/networkinterfaces FuzzParseResolvConf
           fuzz_one agent/internal/commands/networkinterfaces FuzzParseAdapters
           fuzz_one agent/internal/commands/networkinterfaces FuzzAdaptersStructured
+          fuzz_one agent/internal/commands/serviceinventory FuzzParseDBusMessage
+          fuzz_one agent/internal/commands/serviceinventory FuzzParseListUnitsBody
+          fuzz_one agent/internal/commands/serviceinventory FuzzParseSCMEnumBuffer
+          fuzz_one agent/internal/commands/serviceinventory FuzzServiceParams
           fuzz_one agent/internal/transport FuzzCommandCapabilities
           fuzz_one agent/internal/jobs FuzzJobEnvelopeDecode
           fuzz_one agent/internal/jobs FuzzJobBatchDecode

@@ -18,7 +18,7 @@
 //	11b sensitive + mode not operate    policy_sensitive_not_authorised
 //	12 parameters satisfy the schema    parameters_invalid
 //	  (+ canonical digest for sensitive commands;
-//	  service.restart: service_name grammar)
+//	  service.restart and service.status: service_name grammar)
 //	12b service.restart exact           policy_sensitive_not_authorised
 //	  sensitive_services membership
 //	13 authorisation presence           missing / mismatch
@@ -680,6 +680,21 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		}
 		if !pol.SensitiveServiceAllowed(serviceName) {
 			r := reject(rejection.CodePolicySensitiveNotAuthorised, 12)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
+		}
+	}
+	// service.status only: the same strict single-field
+	// extraction and shared bare-name grammar as
+	// service.restart, but no sensitive-services allowlist
+	// applies to this read-only inventory command. A grammar
+	// failure is parameters_invalid here, before the
+	// authorisation-presence check (step 13); standalone
+	// execution re-validates the same grammar.
+	if payload.CommandID == catalogue.ServiceStatusCommandID {
+		serviceName, ok := serviceRestartName(payload.Parameters)
+		if !ok || !helperipc.ServiceNameValid(serviceName) {
+			r := reject(rejection.CodeParametersInvalid, 12)
 			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 			return r
 		}

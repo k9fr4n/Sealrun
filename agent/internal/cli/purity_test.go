@@ -1,12 +1,16 @@
 package cli
 
-// Agent purity proof (issue #41): the sealrun agent binary's
-// transitive repository import graph contains no D-Bus
-// client, no SCM binding and no os/exec, and opens no
-// listening socket. The sensitive path reaches only the
-// typed helper client (helperclient/helperipc) and the
-// servicerestart executor; the privileged helper's backend
-// package is never imported by the agent.
+// Agent purity proof (issues #41 and #61): the sealrun agent
+// binary's transitive repository import graph contains no
+// os/exec and opens no listening socket. The read-only
+// service-inventory D-Bus client and SCM query bindings are
+// confined to the serviceinventory package (pinned tokens
+// below); every service-control token stays forbidden in
+// every agent package, serviceinventory included. The
+// sensitive path reaches only the typed helper client
+// (helperclient/helperipc) and the servicerestart executor;
+// the privileged helper's backend package is never imported
+// by the agent.
 
 import (
 	"go/parser"
@@ -31,19 +35,38 @@ func TestAgentBinaryPurity(t *testing.T) {
 	roots := []string{purityModulePrefix + "agent/cmd/sealrun"}
 	seen := map[string]bool{}
 	queue := append([]string(nil), roots...)
+	// Control tokens are forbidden in every agent package,
+	// including serviceinventory: they would let the agent
+	// change service state.
 	forbiddenTokens := []string{
 		"RestartUnit",
-		"OpenSCManager",
-		"OpenServiceW",
+		"StartUnit",
+		"StopUnit",
+		"KillUnit",
+		"QueueSignalUnit",
+		"StartTransientUnit",
+		"EnableUnitFiles",
+		"DisableUnitFiles",
+		"MaskUnitFiles",
+		"UnmaskUnitFiles",
+		"DeleteService",
 		"ControlService",
 		`"StartServiceW"`,
 		"ChangeServiceConfig",
-		"system_bus_socket",
-		"advapi32",
 		"CreateNamedPipe",
 		"net.Listen",
 		"ListenUnix",
 		"org/" + "exec",
+	}
+	// Read-only inventory tokens are allowed only inside the
+	// serviceinventory package: the pinned system-bus socket,
+	// the SCM library name, and the query entry points the
+	// backend opens with query-only masks.
+	readOnlyTokens := []string{
+		"OpenSCManager",
+		"OpenServiceW",
+		"system_bus_socket",
+		"advapi32",
 	}
 	for len(queue) > 0 {
 		path := queue[0]
@@ -92,19 +115,24 @@ func TestAgentBinaryPurity(t *testing.T) {
 				t.Fatalf("read %s: %v", filePath, err)
 			}
 			for _, tokenText := range forbiddenTokens {
+				if strings.Contains(string(content), tokenText) {
+					t.Errorf("%s/%s contains forbidden agent token %q", rel, name, tokenText)
+				}
+			}
+			for _, tokenText := range readOnlyTokens {
+				if !strings.Contains(string(content), tokenText) {
+					continue
+				}
 				// Amendment F' (issue #43): the winservice
 				// host package binds the service dispatcher
 				// in advapi32 to RECEIVE control for the
 				// agent's own service. That is hosting, not
-				// controlling other services: the tokens
-				// that would let the agent start/stop/
-				// control a service remain forbidden
-				// everywhere, this package included.
+				// controlling other services.
 				if tokenText == "advapi32" && rel == "agent/internal/winservice" {
 					continue
 				}
-				if strings.Contains(string(content), tokenText) {
-					t.Errorf("%s/%s contains forbidden agent token %q", rel, name, tokenText)
+				if rel != "agent/internal/commands/serviceinventory" {
+					t.Errorf("%s/%s contains read-only inventory token %q outside the serviceinventory package", rel, name, tokenText)
 				}
 			}
 		}
@@ -115,6 +143,7 @@ func TestAgentBinaryPurity(t *testing.T) {
 	// package is not).
 	for _, want := range []string{
 		purityModulePrefix + "agent/internal/cli",
+		purityModulePrefix + "agent/internal/commands/serviceinventory",
 		purityModulePrefix + "agent/internal/servicerestart",
 		purityModulePrefix + "agent/internal/helperclient",
 		purityModulePrefix + "agent/internal/helperipc",

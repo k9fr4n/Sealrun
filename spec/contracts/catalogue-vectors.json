@@ -1145,6 +1145,708 @@
    }
   ]
  }
-}
+},
+ {
+  "name": "format2-service-list",
+  "accept": true,
+  "payload": {
+   "format_version": 2,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.list",
+     "schema_version": 1,
+     "risk": "read-only",
+     "data_sensitivity": "operational",
+     "platforms": [
+      "linux",
+      "windows"
+     ],
+     "max_timeout_seconds": 15,
+     "max_output_bytes": 131072,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "state": {
+        "type": "string",
+        "enum": [
+         "all",
+         "running",
+         "stopped",
+         "failed",
+         "unknown"
+        ]
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+       },
+       "cursor": {
+        "type": "string",
+        "max_length": 512
+       }
+      },
+      "required": [],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+,
+ {
+  "name": "format2-service-list-tighter",
+  "accept": true,
+  "payload": {
+   "format_version": 2,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.list",
+     "schema_version": 1,
+     "risk": "read-only",
+     "data_sensitivity": "operational",
+     "platforms": [
+      "linux"
+     ],
+     "max_timeout_seconds": 10,
+     "max_output_bytes": 8192,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "state": {
+        "type": "string",
+        "enum": [
+         "all",
+         "running",
+         "stopped",
+         "failed",
+         "unknown"
+        ]
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+       },
+       "cursor": {
+        "type": "string",
+        "max_length": 512
+       }
+      },
+      "required": [],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+,
+ {
+  "name": "format2-service-list-widening-output",
+  "accept": false,
+  "payload": {
+   "format_version": 2,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.list",
+     "schema_version": 1,
+     "risk": "read-only",
+     "data_sensitivity": "operational",
+     "platforms": [
+      "linux",
+      "windows"
+     ],
+     "max_timeout_seconds": 15,
+     "max_output_bytes": 131073,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "state": {
+        "type": "string",
+        "enum": [
+         "all",
+         "running",
+         "stopped",
+         "failed",
+         "unknown"
+        ]
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+       },
+       "cursor": {
+        "type": "string",
+        "max_length": 512
+       }
+      },
+      "required": [],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+,
+ {
+  "name": "format2-service-list-widening-timeout",
+  "accept": false,
+  "payload": {
+   "format_version": 2,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.list",
+     "schema_version": 1,
+     "risk": "read-only",
+     "data_sensitivity": "operational",
+     "platforms": [
+      "linux",
+      "windows"
+     ],
+     "max_timeout_seconds": 16,
+     "max_output_bytes": 131072,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "state": {
+        "type": "string",
+        "enum": [
+         "all",
+         "running",
+         "stopped",
+         "failed",
+         "unknown"
+        ]
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+       },
+       "cursor": {
+        "type": "string",
+        "max_length": 512
+       }
+      },
+      "required": [],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+,
+ {
+  "name": "format2-service-list-widening-sensitivity",
+  "accept": false,
+  "payload": {
+   "format_version": 2,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.list",
+     "schema_version": 1,
+     "risk": "read-only",
+     "data_sensitivity": "public-machine",
+     "platforms": [
+      "linux",
+      "windows"
+     ],
+     "max_timeout_seconds": 15,
+     "max_output_bytes": 131072,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "state": {
+        "type": "string",
+        "enum": [
+         "all",
+         "running",
+         "stopped",
+         "failed",
+         "unknown"
+        ]
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+       },
+       "cursor": {
+        "type": "string",
+        "max_length": 512
+       }
+      },
+      "required": [],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+,
+ {
+  "name": "format2-service-list-widening-schema",
+  "accept": false,
+  "payload": {
+   "format_version": 2,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.list",
+     "schema_version": 2,
+     "risk": "read-only",
+     "data_sensitivity": "operational",
+     "platforms": [
+      "linux",
+      "windows"
+     ],
+     "max_timeout_seconds": 15,
+     "max_output_bytes": 131072,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "state": {
+        "type": "string",
+        "enum": [
+         "all",
+         "running",
+         "stopped",
+         "failed",
+         "unknown"
+        ]
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+       },
+       "cursor": {
+        "type": "string",
+        "max_length": 512
+       }
+      },
+      "required": [],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+,
+ {
+  "name": "format2-service-list-widening-parameters",
+  "accept": false,
+  "payload": {
+   "format_version": 2,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.list",
+     "schema_version": 1,
+     "risk": "read-only",
+     "data_sensitivity": "operational",
+     "platforms": [
+      "linux",
+      "windows"
+     ],
+     "max_timeout_seconds": 15,
+     "max_output_bytes": 131072,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "state": {
+        "type": "string",
+        "enum": [
+         "all",
+         "running",
+         "stopped",
+         "failed",
+         "unknown"
+        ]
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+       },
+       "cursor": {
+        "type": "string",
+        "max_length": 512
+       },
+       "target_host": {
+        "type": "boolean"
+       }
+      },
+      "required": [],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+,
+ {
+  "name": "format1-service-list",
+  "accept": false,
+  "payload": {
+   "format_version": 1,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.list",
+     "risk": "read-only",
+     "platforms": [
+      "linux",
+      "windows"
+     ],
+     "max_timeout_seconds": 15,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "state": {
+        "type": "string",
+        "enum": [
+         "all",
+         "running",
+         "stopped",
+         "failed",
+         "unknown"
+        ]
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+       },
+       "cursor": {
+        "type": "string",
+        "max_length": 512
+       }
+      },
+      "required": [],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+,
+ {
+  "name": "format2-service-status",
+  "accept": true,
+  "payload": {
+   "format_version": 2,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.status",
+     "schema_version": 1,
+     "risk": "read-only",
+     "data_sensitivity": "operational",
+     "platforms": [
+      "linux",
+      "windows"
+     ],
+     "max_timeout_seconds": 10,
+     "max_output_bytes": 16384,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "service_name": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 128
+       }
+      },
+      "required": [
+       "service_name"
+      ],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+,
+ {
+  "name": "format2-service-status-tighter",
+  "accept": true,
+  "payload": {
+   "format_version": 2,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.status",
+     "schema_version": 1,
+     "risk": "read-only",
+     "data_sensitivity": "operational",
+     "platforms": [
+      "linux"
+     ],
+     "max_timeout_seconds": 5,
+     "max_output_bytes": 8192,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "service_name": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 128
+       }
+      },
+      "required": [
+       "service_name"
+      ],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+,
+ {
+  "name": "format2-service-status-widening-output",
+  "accept": false,
+  "payload": {
+   "format_version": 2,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.status",
+     "schema_version": 1,
+     "risk": "read-only",
+     "data_sensitivity": "operational",
+     "platforms": [
+      "linux",
+      "windows"
+     ],
+     "max_timeout_seconds": 10,
+     "max_output_bytes": 16385,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "service_name": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 128
+       }
+      },
+      "required": [
+       "service_name"
+      ],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+,
+ {
+  "name": "format2-service-status-widening-timeout",
+  "accept": false,
+  "payload": {
+   "format_version": 2,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.status",
+     "schema_version": 1,
+     "risk": "read-only",
+     "data_sensitivity": "operational",
+     "platforms": [
+      "linux",
+      "windows"
+     ],
+     "max_timeout_seconds": 11,
+     "max_output_bytes": 16384,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "service_name": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 128
+       }
+      },
+      "required": [
+       "service_name"
+      ],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+,
+ {
+  "name": "format2-service-status-widening-sensitivity",
+  "accept": false,
+  "payload": {
+   "format_version": 2,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.status",
+     "schema_version": 1,
+     "risk": "read-only",
+     "data_sensitivity": "public-machine",
+     "platforms": [
+      "linux",
+      "windows"
+     ],
+     "max_timeout_seconds": 10,
+     "max_output_bytes": 16384,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "service_name": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 128
+       }
+      },
+      "required": [
+       "service_name"
+      ],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+,
+ {
+  "name": "format2-service-status-widening-schema",
+  "accept": false,
+  "payload": {
+   "format_version": 2,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.status",
+     "schema_version": 2,
+     "risk": "read-only",
+     "data_sensitivity": "operational",
+     "platforms": [
+      "linux",
+      "windows"
+     ],
+     "max_timeout_seconds": 10,
+     "max_output_bytes": 16384,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "service_name": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 128
+       }
+      },
+      "required": [
+       "service_name"
+      ],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+,
+ {
+  "name": "format2-service-status-widening-parameters",
+  "accept": false,
+  "payload": {
+   "format_version": 2,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.status",
+     "schema_version": 1,
+     "risk": "read-only",
+     "data_sensitivity": "operational",
+     "platforms": [
+      "linux",
+      "windows"
+     ],
+     "max_timeout_seconds": 10,
+     "max_output_bytes": 16384,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "service_name": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 128
+       },
+       "target_host": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "service_name"
+      ],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+,
+ {
+  "name": "format1-service-status",
+  "accept": false,
+  "payload": {
+   "format_version": 1,
+   "version": 8,
+   "issued_at": "2026-12-30T09:00:00Z",
+   "commands": [
+    {
+     "id": "service.status",
+     "risk": "read-only",
+     "platforms": [
+      "linux",
+      "windows"
+     ],
+     "max_timeout_seconds": 10,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "service_name": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 128
+       }
+      },
+      "required": [
+       "service_name"
+      ],
+      "additional_properties": false
+     }
+    }
+   ]
+  }
+ }
+
  ]
 }

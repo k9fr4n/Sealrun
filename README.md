@@ -150,7 +150,7 @@ format 2, policy version 2, heartbeat capabilities, common result
 envelope and ceilings) are frozen, and the first inventory commands
 build on them.
 
-Five commands exist today:
+Seven commands exist today:
 
 | Command | Kind | What it does |
 |---|---|---|
@@ -159,6 +159,8 @@ Five commands exist today:
 | `system.resources` | Read-only | Reports logical CPU count, CPU utilisation over a bounded sample window, load averages (Linux; `null`/`not_supported` on Windows), and memory and swap/pagefile numbers — partial results with exact unavailable reasons when a source cannot be read. See [`docs/command-contracts.md`](docs/command-contracts.md). |
 | `storage.volumes` | Read-only | Lists at most 256 volumes with opaque IDs, filesystem, capacity numbers, read-only flag and kind. Network and removable volumes are excluded by default, mount paths require a local policy opt-in, and there are no file names, no traversal and no mounting. |
 | `network.interfaces` | Read-only | Lists at most 128 of the machine's own network interfaces with opaque IDs, name, kind, state, canonical IP addresses, default gateways, configured DNS servers, MTU and byte counters. MAC addresses are off by default and require a raised local data ceiling; there is no scan, capture, ARP/route table, connection list, active DNS or shell. |
+| `service.list` | Read-only | Lists services by bare name with normalised state, start mode and native state token, filtered by state and paginated (at most 10000 collected). systemd `.service` units on Linux, `SERVICE_WIN32` services on Windows; no unit is ever started or stopped and no command line, account, environment, dependency, description or display name is read. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
+| `service.status` | Read-only | Reports one named service's state, start mode, native state, main PID, exit code and (Linux only) state-entry time, with pinned per-state null rules; a missing service is a successful `service: null` result. Same sources and limits as `service.list`. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 
 Packaging exists for both platforms: Linux `.deb`, `.rpm` and
 tarball artefacts (amd64/arm64) with systemd units and a narrow

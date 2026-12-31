@@ -75,8 +75,10 @@ type Contract struct {
 }
 
 // GatedField ties a boolean parameter that requests a sensitive field
-// to the local policy opt-in it needs. Sensitivity, when set, is the
-// level of the field itself, above that of its command.
+// to the local policy conditions it needs: a boolean opt-in, a data
+// sensitivity ceiling, or both. At least one of OptIn and Sensitivity
+// must be set. Sensitivity, when set, is the level of the field
+// itself, above that of its command.
 type GatedField struct {
 	Parameter   string
 	OptIn       string
@@ -148,7 +150,8 @@ func validateContract(c Contract) error {
 		}
 	}
 	for _, gate := range c.GatedFields {
-		if c.Parameters.Properties[gate.Parameter].Type != "boolean" || gate.OptIn == "" ||
+		if c.Parameters.Properties[gate.Parameter].Type != "boolean" ||
+			(gate.OptIn == "" && gate.Sensitivity == "") ||
 			(gate.Sensitivity != "" && SensitivityRank(gate.Sensitivity) == 0) {
 			return fmt.Errorf("invalid gated field")
 		}
@@ -311,7 +314,7 @@ func clonePointer[T any](p *T) *T {
 }
 
 var productionContracts = mustContracts(systemInfoContract(), serviceRestartContract(),
-	systemResourcesContract(), storageVolumesContract())
+	systemResourcesContract(), storageVolumesContract(), networkInterfacesContract())
 
 // ProductionContracts returns the commands compiled into the agent.
 func ProductionContracts() *Contracts { return productionContracts }

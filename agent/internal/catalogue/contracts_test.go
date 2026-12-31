@@ -44,7 +44,7 @@ func decodeCommands(t *testing.T, format int, commands ...map[string]any) (*Cata
 
 func TestProductionContractsExact(t *testing.T) {
 	contracts := ProductionContracts()
-	if got := contracts.IDs(); !reflect.DeepEqual(got, []string{"service.restart", "storage.volumes", "system.info", "system.resources"}) {
+	if got := contracts.IDs(); !reflect.DeepEqual(got, []string{"network.interfaces", "service.restart", "storage.volumes", "system.info", "system.resources"}) {
 		t.Fatalf("IDs = %v", got)
 	}
 	for _, tc := range []struct {
@@ -55,6 +55,7 @@ func TestProductionContractsExact(t *testing.T) {
 		{"service.restart", RiskSensitive, SensitivityOperational, "restart_service", 120, 16384, 60},
 		{"system.resources", RiskReadOnly, SensitivityOperational, "", 10, 16384, 10},
 		{"storage.volumes", RiskReadOnly, SensitivityOperational, "", 10, 65536, 30},
+		{"network.interfaces", RiskReadOnly, SensitivityOperational, "", 10, 65536, 30},
 	} {
 		c, ok := contracts.Lookup(tc.id)
 		if !ok || c.SchemaVersion != 1 || c.Risk != tc.risk || c.DataSensitivity != tc.data ||
@@ -105,6 +106,34 @@ func TestContractInvariants(t *testing.T) {
 	entry, _ := ProductionContracts().Lookup("system.info")
 	if _, err := NewContracts(entry, entry); err == nil {
 		t.Error("duplicate id accepted")
+	}
+}
+
+// A gated field needs at least one local condition: a boolean
+// opt-in, a sensitivity ceiling, or both. The sensitivity-only
+// form is the network.interfaces MAC gate.
+func TestGatedFieldValidation(t *testing.T) {
+	entry, _ := ProductionContracts().Lookup("storage.volumes")
+	entry.GatedFields = []GatedField{{Parameter: "include_mount_paths"}}
+	if _, err := NewContracts(entry); err == nil {
+		t.Error("gated field without any condition accepted")
+	}
+	entry.GatedFields = []GatedField{{Parameter: "include_mount_paths", Sensitivity: "secret"}}
+	if _, err := NewContracts(entry); err == nil {
+		t.Error("gated field with unknown sensitivity accepted")
+	}
+	entry.GatedFields = []GatedField{{Parameter: "include_mount_paths", Sensitivity: SensitivitySensitiveData}}
+	if _, err := NewContracts(entry); err != nil {
+		t.Errorf("sensitivity-only gated field refused: %v", err)
+	}
+	entry.GatedFields = []GatedField{{Parameter: "include_mount_paths", OptIn: "allow_mount_paths", Sensitivity: SensitivitySensitiveData}}
+	if _, err := NewContracts(entry); err != nil {
+		t.Errorf("opt-in plus sensitivity gated field refused: %v", err)
+	}
+	mac, ok := ProductionContracts().Lookup(NetworkInterfacesCommandID)
+	if !ok || len(mac.GatedFields) != 1 || mac.GatedFields[0].Parameter != "include_mac_address" ||
+		mac.GatedFields[0].OptIn != "" || mac.GatedFields[0].Sensitivity != SensitivitySensitiveData {
+		t.Errorf("MAC gate = %+v, want sensitivity-only on include_mac_address", mac.GatedFields)
 	}
 }
 

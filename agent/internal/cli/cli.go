@@ -28,6 +28,7 @@ import (
 
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
+	"github.com/k9fr4n/sealrun/agent/internal/commands/networkinterfaces"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/servicerestart"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/storagevolumes"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/systeminfo"
@@ -169,6 +170,9 @@ func registerCommands(reg *commands.Registry) error {
 		return err
 	}
 	if err := reg.Register(storagevolumes.New()); err != nil {
+		return err
+	}
+	if err := reg.Register(networkinterfaces.New()); err != nil {
 		return err
 	}
 	return reg.Register(servicerestart.New())

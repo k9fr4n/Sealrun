@@ -858,5 +858,293 @@
     ]
    }
   }
+,
+{
+ "name": "format2-network-interfaces",
+ "accept": true,
+ "payload": {
+  "format_version": 2,
+  "version": 8,
+  "issued_at": "2026-12-30T09:00:00Z",
+  "commands": [
+   {
+    "id": "network.interfaces",
+    "schema_version": 1,
+    "risk": "read-only",
+    "data_sensitivity": "operational",
+    "platforms": [
+     "linux",
+     "windows"
+    ],
+    "max_timeout_seconds": 10,
+    "max_output_bytes": 65536,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "include_mac_address": {
+       "type": "boolean"
+      },
+      "include_ip_addresses": {
+       "type": "boolean"
+      }
+     },
+     "required": [],
+     "additional_properties": false
+    }
+   }
+  ]
+ }
+},
+{
+ "name": "format2-network-tighter",
+ "accept": true,
+ "payload": {
+  "format_version": 2,
+  "version": 8,
+  "issued_at": "2026-12-30T09:00:00Z",
+  "commands": [
+   {
+    "id": "network.interfaces",
+    "schema_version": 1,
+    "risk": "read-only",
+    "data_sensitivity": "operational",
+    "platforms": [
+     "linux"
+    ],
+    "max_timeout_seconds": 5,
+    "max_output_bytes": 8192,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "include_mac_address": {
+       "type": "boolean"
+      },
+      "include_ip_addresses": {
+       "type": "boolean"
+      }
+     },
+     "required": [],
+     "additional_properties": false
+    }
+   }
+  ]
+ }
+},
+{
+ "name": "format2-network-widening-output",
+ "accept": false,
+ "payload": {
+  "format_version": 2,
+  "version": 8,
+  "issued_at": "2026-12-30T09:00:00Z",
+  "commands": [
+   {
+    "id": "network.interfaces",
+    "schema_version": 1,
+    "risk": "read-only",
+    "data_sensitivity": "operational",
+    "platforms": [
+     "linux",
+     "windows"
+    ],
+    "max_timeout_seconds": 10,
+    "max_output_bytes": 65537,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "include_mac_address": {
+       "type": "boolean"
+      },
+      "include_ip_addresses": {
+       "type": "boolean"
+      }
+     },
+     "required": [],
+     "additional_properties": false
+    }
+   }
+  ]
+ }
+},
+{
+ "name": "format2-network-widening-timeout",
+ "accept": false,
+ "payload": {
+  "format_version": 2,
+  "version": 8,
+  "issued_at": "2026-12-30T09:00:00Z",
+  "commands": [
+   {
+    "id": "network.interfaces",
+    "schema_version": 1,
+    "risk": "read-only",
+    "data_sensitivity": "operational",
+    "platforms": [
+     "linux",
+     "windows"
+    ],
+    "max_timeout_seconds": 11,
+    "max_output_bytes": 65536,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "include_mac_address": {
+       "type": "boolean"
+      },
+      "include_ip_addresses": {
+       "type": "boolean"
+      }
+     },
+     "required": [],
+     "additional_properties": false
+    }
+   }
+  ]
+ }
+},
+{
+ "name": "format2-network-widening-sensitivity",
+ "accept": false,
+ "payload": {
+  "format_version": 2,
+  "version": 8,
+  "issued_at": "2026-12-30T09:00:00Z",
+  "commands": [
+   {
+    "id": "network.interfaces",
+    "schema_version": 1,
+    "risk": "read-only",
+    "data_sensitivity": "public-machine",
+    "platforms": [
+     "linux",
+     "windows"
+    ],
+    "max_timeout_seconds": 10,
+    "max_output_bytes": 65536,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "include_mac_address": {
+       "type": "boolean"
+      },
+      "include_ip_addresses": {
+       "type": "boolean"
+      }
+     },
+     "required": [],
+     "additional_properties": false
+    }
+   }
+  ]
+ }
+},
+{
+ "name": "format2-network-widening-schema",
+ "accept": false,
+ "payload": {
+  "format_version": 2,
+  "version": 8,
+  "issued_at": "2026-12-30T09:00:00Z",
+  "commands": [
+   {
+    "id": "network.interfaces",
+    "schema_version": 2,
+    "risk": "read-only",
+    "data_sensitivity": "operational",
+    "platforms": [
+     "linux",
+     "windows"
+    ],
+    "max_timeout_seconds": 10,
+    "max_output_bytes": 65536,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "include_mac_address": {
+       "type": "boolean"
+      },
+      "include_ip_addresses": {
+       "type": "boolean"
+      }
+     },
+     "required": [],
+     "additional_properties": false
+    }
+   }
+  ]
+ }
+},
+{
+ "name": "format2-network-widening-parameters",
+ "accept": false,
+ "payload": {
+  "format_version": 2,
+  "version": 8,
+  "issued_at": "2026-12-30T09:00:00Z",
+  "commands": [
+   {
+    "id": "network.interfaces",
+    "schema_version": 1,
+    "risk": "read-only",
+    "data_sensitivity": "operational",
+    "platforms": [
+     "linux",
+     "windows"
+    ],
+    "max_timeout_seconds": 10,
+    "max_output_bytes": 65536,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "include_mac_address": {
+       "type": "boolean"
+      },
+      "include_ip_addresses": {
+       "type": "boolean"
+      },
+      "target_host": {
+       "type": "boolean"
+      }
+     },
+     "required": [],
+     "additional_properties": false
+    }
+   }
+  ]
+ }
+},
+{
+ "name": "format1-network-interfaces",
+ "accept": false,
+ "payload": {
+  "format_version": 1,
+  "version": 8,
+  "issued_at": "2026-12-30T09:00:00Z",
+  "commands": [
+   {
+    "id": "network.interfaces",
+    "platforms": [
+     "linux",
+     "windows"
+    ],
+    "risk": "read-only",
+    "max_timeout_seconds": 10,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "include_mac_address": {
+       "type": "boolean"
+      },
+      "include_ip_addresses": {
+       "type": "boolean"
+      }
+     },
+     "required": [],
+     "additional_properties": false
+    }
+   }
+  ]
+ }
+}
  ]
 }

@@ -1060,7 +1060,10 @@ func (p *Policy) EffectiveOutputCap(cmd catalogue.Command) int {
 }
 
 // GatedFieldsAllowed reports whether every gated field requested by
-// params has its local opt-in and is within the data ceiling.
+// params meets its local conditions: its boolean opt-in, when the
+// gate names one, and the data ceiling, when the gate names a
+// sensitivity level. A sensitivity-only gate (the MAC address of
+// network.interfaces) needs no boolean opt-in.
 func (p *Policy) GatedFieldsAllowed(gates []catalogue.GatedField, params []byte) bool {
 	if len(gates) == 0 {
 		return true
@@ -1073,7 +1076,8 @@ func (p *Policy) GatedFieldsAllowed(gates []catalogue.GatedField, params []byte)
 		if values[gate.Parameter] != true {
 			continue
 		}
-		if !p.DataOptIns().Allows(gate.OptIn) || (gate.Sensitivity != "" && !p.DataAllowed(gate.Sensitivity)) {
+		if (gate.OptIn != "" && !p.DataOptIns().Allows(gate.OptIn)) ||
+			(gate.Sensitivity != "" && !p.DataAllowed(gate.Sensitivity)) {
 			return false
 		}
 	}

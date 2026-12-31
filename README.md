@@ -1,8 +1,9 @@
 <p align="center">
-  <img src="docs/assets/sealrun-logo.png" alt="Sealrun logo" width="180">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sealrun-logo-dark.png">
+    <img src="docs/assets/sealrun-logo.png" alt="Sealrun logo" width="460">
+  </picture>
 </p>
-
-# Sealrun
 
 [![CI](https://github.com/k9fr4n/Sealrun/actions/workflows/ci.yml/badge.svg)](https://github.com/k9fr4n/Sealrun/actions/workflows/ci.yml) [![Licence](https://img.shields.io/badge/Licence-Apache--2.0-blue.svg)](LICENSE) [![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg)](go.mod)
 

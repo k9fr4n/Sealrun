@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("/usr/sbin/sshd\u0000-D\u0000")

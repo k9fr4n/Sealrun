@@ -5,8 +5,9 @@ package cli
 // os/exec and opens no listening socket. The read-only
 // service-inventory D-Bus client and SCM query bindings are
 // confined to the serviceinventory package (pinned tokens
-// below); every service-control token stays forbidden in
-// every agent package, serviceinventory included. The
+// below) and the process.list token lookup to the
+// processlist package; every service-control token stays
+// forbidden in every agent package, serviceinventory included. The
 // sensitive path reaches only the typed helper client
 // (helperclient/helperipc) and the servicerestart executor;
 // the privileged helper's backend package is never imported
@@ -131,6 +132,11 @@ func TestAgentBinaryPurity(t *testing.T) {
 				if tokenText == "advapi32" && rel == "agent/internal/winservice" {
 					continue
 				}
+				// The process.list token lookup binds the
+				// same library for read-only account queries.
+				if tokenText == "advapi32" && rel == "agent/internal/commands/processlist" {
+					continue
+				}
 				if rel != "agent/internal/commands/serviceinventory" {
 					t.Errorf("%s/%s contains read-only inventory token %q outside the serviceinventory package", rel, name, tokenText)
 				}
@@ -143,6 +149,7 @@ func TestAgentBinaryPurity(t *testing.T) {
 	// package is not).
 	for _, want := range []string{
 		purityModulePrefix + "agent/internal/cli",
+		purityModulePrefix + "agent/internal/commands/processlist",
 		purityModulePrefix + "agent/internal/commands/serviceinventory",
 		purityModulePrefix + "agent/internal/servicerestart",
 		purityModulePrefix + "agent/internal/helperclient",

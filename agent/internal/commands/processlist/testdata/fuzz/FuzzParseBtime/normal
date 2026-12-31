@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("cpu 1 2\nbtime 1798614900\n")

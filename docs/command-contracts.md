@@ -3,7 +3,7 @@
 The contracts every phase 4A command consumes. The binary implements
 `system.info`, `service.restart`, and the inventory commands
 `system.resources`, `storage.volumes`, `network.interfaces`,
-`service.list` and `service.status`; no
+`service.list`, `service.status` and `process.list`; no
 `operate` command exists outside test code.
 
 ## Three independent gates
@@ -29,8 +29,9 @@ and authorises nothing.
 | `network.interfaces` | 1 | `read-only` | `operational` | none | 10 s | 64 KiB | 30 s |
 | `service.list` | 1 | `read-only` | `operational` | none | 15 s | 128 KiB | 30 s |
 | `service.status` | 1 | `read-only` | `operational` | none | 10 s | 16 KiB | 10 s |
+| `process.list` | 1 | `read-only` | `sensitive-data` | none | 15 s | 128 KiB | 30 s |
 
-All seven run on Linux and Windows. Dispatch of `service.restart` stays
+All eight run on Linux and Windows. Dispatch of `service.restart` stays
 additionally bounded by the helper IPC deadline. The registry is
 compiled in and immutable.
 
@@ -116,7 +117,8 @@ existing capabilities are kept, plus `platform.linux` or
 `command.<id>.v<schema_version>` for each compiled command supported
 on the running platform — including `command.system.resources.v1`,
 `command.storage.volumes.v1`, `command.network.interfaces.v1`,
-`command.service.list.v1` and `command.service.status.v1` on
+`command.service.list.v1`, `command.service.status.v1` and
+`command.process.list.v1` on
 both platforms. Catalogue and
 policy do not change the list.
 Servers must ignore unknown capabilities. No hostname, address, OS
@@ -598,6 +600,192 @@ serialised `data` must fit the effective cap (128 KiB for list,
 does not fit is `output_too_large` with no items — JSON is never
 silently truncated and items are never dropped to make a page fit.
 
+### `process.list`
+
+A bounded, read-only view of the running process table on
+Linux and Windows, paginated over the whole table in a
+pinned order. Plainly: **no process is ever signalled,
+suspended or otherwise acted on; no executable path,
+working directory, environment variable, open file or
+handle, network connection, loaded module or library,
+memory map, thread list, window title, session identifier,
+or numeric UID/SID is ever read, returned, logged or
+audited, in any mode, under any policy opt-in**. There is
+no opt-in for those fields. Executable names alone disclose
+installed software and running workloads, owners disclose
+who is doing what, and command lines routinely contain
+tokens, passwords, file paths and business data, so the
+command is `sensitive-data`: a default local policy (data
+ceiling `operational`) refuses it outright with
+`policy_data_not_allowed`, a version 1 policy refuses it
+the same way (its defaults put the ceiling at
+`operational`), and a format 1 catalogue cannot declare it
+(`catalogue_invalid` — only `system.info` and
+`service.restart` are grandfathered). The command must be
+named exactly in `allowed_commands`, runs in the
+unprivileged agent, never contacts the helper, and needs no
+operator authorisation; one attached to the job is
+refused (`operator_authorisation_mismatch`). Audit entries
+carry the command, code, parameter names and the
+effective-parameter hash only — never a process name, owner
+or command line. Rate limit is 30 s refill, burst 5, plus
+the global read-only hourly cap, and at most one execution
+runs at a time.
+
+The opt-ins, in plain language: the base inventory needs
+the exact command allowance plus
+`data.max_sensitivity: sensitive-data`. Owner names
+additionally need `data.allow_process_owner: true`, and
+command lines additionally need
+`data.allow_process_command_line: true`. Asking for a field
+whose opt-in is off refuses the whole job
+(`policy_data_not_allowed` at pipeline step 12b) before any
+of that data is read — it is never silently dropped. With
+an include flag off, the field is `null` for every item
+with no `unavailable` entry and the backend does not read
+that data at all. **Command lines are returned verbatim
+with no redaction**: enabling
+`allow_process_command_line` means trusting every holder
+of the job-signing key with whatever operators put on
+command lines. Leave both opt-ins off unless a machine
+class genuinely needs them; owner data reveals user
+activity patterns on workstations.
+
+#### `process.list` parameters
+
+| Parameter | Default | Range / vocabulary |
+|---|---|---|
+| `limit` | `100` | integer 1..500; floats, strings, zero, negatives and values above 500 are `parameters_invalid` |
+| `cursor` | `""` (absent) | opaque string of at most 512 characters minted by a previous `process.list` page with the same effective `sort`, `include_owner` and `include_command_line`; a cursor from another command, sort or include flags, malformed or tampered, is `parameters_invalid`. `null` is not accepted in schema 1 (write `""` or omit the parameter) — the merged `service.list` precedent, because the schema subset rejects nulls |
+| `sort` | `"pid"` | one of `pid`, `memory_desc`, `cpu_desc`; anything else is `parameters_invalid` |
+| `include_owner` | `false` | boolean; non-boolean values are `parameters_invalid`, with no coercion |
+| `include_command_line` | `false` | boolean; same strictness |
+
+No other parameter exists: no PID filter, name pattern,
+owner filter, minimum-memory threshold or session
+selector. The server receives pages of the whole table and
+filters itself; the agent offers no query language over
+process data. Sorting is total and deterministic: `pid`
+ascending; `memory_desc` descending `resident_bytes` with
+nulls last, ties by ascending pid; `cpu_desc` descending
+`cpu_time_ms` with nulls last, ties by ascending pid. The
+cursor encodes the last returned sort key plus pid, bound
+to the command, schema version, sort and include flags. It
+is a position in a live table, not a snapshot: processes
+starting or exiting between pages, and counters moving
+under the descending sorts, can duplicate or omit entries
+across pages; `sort: pid` is the stable choice for a walk.
+Page size may change between pages.
+
+#### `process.list` result
+
+The envelope plus `items` and `page`. Each item has
+exactly eleven fields:
+
+| Field | Type | Semantics |
+|---|---|---|
+| `pid` | integer > 0 | PID 0 (Linux swapper, Windows System Idle Process) is excluded from the inventory entirely. |
+| `parent_pid` | integer > 0 or `null` | `null` when the recorded parent is PID 0 or the platform reports none. A parent that has exited but whose PID is still recorded is reported as recorded; liveness is not verified. No ancestry walk exists in schema 1. |
+| `name` | string 1..256 chars | Executable base name only, never a path. Linux: the `comm` value from `/proc/<pid>/stat` (the kernel truncates it to 15 visible characters; a longer name is never reconstructed from the command line). Windows: `szExeFile` from the snapshot. Control characters are replaced with `?`; a name empty after sanitisation becomes `unknown` with `{field: "items.name", reason: "invalid_source_data"}`; over 256 characters it is truncated on a character boundary with `{field: "items.name", reason: "truncated"}`. |
+| `state` | `running` / `sleeping` / `stopped` / `zombie` / `unknown` | Linux from the `stat` state character, exhaustive: `R` → `running`; `S`, `I` → `sleeping`; `T`, `t` → `stopped`; `Z` → `zombie`; `D`, `X`, `x`, `K`, `W`, `P` and anything else → `unknown` (uninterruptible sleep and exiting have no honest equivalent here). Windows exposes no per-process state through the snapshot, so every enumerated process is `running`; suspended processes are not distinguished in v1. |
+| `started_at` | RFC 3339 UTC or `null` | Linux: `/proc/stat` `btime` plus the `starttime` tick offset. Windows: creation time from `GetProcessTimes`. Tick-rate degradation below. |
+| `resident_bytes` | integer ≥ 0 or `null` | Linux: `VmRSS` from `/proc/<pid>/status`, converted from kibibytes. Windows: working-set size. A Linux kernel thread has no `VmRSS` line: `null` with no entry, because "no resident user memory" is known. |
+| `virtual_bytes` | integer ≥ 0 or `null` | Linux: `VmSize` from status. Windows: virtual size from the native process virtual-memory counters query (`NtQueryInformationProcess` VM counters). Same null rules as `resident_bytes`. |
+| `cpu_time_ms` | integer ≥ 0 or `null` | Cumulative user plus system CPU time since process start, as a counter (never a percentage; rates need two authorised snapshots). Linux: `utime` + `stime` ticks. Windows: kernel plus user `GetProcessTimes`, converted from 100-nanosecond units truncated toward zero. |
+| `owner` | string ≤ 256 chars or `null` | `null` with no entry when not requested (the backend reads no owner data then). When requested and opted in: Linux resolves the effective UID from status against a bounded parse of `/etc/passwd`; Windows opens the process token and resolves the account with `LookupAccountSid`, formatted `DOMAIN\user` or bare `user`. An unresolvable UID/SID is `null` with aggregated `source_unavailable`; the numeric UID and SID string are never emitted as fallback. |
+| `command_line` | string ≤ 1024 chars or `null` | `null` with no entry when not requested (nothing is read then). When requested and opted in: Linux reads `/proc/<pid>/cmdline` under an 8192-byte cap and joins NUL-separated arguments with single spaces; an empty command line (kernel thread) is the known empty string. Windows uses the native command-line query class under the same byte cap; where that class is unsupported the field is `null` with aggregated `not_supported` — process memory is never walked instead. Control characters other than space are replaced with `?`; the value is otherwise verbatim, with no redaction. |
+| `command_line_truncated` | boolean | True exactly when a returned `command_line` was cut to fit 1024 characters or the 8192-byte source cap; false when the line is complete, empty, or `null`. Truncation also sets `partial: true` with `{field: "items.command_line", reason: "truncated"}`. |
+
+Example:
+
+```json
+{
+  "schema_version": 1,
+  "collected_at": "2026-12-30T18:00:00Z",
+  "partial": false,
+  "unavailable": [],
+  "items": [
+    {
+      "pid": 1234,
+      "parent_pid": 1,
+      "name": "sshd",
+      "state": "sleeping",
+      "started_at": "2026-12-30T08:15:00Z",
+      "resident_bytes": 12582912,
+      "virtual_bytes": 167772160,
+      "cpu_time_ms": 45230,
+      "owner": null,
+      "command_line": null,
+      "command_line_truncated": false
+    }
+  ],
+  "page": { "limit": 100, "returned": 1, "next_cursor": null, "truncated": false }
+}
+```
+
+Partial honesty: the identity read differs by platform.
+On Linux the identity (name, parent, state) comes from
+`/proc/<pid>/stat` itself, so a process that exits — or
+cannot be read, or is malformed — between enumeration and
+that read is omitted with one aggregated
+`{field: "items", reason: ...}` entry (`source_unavailable`
+for a vanished process, `permission_denied` for a
+permission failure, `invalid_source_data` for malformed
+source data). On Windows the snapshot has already captured
+pid, parent and name, so a process that exits or cannot be
+opened (including an exited PID) is retained as a degraded
+row: the snapshot fields stand and every handle-derived
+field is `null` with its aggregated `items.<field>` entry,
+so `partial: true`. Per-field read failures on either
+platform degrade only their fields to `null` with an
+aggregated `items.<field>` entry. At most 32768 processes are
+collected: beyond that the result is `partial: true` with
+`{field: "items", reason: "truncated"}` over the
+deterministically collected subset. Wholesale source
+failure (the process table cannot be enumerated at all) is
+`execution_failed` with `data: null`, and deadline expiry
+is `execution_timeout`; neither returns partial JSON, and
+an empty list is never fabricated on failure. The
+serialised `data` must fit the effective cap (128 KiB,
+tightened by catalogue and policy); a page that does not
+fit is `output_too_large` with no items — the server
+retries with a smaller `limit`, especially with owners or
+command lines included, and items are never dropped to
+make a page fit.
+
+Tick rates on Linux: `started_at` and `cpu_time_ms` need
+the kernel clock-tick rate. The pure-standard-library
+build exposes no sysconf-style rate query on its supported
+architectures, and assuming a rate (such as 100 Hz) is
+forbidden, so on Linux both fields degrade to `null` with
+aggregated `{reason: "not_supported"}` entries in this
+build; the conversions are exercised in tests with an
+injected rate. Windows needs no rate.
+
+Platform sources (pinned): Linux enumerates numeric
+`/proc` entries and reads only `stat` and `status` per
+process, plus `cmdline` when command lines are requested
+and opted in, `/proc/stat` once for `btime`, and
+`/etc/passwd` (4 MiB cap, parsed once) only when owners are
+requested and opted in; `stat` and `status` are bounded
+(64 KiB / 256 KiB) limit-reader reads parsed by
+last-`)` comm cutting, split-and-count-checked fields and
+exact key prefixes. `hidepid`/`ptrace_scope` restrictions
+surface as missing entries or permission-degraded fields;
+a `hidepid=2` host shows the agent a subset of the table.
+Windows enumerates a Toolhelp32 process snapshot
+(pid, parent, base name) and opens each process with
+`PROCESS_QUERY_LIMITED_INFORMATION` only — never a
+broader mask, never a memory read: `GetProcessTimes` for
+creation and CPU counters, `GetProcessMemoryInfo` for the
+working set, the native VM-counters query for virtual
+size, the token only when owners are requested and opted
+in, and the native command-line query class only when
+command lines are requested and opted in. Handles are
+closed on every path; no privilege is enabled. Protected
+processes and other users' processes degrade per field
+under the partial rules.
+
 ### Platform sources and matrix
 
 | Topic | Linux | Windows |
@@ -617,6 +805,7 @@ silently truncated and items are never dropped to make a page fit.
 | Interface counters / MTU | MTU from `net.Interface`; counters from `/sys/class/net/<name>/statistics/{rx,tx}_bytes`, strict unsigned decimal parsers; missing/unreadable degrades per field (`permission_denied` vs `source_unavailable`) | MTU from the adapter record; counters from `GetIfEntry2` (`MIB_IF_ROW2` InOctets/OutOctets, by interface LUID) with the struct pinned by size/offset assertions for amd64/arm64; a failed call degrades counters to `source_unavailable`, never fails the item. No ARP (`GetIpNetTable`), forward-table, TCP/UDP-table or WLAN API is referenced (proven by a symbol test); no cgo, WMI or PowerShell |
 | Service enumeration (`service.list` / `service.status`) | System bus `/run/dbus/system_bus_socket` (AUTH EXTERNAL, Hello), standard-library D-Bus wire client with a 16 MiB message cap enforced before allocation. List calls `Manager.ListUnits` + `Manager.ListUnitFiles` joined on the bare `.service` name (descriptions parsed and discarded); status calls `Manager.GetUnit` then `Properties.Get` for `ActiveState`, `SubState`, `UnitFileState`, `MainPID`, `ExecMainStatus`, `ActiveEnterTimestamp`, `InactiveEnterTimestamp` only. No other method is ever called | SCM opened with `SC_MANAGER_CONNECT \| SC_MANAGER_ENUMERATE_SERVICE` only; `EnumServicesStatusEx` restricted to `SERVICE_WIN32` + `SERVICE_STATE_ALL` with a buffer grown under a 4 MiB ceiling (buffer treated as untrusted: counts and pointers bounds-checked, display names validated for position and discarded). Each service is opened with `SERVICE_QUERY_STATUS \| SERVICE_QUERY_CONFIG` only, read via `QueryServiceStatusEx` + `QueryServiceConfig` plus a best-effort `QueryServiceConfig2` delayed-auto-start query; handles closed on every path, deadline checked between services. No start/stop/configure access is ever requested |
 | Service coverage limits | `.service` units only; at most 10000 collected entries | `SERVICE_WIN32` only (no drivers in schema 1); at most 10000 collected entries; `state_since` always `null`/`not_supported` |
+| Process enumeration (`process.list`) | Numeric `/proc` entries; per process `stat` (identity, state, CPU ticks, start ticks) + `status` (`VmRSS`, `VmSize`, effective `Uid`) only, plus `cmdline` (8192-byte cap) only when requested and opted in; `/proc/stat` `btime` once; `/etc/passwd` (4 MiB, once) only when owners are requested and opted in. Tick-derived fields degrade `not_supported` (no pure-stdlib tick rate; see the command section) | Toolhelp32 snapshot (`TH32CS_SNAPPROCESS`, pid/parent/base name), then per process `PROCESS_QUERY_LIMITED_INFORMATION` only: `GetProcessTimes`, `GetProcessMemoryInfo` (working set), native VM-counters query (virtual size), token + `LookupAccountSid` only when owners are requested and opted in, native command-line query class (8192-byte cap; `not_supported` where unavailable) only when requested and opted in. No broader access mask, no target-memory read, no privilege |
 
 Linux text sources are read unprivileged with size caps (256 KiB for
 `/proc` files) and strict parsers: non-UTF8 or control bytes, overflow
@@ -739,6 +928,30 @@ Format 1 catalogues cannot declare these commands
 }
 ```
 
+```json
+{
+  "id": "process.list",
+  "schema_version": 1,
+  "risk": "read-only",
+  "data_sensitivity": "sensitive-data",
+  "platforms": ["linux", "windows"],
+  "max_timeout_seconds": 15,
+  "max_output_bytes": 131072,
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+      "cursor": {"type": "string", "max_length": 512},
+      "sort": {"type": "string", "enum": ["pid", "memory_desc", "cpu_desc"]},
+      "include_owner": {"type": "boolean"},
+      "include_command_line": {"type": "boolean"}
+    },
+    "required": [],
+    "additional_properties": false
+  }
+}
+```
+
 ```yaml
 version: 2
 mode: read-only
@@ -753,13 +966,40 @@ data:
   allow_mount_paths: false   # true also allows include_mount_paths requests
 ```
 
+A machine that allows the base process inventory (both
+opt-ins still off), and the same machine additionally
+opting into owners:
+
+```yaml
+version: 2
+mode: read-only
+allowed_commands:
+  - process.list
+data:
+  max_sensitivity: sensitive-data
+  allow_process_owner: false
+  allow_process_command_line: false
+```
+
+```yaml
+version: 2
+mode: read-only
+allowed_commands:
+  - process.list
+data:
+  max_sensitivity: sensitive-data
+  allow_process_owner: true      # owners only; command lines stay withheld
+  allow_process_command_line: false
+```
+
 A catalogue may only tighten these declarations (smaller timeout or
 output cap, fewer platforms); anything wider is `catalogue_invalid`.
 Conformance vectors are in
 [`spec/contracts/`](../spec/contracts/) (`resources-vectors.json`,
 `volumes-vectors.json`, `interfaces-vectors.json`, plus the
 catalogue, policy, pipeline and capability vectors — including the
-`service.list` / `service.status` catalogue and capability vectors).
+`service.list` / `service.status` catalogue and capability vectors,
+plus the `process.list` catalogue and capability vectors).
 
 ## Compatibility and rollout order
 

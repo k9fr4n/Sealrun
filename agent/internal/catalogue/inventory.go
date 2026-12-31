@@ -10,6 +10,7 @@ const (
 	NetworkInterfacesCommandID = "network.interfaces"
 	ServiceListCommandID       = "service.list"
 	ServiceStatusCommandID     = "service.status"
+	ProcessListCommandID       = "process.list"
 )
 
 func systemResourcesContract() Contract {
@@ -120,6 +121,46 @@ func serviceListContract() Contract {
 			"state":  json.RawMessage(`"all"`),
 			"limit":  json.RawMessage(`100`),
 			"cursor": json.RawMessage(`""`),
+		},
+	}
+}
+
+func processListContract() Contract {
+	minimum, maximum := 1.0, 500.0
+	maxCursorLength := 512
+	return Contract{
+		ID:                  ProcessListCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskReadOnly,
+		DataSensitivity:     SensitivitySensitiveData,
+		Platforms:           []string{"linux", "windows"},
+		TimeoutCapSeconds:   15,
+		OutputCapBytes:      131072,
+		RateIntervalSeconds: 30,
+		Parameters: Schema{
+			Type: "object",
+			Properties: map[string]Property{
+				"limit":  {Type: "integer", Minimum: &minimum, Maximum: &maximum},
+				"cursor": {Type: "string", MaxLength: &maxCursorLength},
+				"sort": {Type: "string", Enum: []json.RawMessage{
+					json.RawMessage(`"pid"`), json.RawMessage(`"memory_desc"`),
+					json.RawMessage(`"cpu_desc"`),
+				}},
+				"include_owner":        {Type: "boolean"},
+				"include_command_line": {Type: "boolean"},
+			},
+			Required: []string{},
+		},
+		GatedFields: []GatedField{
+			{Parameter: "include_owner", OptIn: "allow_process_owner"},
+			{Parameter: "include_command_line", OptIn: "allow_process_command_line"},
+		},
+		Defaults: map[string]json.RawMessage{
+			"limit":                json.RawMessage(`100`),
+			"cursor":               json.RawMessage(`""`),
+			"sort":                 json.RawMessage(`"pid"`),
+			"include_owner":        json.RawMessage(`false`),
+			"include_command_line": json.RawMessage(`false`),
 		},
 	}
 }

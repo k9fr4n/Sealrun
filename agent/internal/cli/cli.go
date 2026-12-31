@@ -36,6 +36,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/commands/storagevolumes"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/systeminfo"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/systemresources"
+	"github.com/k9fr4n/sealrun/agent/internal/commands/updatespending"
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/runner"
 )
@@ -191,6 +192,9 @@ func registerCommands(reg *commands.Registry) error {
 		return err
 	}
 	if err := reg.Register(softwareinventory.New()); err != nil {
+		return err
+	}
+	if err := reg.Register(updatespending.New()); err != nil {
 		return err
 	}
 	return reg.Register(servicerestart.New())

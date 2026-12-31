@@ -59,6 +59,16 @@ func TestAgentBinaryPurity(t *testing.T) {
 		"net.Listen",
 		"ListenUnix",
 		"org/" + "exec",
+		// Update-mutation entry points are forbidden in
+		// every agent package, updatespending included: the
+		// pending search is the only update operation the
+		// agent may perform.
+		"CreateUpdateDownloader",
+		"CreateUpdateInstaller",
+		"BeginDownload",
+		"BeginInstall",
+		"AcceptEula",
+		"CopyFromCache",
 	}
 	// Read-only inventory tokens are allowed only inside the
 	// serviceinventory package: the pinned system-bus socket,
@@ -69,6 +79,7 @@ func TestAgentBinaryPurity(t *testing.T) {
 		"OpenServiceW",
 		"system_bus_socket",
 		"advapi32",
+		"ole32",
 	}
 	for len(queue) > 0 {
 		path := queue[0]
@@ -143,6 +154,11 @@ func TestAgentBinaryPurity(t *testing.T) {
 				if tokenText == "advapi32" && rel == "agent/internal/commands/softwareinventory" {
 					continue
 				}
+				// The updates.pending search binds both
+				// libraries for read-only queries only.
+				if (tokenText == "advapi32" || tokenText == "ole32") && rel == "agent/internal/commands/updatespending" {
+					continue
+				}
 				if rel != "agent/internal/commands/serviceinventory" {
 					t.Errorf("%s/%s contains read-only inventory token %q outside the serviceinventory package", rel, name, tokenText)
 				}
@@ -158,6 +174,7 @@ func TestAgentBinaryPurity(t *testing.T) {
 		purityModulePrefix + "agent/internal/commands/processlist",
 		purityModulePrefix + "agent/internal/commands/serviceinventory",
 		purityModulePrefix + "agent/internal/commands/softwareinventory",
+		purityModulePrefix + "agent/internal/commands/updatespending",
 		purityModulePrefix + "agent/internal/servicerestart",
 		purityModulePrefix + "agent/internal/helperclient",
 		purityModulePrefix + "agent/internal/helperipc",

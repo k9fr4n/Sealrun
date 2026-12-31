@@ -150,7 +150,7 @@ format 2, policy version 2, heartbeat capabilities, common result
 envelope and ceilings) are frozen, and the first inventory commands
 build on them.
 
-Nine commands exist today:
+Ten commands exist today:
 
 | Command | Kind | What it does |
 |---|---|---|
@@ -163,6 +163,7 @@ Nine commands exist today:
 | `service.status` | Read-only | Reports one named service's state, start mode, native state, main PID, exit code and (Linux only) state-entry time, with pinned per-state null rules; a missing service is a successful `service: null` result. Same sources and limits as `service.list`. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 | `process.list` | Read-only | Lists the process table (pid, parent, base name, state, start time, resident/virtual bytes, cumulative CPU counter) in three pinned sort orders with cursor pagination. Sensitive-data classification: refused by default policies, and owner names and command lines each need a separate local opt-in on top of the request. No process is ever signalled and no path, environment, connection, module or numeric owner identifier is read. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 | `software.inventory` | Read-only | Lists machine-wide registered software (both Windows registry views; installed dpkg packages on Linux) deduplicated and paginated. Sensitive-data classification: refused by default policies, install paths need a separate local opt-in, and RPM databases are reported unavailable rather than read without a standard-library reader. No uninstall commands, product codes, subkey names or maintainer addresses are read. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
+| `updates.pending` | Read-only | Reports updates the machine already knows are pending (offline Windows Update search; apt candidates strictly newer than dpkg-installed versions by Debian comparison), with category/severity, cache age and reboot state. Operational classification with no gated fields; dnf is honestly unavailable (no standard-library rpmdb reader) and apt pending means cache-state pending, not installability. Nothing is refreshed, downloaded or installed. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 
 Packaging exists for both platforms: Linux `.deb`, `.rpm` and
 tarball artefacts (amd64/arm64) with systemd units and a narrow

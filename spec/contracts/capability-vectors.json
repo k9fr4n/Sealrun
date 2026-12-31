@@ -41,6 +41,10 @@
     "software.inventory": [
      "linux",
      "windows"
+    ],
+    "updates.pending": [
+     "linux",
+     "windows"
     ]
    },
    "capabilities": [
@@ -54,6 +58,7 @@
     "command.storage.volumes.v1",
     "command.system.info.v1",
     "command.system.resources.v1",
+    "command.updates.pending.v1",
     "heartbeat.v1",
     "platform.linux",
     "renewal.v1",
@@ -102,6 +107,10 @@
     "software.inventory": [
      "linux",
      "windows"
+    ],
+    "updates.pending": [
+     "linux",
+     "windows"
     ]
    },
    "capabilities": [
@@ -115,6 +124,7 @@
     "command.storage.volumes.v1",
     "command.system.info.v1",
     "command.system.resources.v1",
+    "command.updates.pending.v1",
     "heartbeat.v1",
     "platform.windows",
     "renewal.v1",

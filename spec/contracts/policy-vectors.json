@@ -40,6 +40,26 @@
    "name": "duplicate-check-type",
    "accept": false,
    "yaml": "version: 2\nmode: read-only\nallowed_commands: []\nchecks:\n  allowed_types: [service_state, service_state]\n"
+  },
+  {
+   "name": "v2-inventory-allowlist",
+   "accept": true,
+   "yaml": "version: 2\nmode: read-only\nallowed_commands: [system.resources, storage.volumes]\n"
+  },
+  {
+   "name": "v2-inventory-public-ceiling",
+   "accept": true,
+   "yaml": "version: 2\nmode: read-only\nallowed_commands: [system.resources, storage.volumes]\ndata:\n  max_sensitivity: public-machine\n"
+  },
+  {
+   "name": "v2-inventory-mount-paths-opt-in",
+   "accept": true,
+   "yaml": "version: 2\nmode: read-only\nallowed_commands: [storage.volumes]\ndata:\n  allow_mount_paths: true\n"
+  },
+  {
+   "name": "v2-unknown-mount-opt-in",
+   "accept": false,
+   "yaml": "version: 2\nmode: read-only\nallowed_commands: [storage.volumes]\ndata:\n  allow_mount_path: true\n"
   }
  ]
 }

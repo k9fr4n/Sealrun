@@ -29,7 +29,9 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/servicerestart"
+	"github.com/k9fr4n/sealrun/agent/internal/commands/storagevolumes"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/systeminfo"
+	"github.com/k9fr4n/sealrun/agent/internal/commands/systemresources"
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/runner"
 )
@@ -161,6 +163,12 @@ func run(args []string, stdout, stderr io.Writer, goos, goarch string) int {
 // through the step-21 executor in managed serve wiring.
 func registerCommands(reg *commands.Registry) error {
 	if err := reg.Register(systeminfo.New()); err != nil {
+		return err
+	}
+	if err := reg.Register(systemresources.New()); err != nil {
+		return err
+	}
+	if err := reg.Register(storagevolumes.New()); err != nil {
 		return err
 	}
 	return reg.Register(servicerestart.New())

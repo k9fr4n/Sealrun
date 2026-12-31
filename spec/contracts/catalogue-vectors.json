@@ -475,6 +475,388 @@
      }
     ]
    }
+  },
+  {
+   "name": "format2-inventory-commands",
+   "accept": true,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.resources",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "operational",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 10,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "sample_window_ms": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 1000
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     },
+     {
+      "id": "storage.volumes",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "operational",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 10,
+      "max_output_bytes": 65536,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_mount_paths": {
+         "type": "boolean"
+        },
+        "include_network_volumes": {
+         "type": "boolean"
+        },
+        "include_removable_volumes": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "format2-resources-tighter",
+   "accept": true,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.resources",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "operational",
+      "platforms": [
+       "linux"
+      ],
+      "max_timeout_seconds": 5,
+      "max_output_bytes": 4096,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "sample_window_ms": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 1000
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "format1-system-resources",
+   "accept": false,
+   "payload": {
+    "format_version": 1,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.resources",
+      "risk": "read-only",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 10,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "sample_window_ms": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 1000
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "format1-storage-volumes",
+   "accept": false,
+   "payload": {
+    "format_version": 1,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "storage.volumes",
+      "risk": "read-only",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 10,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_mount_paths": {
+         "type": "boolean"
+        },
+        "include_network_volumes": {
+         "type": "boolean"
+        },
+        "include_removable_volumes": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "widen-resources-timeout",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.resources",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "operational",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 11,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "sample_window_ms": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 1000
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "widen-resources-parameters",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.resources",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "operational",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 10,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "sample_window_ms": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 1001
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "widen-resources-sensitivity",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "system.resources",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "public-machine",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 10,
+      "max_output_bytes": 16384,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "sample_window_ms": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 1000
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "widen-volumes-output",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "storage.volumes",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "operational",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 10,
+      "max_output_bytes": 65537,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_mount_paths": {
+         "type": "boolean"
+        },
+        "include_network_volumes": {
+         "type": "boolean"
+        },
+        "include_removable_volumes": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "widen-volumes-parameters",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "storage.volumes",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "operational",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 10,
+      "max_output_bytes": 65536,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_mount_paths": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "widen-volumes-platform",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "storage.volumes",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "operational",
+      "platforms": [
+       "linux",
+       "windows",
+       "darwin"
+      ],
+      "max_timeout_seconds": 10,
+      "max_output_bytes": 65536,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_mount_paths": {
+         "type": "boolean"
+        },
+        "include_network_volumes": {
+         "type": "boolean"
+        },
+        "include_removable_volumes": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
   }
  ]
 }

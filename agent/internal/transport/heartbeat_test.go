@@ -99,7 +99,9 @@ func TestHeartbeatPayloadGoldenFields(t *testing.T) {
 	wantCaps := []any{
 		"arch." + runtime.GOARCH,
 		"command.service.restart.v1",
+		"command.storage.volumes.v1",
 		"command.system.info.v1",
+		"command.system.resources.v1",
 		"heartbeat.v1",
 		"platform." + runtime.GOOS,
 		"renewal.v1",

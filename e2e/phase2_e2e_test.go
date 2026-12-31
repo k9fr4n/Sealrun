@@ -262,8 +262,9 @@ func TestPhase2ReferenceServer(t *testing.T) {
 		}
 	})
 
-	// Scenario 1: invented command (compiled nowhere, declared
-	// nowhere), correctly job-signed.
+	// Scenario 1: command declared nowhere in the catalogue,
+	// correctly job-signed. The catalogue check fires before the
+	// implementation check, whether or not the binary implements it.
 	t.Run("scenario01_invented_command", func(t *testing.T) {
 		t.Parallel()
 		srv := newRefServer(t)
@@ -948,15 +949,15 @@ func TestPhase2ReferenceServer(t *testing.T) {
 		srv := newRefServer(t)
 		cat := makeP2Catalogue(t, srv, 1, []catalogueCommandEntry{
 			commandEntry("system.info", "read-only", 30),
-			commandEntry("storage.volumes", "read-only", 60),
+			commandEntry("test.volumes", "read-only", 60),
 		})
-		ag := p2Baseline(t, srv, cat, "read-only", []string{"system.info", "storage.volumes"})
-		payload, spec := buildJobPayload(t, p2JobSpec{MachineID: ag.machineID, CommandID: "storage.volumes"})
+		ag := p2Baseline(t, srv, cat, "read-only", []string{"system.info", "test.volumes"})
+		payload, spec := buildJobPayload(t, p2JobSpec{MachineID: ag.machineID, CommandID: "test.volumes"})
 		p2ServeBadJob(t, ag, signJob(t, srv, payload))
 		found := p2WaitAudit(t, ag, "command_not_implemented delivery", func(e auditEntryBody) bool {
 			return e.ReasonCode == "command_not_implemented" && e.JobID == spec.JobID
 		})
-		p2AssertDelivery(t, found[0], "command_not_implemented", spec.JobID, "storage.volumes", srv.jobKeyID, 1, p2EmptyParamsHash())
+		p2AssertDelivery(t, found[0], "command_not_implemented", spec.JobID, "test.volumes", srv.jobKeyID, 1, p2EmptyParamsHash())
 		p2ClearAndNextPoll(t, ag)
 		if n := len(auditMatching(ag.auditEntries(), func(e auditEntryBody) bool { return e.JobID == spec.JobID })); n != 1 {
 			t.Errorf("%s: delivery entries = %d, want exactly 1", t.Name(), n)

@@ -145,12 +145,19 @@ Sealrun is early, and deliberately serious about being early. Phases
   and the production security test suites summarised in the table at
   the end of this README.
 
-Exactly two commands exist today:
+Phase 4A has started: its contracts (compiled registry, catalogue
+format 2, policy version 2, heartbeat capabilities, common result
+envelope and ceilings) are frozen, and the first inventory commands
+build on them.
+
+Four commands exist today:
 
 | Command | Kind | What it does |
 |---|---|---|
 | `system.info` | Read-only | Reports hostname, operating system and version, architecture, kernel version, agent version, uptime and boot time. Runs standalone with `sealrun run` and as a managed job. |
 | `service.restart` | Sensitive | Restarts one named operating-system service through the privileged helper. In managed mode only, and only when all four conditions hold: the signed catalogue declares it in its exact compiled-in shape, local policy is in `operate` mode and names that exact service, a fresh single-use operator authorisation bound to the job is present, and the helper's own allowlist and re-verification agree. |
+| `system.resources` | Read-only | Reports logical CPU count, CPU utilisation over a bounded sample window, load averages (Linux; `null`/`not_supported` on Windows), and memory and swap/pagefile numbers — partial results with exact unavailable reasons when a source cannot be read. See [`docs/command-contracts.md`](docs/command-contracts.md). |
+| `storage.volumes` | Read-only | Lists at most 256 volumes with opaque IDs, filesystem, capacity numbers, read-only flag and kind. Network and removable volumes are excluded by default, mount paths require a local policy opt-in, and there are no file names, no traversal and no mounting. |
 
 Packaging exists for both platforms: Linux `.deb`, `.rpm` and
 tarball artefacts (amd64/arm64) with systemd units and a narrow

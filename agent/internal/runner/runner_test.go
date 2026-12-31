@@ -557,8 +557,8 @@ func tamperSignature(t *testing.T, path string) {
 
 func TestPipelineShortCircuits(t *testing.T) {
 	bothPlatforms := `["linux","windows"]`
-	storageBoth := commandRaw("storage.volumes", bothPlatforms, "read-only", 30, emptySchemaRaw)
-	storageDarwin := commandRaw("storage.volumes", `["darwin"]`, "read-only", 30, emptySchemaRaw)
+	storageBoth := commandRaw("test.volumes", bothPlatforms, "read-only", 30, emptySchemaRaw)
+	storageDarwin := commandRaw("test.volumes", `["darwin"]`, "read-only", 30, emptySchemaRaw)
 	runtimePlatform := fmt.Sprintf(`["%s"]`, runtime.GOOS)
 
 	cases := []struct {
@@ -651,7 +651,7 @@ func TestPipelineShortCircuits(t *testing.T) {
 			setup: func(t *testing.T, f *fixture) {
 				f.writeTrustValid(t)
 				f.writeCatalogue(t, 1, "["+storageBoth+"]", f.priv)
-				f.writePolicy(t, policyYAML([]string{"storage.volumes"}, 1, 30, 300, 1048576))
+				f.writePolicy(t, policyYAML([]string{"test.volumes"}, 1, 30, 300, 1048576))
 			},
 			runID: "system.info", code: rejection.CodeCommandNotInCatalogue,
 		},
@@ -659,19 +659,19 @@ func TestPipelineShortCircuits(t *testing.T) {
 			name: "not implemented",
 			setup: func(t *testing.T, f *fixture) {
 				f.writeTrustValid(t)
-				f.writeCatalogue(t, 1, "["+commandRaw("storage.volumes", runtimePlatform, "read-only", 30, emptySchemaRaw)+"]", f.priv)
-				f.writePolicy(t, policyYAML([]string{"storage.volumes"}, 1, 30, 300, 1048576))
+				f.writeCatalogue(t, 1, "["+commandRaw("test.volumes", runtimePlatform, "read-only", 30, emptySchemaRaw)+"]", f.priv)
+				f.writePolicy(t, policyYAML([]string{"test.volumes"}, 1, 30, 300, 1048576))
 			},
-			runID: "storage.volumes", code: rejection.CodeCommandNotImplemented,
+			runID: "test.volumes", code: rejection.CodeCommandNotImplemented,
 		},
 		{
 			name: "not implemented before platform",
 			setup: func(t *testing.T, f *fixture) {
 				f.writeTrustValid(t)
 				f.writeCatalogue(t, 1, "["+storageDarwin+"]", f.priv)
-				f.writePolicy(t, policyYAML([]string{"storage.volumes"}, 1, 30, 300, 1048576))
+				f.writePolicy(t, policyYAML([]string{"test.volumes"}, 1, 30, 300, 1048576))
 			},
-			runID: "storage.volumes", code: rejection.CodeCommandNotImplemented,
+			runID: "test.volumes", code: rejection.CodeCommandNotImplemented,
 		},
 		{
 			name: "platform mismatch darwin only",
@@ -763,7 +763,9 @@ func TestPipelineShortCircuits(t *testing.T) {
 			f := newFixture(t)
 			tc.setup(t, f)
 			implID := "system.info"
-			if strings.HasPrefix(tc.runID, "test.") {
+			// test.volumes stands in for a declared-but-unimplemented
+			// command: the fake must not implement it.
+			if strings.HasPrefix(tc.runID, "test.") && tc.runID != "test.volumes" {
 				implID = tc.runID
 			}
 			fake := &fakeCommand{id: implID, data: map[string]string{"k": "v"}}

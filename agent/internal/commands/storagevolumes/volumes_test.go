@@ -9,6 +9,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -211,8 +212,8 @@ func TestStaleVolumeIsBounded(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
 	api := linuxFixture{Mountinfo: "1 0 0:9 / /n rw - nfs s rw\n"}.api(nil)
-	calls := 0
-	api.statfs = func(string) capacity { calls++; <-release; return capacity{} }
+	var calls atomic.Int64
+	api.statfs = func(string) capacity { calls.Add(1); <-release; return capacity{} }
 	c := fixedCommand("linux", linuxEnumerator(api))
 	c.calls = newBounded(20 * time.Millisecond)
 	for range 2 {
@@ -222,8 +223,8 @@ func TestStaleVolumeIsBounded(t *testing.T) {
 			t.Fatalf("data = %+v", got)
 		}
 	}
-	if calls != 1 {
-		t.Errorf("calls = %d, want the pending one only", calls)
+	if got := calls.Load(); got != 1 {
+		t.Errorf("calls = %d, want the pending one only", got)
 	}
 }
 

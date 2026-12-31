@@ -130,12 +130,12 @@ func TestRunJobPipelineRejections(t *testing.T) {
 		f := newFixture(t)
 		f.writeTrustValid(t)
 		raw := "[" + systemInfoRaw(`["linux","windows"]`, "read-only", 30) + "," +
-			commandRaw("storage.volumes", `["linux","windows"]`, "read-only", 30, emptySchemaRaw) + "]"
+			commandRaw("test.volumes", `["linux","windows"]`, "read-only", 30, emptySchemaRaw) + "]"
 		f.writeCatalogue(t, 1, raw, f.priv)
-		f.writePolicy(t, policyYAML([]string{"system.info", "storage.volumes"}, 1, 30, 300, 1048576))
+		f.writePolicy(t, policyYAML([]string{"system.info", "test.volumes"}, 1, 30, 300, 1048576))
 		fake := &fakeCommand{id: "system.info", data: map[string]any{}}
 		r := New(f.config(registryWith(t, fake), "{}"))
-		out := r.RunJob(context.Background(), jobReq("storage.volumes", "{}"))
+		out := r.RunJob(context.Background(), jobReq("test.volumes", "{}"))
 		assertEnvelope(t, out.Result, "rejected", 3, rejection.CodeCommandNotImplemented)
 		assertNotExecuted(t, fake)
 		if out.CatalogueVersion != 1 {

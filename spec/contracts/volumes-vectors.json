@@ -1,0 +1,278 @@
+{
+ "description": "storage.volumes collection. statfs is [fragment size, blocks, bfree, bavail]; an absent entry is an unavailable volume.",
+ "vectors": [
+  {
+   "name": "local-only-default",
+   "params": {
+    "include_mount_paths": false,
+    "include_network_volumes": false,
+    "include_removable_volumes": false
+   },
+   "linux": {
+    "mountinfo": "20 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n21 20 0:5 / /proc rw - proc proc rw\n22 20 8:1 /srv /srv/bind rw - ext4 /dev/sda1 rw\n23 20 0:40 / /mnt/nfs rw - nfs4 server:/export rw\n24 20 8:17 / /media/usb\\040key ro - vfat /dev/sdb1 ro\n",
+    "removable": {
+     "8:1": "0",
+     "8:17": "1"
+    },
+    "statfs": {
+     "/": [
+      4096,
+      1000,
+      600,
+      500
+     ],
+     "/srv/bind": [
+      4096,
+      1000,
+      600,
+      500
+     ],
+     "/mnt/nfs": [
+      4096,
+      2000,
+      1000,
+      1000
+     ],
+     "/media/usb key": [
+      512,
+      2000,
+      2000,
+      2000
+     ]
+    }
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": false,
+    "unavailable": [],
+    "volumes": [
+     {
+      "volume_id": "d030d080453de1916ff2d17c93760780",
+      "mount_point": null,
+      "filesystem": "ext4",
+      "total_bytes": 4096000,
+      "used_bytes": 1638400,
+      "free_bytes": 2048000,
+      "read_only": false,
+      "kind": "local"
+     }
+    ]
+   }
+  },
+  {
+   "name": "mount-paths-included",
+   "params": {
+    "include_mount_paths": true,
+    "include_network_volumes": false,
+    "include_removable_volumes": false
+   },
+   "linux": {
+    "mountinfo": "20 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n21 20 0:5 / /proc rw - proc proc rw\n22 20 8:1 /srv /srv/bind rw - ext4 /dev/sda1 rw\n23 20 0:40 / /mnt/nfs rw - nfs4 server:/export rw\n24 20 8:17 / /media/usb\\040key ro - vfat /dev/sdb1 ro\n",
+    "removable": {
+     "8:1": "0",
+     "8:17": "1"
+    },
+    "statfs": {
+     "/": [
+      4096,
+      1000,
+      600,
+      500
+     ],
+     "/srv/bind": [
+      4096,
+      1000,
+      600,
+      500
+     ],
+     "/mnt/nfs": [
+      4096,
+      2000,
+      1000,
+      1000
+     ],
+     "/media/usb key": [
+      512,
+      2000,
+      2000,
+      2000
+     ]
+    }
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": false,
+    "unavailable": [],
+    "volumes": [
+     {
+      "volume_id": "d030d080453de1916ff2d17c93760780",
+      "mount_point": "/",
+      "filesystem": "ext4",
+      "total_bytes": 4096000,
+      "used_bytes": 1638400,
+      "free_bytes": 2048000,
+      "read_only": false,
+      "kind": "local"
+     }
+    ]
+   }
+  },
+  {
+   "name": "network-and-removable-included",
+   "params": {
+    "include_mount_paths": false,
+    "include_network_volumes": true,
+    "include_removable_volumes": true
+   },
+   "linux": {
+    "mountinfo": "20 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n21 20 0:5 / /proc rw - proc proc rw\n22 20 8:1 /srv /srv/bind rw - ext4 /dev/sda1 rw\n23 20 0:40 / /mnt/nfs rw - nfs4 server:/export rw\n24 20 8:17 / /media/usb\\040key ro - vfat /dev/sdb1 ro\n",
+    "removable": {
+     "8:1": "0",
+     "8:17": "1"
+    },
+    "statfs": {
+     "/": [
+      4096,
+      1000,
+      600,
+      500
+     ],
+     "/srv/bind": [
+      4096,
+      1000,
+      600,
+      500
+     ],
+     "/mnt/nfs": [
+      4096,
+      2000,
+      1000,
+      1000
+     ],
+     "/media/usb key": [
+      512,
+      2000,
+      2000,
+      2000
+     ]
+    }
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": false,
+    "unavailable": [],
+    "volumes": [
+     {
+      "volume_id": "39832f2d25548a69d0a249332eee22cd",
+      "mount_point": null,
+      "filesystem": "vfat",
+      "total_bytes": 1024000,
+      "used_bytes": 0,
+      "free_bytes": 1024000,
+      "read_only": true,
+      "kind": "removable"
+     },
+     {
+      "volume_id": "773a86874d3c1a3189e4c9096ce74aa2",
+      "mount_point": null,
+      "filesystem": "nfs4",
+      "total_bytes": 8192000,
+      "used_bytes": 4096000,
+      "free_bytes": 4096000,
+      "read_only": false,
+      "kind": "network"
+     },
+     {
+      "volume_id": "d030d080453de1916ff2d17c93760780",
+      "mount_point": null,
+      "filesystem": "ext4",
+      "total_bytes": 4096000,
+      "used_bytes": 1638400,
+      "free_bytes": 2048000,
+      "read_only": false,
+      "kind": "local"
+     }
+    ]
+   }
+  },
+  {
+   "name": "network-capacity-unavailable",
+   "params": {
+    "include_mount_paths": false,
+    "include_network_volumes": true,
+    "include_removable_volumes": false
+   },
+   "linux": {
+    "mountinfo": "20 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n21 20 0:5 / /proc rw - proc proc rw\n22 20 8:1 /srv /srv/bind rw - ext4 /dev/sda1 rw\n23 20 0:40 / /mnt/nfs rw - nfs4 server:/export rw\n24 20 8:17 / /media/usb\\040key ro - vfat /dev/sdb1 ro\n",
+    "removable": {
+     "8:1": "0",
+     "8:17": "1"
+    },
+    "statfs": {
+     "/": [
+      4096,
+      1000,
+      600,
+      500
+     ],
+     "/srv/bind": [
+      4096,
+      1000,
+      600,
+      500
+     ],
+     "/media/usb key": [
+      512,
+      2000,
+      2000,
+      2000
+     ]
+    }
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": true,
+    "unavailable": [
+     {
+      "field": "volumes.773a86874d3c1a3189e4c9096ce74aa2.free_bytes",
+      "reason": "source_unavailable"
+     },
+     {
+      "field": "volumes.773a86874d3c1a3189e4c9096ce74aa2.total_bytes",
+      "reason": "source_unavailable"
+     },
+     {
+      "field": "volumes.773a86874d3c1a3189e4c9096ce74aa2.used_bytes",
+      "reason": "source_unavailable"
+     }
+    ],
+    "volumes": [
+     {
+      "volume_id": "773a86874d3c1a3189e4c9096ce74aa2",
+      "mount_point": null,
+      "filesystem": "nfs4",
+      "total_bytes": null,
+      "used_bytes": null,
+      "free_bytes": null,
+      "read_only": false,
+      "kind": "network"
+     },
+     {
+      "volume_id": "d030d080453de1916ff2d17c93760780",
+      "mount_point": null,
+      "filesystem": "ext4",
+      "total_bytes": 4096000,
+      "used_bytes": 1638400,
+      "free_bytes": 2048000,
+      "read_only": false,
+      "kind": "local"
+     }
+    ]
+   }
+  }
+ ]
+}

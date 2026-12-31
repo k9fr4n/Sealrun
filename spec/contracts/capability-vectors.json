@@ -13,12 +13,22 @@
     "system.info": [
      "linux",
      "windows"
+    ],
+    "system.resources": [
+     "linux",
+     "windows"
+    ],
+    "storage.volumes": [
+     "linux",
+     "windows"
     ]
    },
    "capabilities": [
     "arch.amd64",
     "command.service.restart.v1",
+    "command.storage.volumes.v1",
     "command.system.info.v1",
+    "command.system.resources.v1",
     "heartbeat.v1",
     "platform.linux",
     "renewal.v1",
@@ -39,12 +49,22 @@
     "system.info": [
      "linux",
      "windows"
+    ],
+    "system.resources": [
+     "linux",
+     "windows"
+    ],
+    "storage.volumes": [
+     "linux",
+     "windows"
     ]
    },
    "capabilities": [
     "arch.arm64",
     "command.service.restart.v1",
+    "command.storage.volumes.v1",
     "command.system.info.v1",
+    "command.system.resources.v1",
     "heartbeat.v1",
     "platform.windows",
     "renewal.v1",

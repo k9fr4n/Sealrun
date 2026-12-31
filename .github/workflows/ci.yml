@@ -68,7 +68,7 @@ jobs:
 
       - name: Race tests (pinned concurrency-sensitive packages)
         if: runner.os == 'Linux'
-        run: go test -race -count=1 ./agent/internal/renewal/ ./agent/internal/trustsync/ ./agent/internal/trustanchor/ ./agent/internal/transport/ ./agent/internal/cli/ ./agent/internal/revocation/... ./agent/internal/audit/ ./agent/internal/auditchain/ ./agent/internal/helper/... ./agent/internal/helperipc/ ./agent/internal/helperclient/ ./agent/internal/update/ ./agent/internal/updateverify/ ./agent/internal/jobs/ ./agent/internal/results/ ./agent/internal/cataloguesync/ ./agent/internal/servicerestart/ ./agent/internal/runner/ ./agent/internal/jobstate/ ./agent/internal/operatorauth/ ./agent/internal/ratelimit/ ./agent/internal/catalogue/
+        run: go test -race -count=1 ./agent/internal/renewal/ ./agent/internal/trustsync/ ./agent/internal/trustanchor/ ./agent/internal/transport/ ./agent/internal/cli/ ./agent/internal/revocation/... ./agent/internal/audit/ ./agent/internal/auditchain/ ./agent/internal/helper/... ./agent/internal/helperipc/ ./agent/internal/helperclient/ ./agent/internal/update/ ./agent/internal/updateverify/ ./agent/internal/jobs/ ./agent/internal/results/ ./agent/internal/cataloguesync/ ./agent/internal/servicerestart/ ./agent/internal/runner/ ./agent/internal/jobstate/ ./agent/internal/operatorauth/ ./agent/internal/ratelimit/ ./agent/internal/catalogue/ ./agent/internal/commands/...
 
       - name: Smoke test binary
         shell: bash
@@ -387,6 +387,10 @@ jobs:
           fuzz_one agent/internal/catalogue FuzzCataloguePayloadDecode
           fuzz_one agent/internal/policy FuzzPolicyParse
           fuzz_one agent/internal/datacontract FuzzDecodeCursor
+          fuzz_one agent/internal/commands/systemresources FuzzParseStat
+          fuzz_one agent/internal/commands/systemresources FuzzParseLoadavg
+          fuzz_one agent/internal/commands/systemresources FuzzParseMeminfo
+          fuzz_one agent/internal/commands/storagevolumes FuzzParseMountinfo
           fuzz_one agent/internal/transport FuzzCommandCapabilities
           fuzz_one agent/internal/jobs FuzzJobEnvelopeDecode
           fuzz_one agent/internal/jobs FuzzJobBatchDecode

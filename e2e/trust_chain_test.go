@@ -160,7 +160,7 @@ func TestTrustChain(t *testing.T) {
 	})
 
 	// Scenario 4: command absent from the catalogue. The catalogue
-	// declares only system.info; invoking storage.volumes (also
+	// declares only system.info; invoking test.volumes (also
 	// unimplemented, which proves the catalogue check fires first)
 	// is refused, but the catalogue was accepted beforehand so the
 	// state advances to v1.
@@ -174,10 +174,10 @@ func TestTrustChain(t *testing.T) {
 		fx.writeCatalogue(t, signed.envelope)
 		fx.writePolicy(t, policyYAML("read-only", []string{"system.info"}))
 
-		out := runSealrun(t, fx, "storage.volumes", nil)
+		out := runSealrun(t, fx, "test.volumes", nil)
 		assertRejection(t, fx, out, rejectionExpectation{
 			code:             "command_not_in_catalogue",
-			commandID:        "storage.volumes",
+			commandID:        "test.volumes",
 			catalogueVersion: 1,
 			signerKeyID:      fx.trustedKeyID,
 			parameterNames:   []string{},
@@ -197,16 +197,16 @@ func TestTrustChain(t *testing.T) {
 		fx := newFixture(t)
 		payload := marshalCataloguePayload(t, 1, []catalogueCommandEntry{
 			commandEntry("system.info", "read-only", 30),
-			commandEntry("storage.volumes", "read-only", 60),
+			commandEntry("test.volumes", "read-only", 60),
 		})
 		signed := signCatalogue(t, fx.trustedPriv, fx.trustedPub, payload)
 		fx.writeCatalogue(t, signed.envelope)
-		fx.writePolicy(t, policyYAML("read-only", []string{"system.info", "storage.volumes"}))
+		fx.writePolicy(t, policyYAML("read-only", []string{"system.info", "test.volumes"}))
 
-		out := runSealrun(t, fx, "storage.volumes", nil)
+		out := runSealrun(t, fx, "test.volumes", nil)
 		assertRejection(t, fx, out, rejectionExpectation{
 			code:             "command_not_implemented",
-			commandID:        "storage.volumes",
+			commandID:        "test.volumes",
 			catalogueVersion: 1,
 			signerKeyID:      fx.trustedKeyID,
 			parameterNames:   []string{},

@@ -1,8 +1,9 @@
 # Sealrun Roadmap and Plan
 
 > **Status: phases 0–3 are complete; phase 4 is designed and filed
-> (issues #58–#76); phase 4a has started with its contracts (#58),
-> which ship no new command.** The threat model and the
+> (issues #58–#76); phase 4a has started with its contracts (#58)
+> and its first inventory commands, `system.resources` and
+> `storage.volumes` (#59).** The threat model and the
 > architecture decisions underpinning the project's security are
 > documented in
 > [docs/THREAT_MODEL.md](THREAT_MODEL.md) and the ADRs

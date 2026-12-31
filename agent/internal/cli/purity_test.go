@@ -80,6 +80,7 @@ func TestAgentBinaryPurity(t *testing.T) {
 		"system_bus_socket",
 		"advapi32",
 		"ole32",
+		"oleaut32",
 	}
 	for len(queue) > 0 {
 		path := queue[0]
@@ -154,9 +155,9 @@ func TestAgentBinaryPurity(t *testing.T) {
 				if tokenText == "advapi32" && rel == "agent/internal/commands/softwareinventory" {
 					continue
 				}
-				// The updates.pending search binds both
-				// libraries for read-only queries only.
-				if (tokenText == "advapi32" || tokenText == "ole32") && rel == "agent/internal/commands/updatespending" {
+				// The updates.pending search binds the three
+				// pinned libraries for read-only queries only.
+				if (tokenText == "advapi32" || tokenText == "ole32" || tokenText == "oleaut32") && rel == "agent/internal/commands/updatespending" {
 					continue
 				}
 				if rel != "agent/internal/commands/serviceinventory" {

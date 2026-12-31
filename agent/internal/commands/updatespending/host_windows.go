@@ -7,7 +7,7 @@ import (
 )
 
 // The production Windows wiring: standard-library lazy-DLL
-// calls to ole32.dll and advapi32.dll only. The update
+// calls to ole32.dll, oleaut32.dll and advapi32.dll only. The update
 // session is created in-process, the searcher is put
 // offline before any search, and every COM object and
 // string is released deterministically by the backend
@@ -15,15 +15,16 @@ import (
 // update state is ever created or called.
 
 var ole32dll = syscall.NewLazyDLL("ole32.dll")
+var oleaut32dll = syscall.NewLazyDLL("oleaut32.dll")
 var advapi32dll = syscall.NewLazyDLL("advapi32.dll")
 
 var (
 	procCoCreateInstance = ole32dll.NewProc("CoCreateInstance")
 	procCoInitializeEx   = ole32dll.NewProc("CoInitializeEx")
 	procCoUninitialize   = ole32dll.NewProc("CoUninitialize")
-	procSysAllocString   = ole32dll.NewProc("SysAllocString")
-	procSysFreeString    = ole32dll.NewProc("SysFreeString")
-	procSysStringLen     = ole32dll.NewProc("SysStringLen")
+	procSysAllocString   = oleaut32dll.NewProc("SysAllocString")
+	procSysFreeString    = oleaut32dll.NewProc("SysFreeString")
+	procSysStringLen     = oleaut32dll.NewProc("SysStringLen")
 	procRegOpenKeyExW    = advapi32dll.NewProc("RegOpenKeyExW")
 	procRegQueryValueExW = advapi32dll.NewProc("RegQueryValueExW")
 	procRegCloseKey      = advapi32dll.NewProc("RegCloseKey")

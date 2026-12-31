@@ -10,6 +10,17 @@ import (
 // setting, and one fixed-criteria search. It asserts no
 // machine-specific result content and skips cleanly when
 // the update service is unavailable to this account.
+//
+// Failure semantics: activation, searcher creation and
+// the search itself skip on any HRESULT (the service may
+// legitimately be unavailable or disabled on a runner).
+// putOffline and resultCount stay fatal: reaching them
+// means activation and searcher creation already
+// succeeded against a live WUA, put_Online is a local
+// flag set with no service contact, and a successful
+// search returning an uncountable result indicates an
+// adapter defect (wrong slot or release), not runner
+// availability — those must fail loudly.
 func TestWindowsNativeOfflineSearch(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

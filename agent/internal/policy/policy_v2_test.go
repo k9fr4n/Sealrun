@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 )
 
@@ -74,6 +75,45 @@ func TestPolicyV2Invalid(t *testing.T) {
 		if _, err := Parse([]byte(src)); rejection.CodeOf(err) != rejection.CodePolicyInvalid {
 			t.Errorf("%s: err = %v, want policy_invalid", name, err)
 		}
+	}
+}
+
+// The MAC gate of network.interfaces is sensitivity-only: the
+// raised ceiling alone allows it, and no boolean opt-in is
+// involved. The mount-path gate of storage.volumes keeps its
+// opt-in semantics exactly (a raised ceiling does not replace it).
+func TestGatedFieldsSensitivityOnlyAndOptIn(t *testing.T) {
+	macGate := []catalogue.GatedField{{Parameter: "include_mac_address", Sensitivity: catalogue.SensitivitySensitiveData}}
+	mountGate := []catalogue.GatedField{{Parameter: "include_mount_paths", OptIn: "allow_mount_paths"}}
+	cases := []struct {
+		name   string
+		policy string
+		gates  []catalogue.GatedField
+		params string
+		want   bool
+	}{
+		{"mac, default ceiling", v2Head, macGate, `{"include_mac_address":true}`, false},
+		{"mac, sensitive ceiling", v2Head + "data:\n  max_sensitivity: sensitive-data\n", macGate, `{"include_mac_address":true}`, true},
+		{"mac, sensitive ceiling, not requested", v2Head + "data:\n  max_sensitivity: sensitive-data\n", macGate, `{"include_mac_address":false}`, true},
+		{"mac, default ceiling, not requested", v2Head, macGate, `{}`, true},
+		{"mounts, no opt-in", v2Head, mountGate, `{"include_mount_paths":true}`, false},
+		{"mounts, opt-in", v2Head + "data:\n  allow_mount_paths: true\n", mountGate, `{"include_mount_paths":true}`, true},
+		{"mounts, sensitive ceiling is no substitute", v2Head + "data:\n  max_sensitivity: sensitive-data\n", mountGate, `{"include_mount_paths":true}`, false},
+		{"mounts, not requested", v2Head, mountGate, `{"include_mount_paths":false}`, true},
+	}
+	for _, tc := range cases {
+		p, err := Parse([]byte(tc.policy))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got := p.GatedFieldsAllowed(tc.gates, []byte(tc.params)); got != tc.want {
+			t.Errorf("%s: allowed = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	// The production contracts keep the mount gate opt-in-only.
+	if c, _ := catalogue.ProductionContracts().Lookup(catalogue.StorageVolumesCommandID); len(c.GatedFields) != 1 ||
+		c.GatedFields[0].OptIn != "allow_mount_paths" || c.GatedFields[0].Sensitivity != "" {
+		t.Errorf("mount gate changed: %+v", c.GatedFields)
 	}
 }
 

@@ -2,8 +2,9 @@
 
 > **Status: phases 0–3 are complete; phase 4 is designed and filed
 > (issues #58–#76); phase 4a has started with its contracts (#58)
-> and its first inventory commands, `system.resources` and
-> `storage.volumes` (#59).** The threat model and the
+> and its inventory commands `system.resources` and
+> `storage.volumes` (#59) and `network.interfaces` (#60).** The
+> threat model and the
 > architecture decisions underpinning the project's security are
 > documented in
 > [docs/THREAT_MODEL.md](THREAT_MODEL.md) and the ADRs
@@ -359,7 +360,7 @@ Example:
 | system.info | Native APIs | /proc, uname |
 | storage.volumes | Native APIs | /proc, statfs |
 | services.list | Native APIs (SCM) | systemd (D-Bus) |
-| network.interfaces | Native APIs | netlink |
+| network.interfaces | Native APIs (GetAdaptersAddresses) | Native APIs (net.Interfaces, sysfs, /proc) |
 | processes.list | Native APIs | /proc |
 
 Implementations are compiled into the binary (ADR 0001) and favour native APIs; PowerShell or the shell are used only as a last resort, with typed and validated parameters, without concatenation.

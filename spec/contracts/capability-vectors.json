@@ -21,10 +21,15 @@
     "storage.volumes": [
      "linux",
      "windows"
+    ],
+    "network.interfaces": [
+     "linux",
+     "windows"
     ]
    },
    "capabilities": [
     "arch.amd64",
+    "command.network.interfaces.v1",
     "command.service.restart.v1",
     "command.storage.volumes.v1",
     "command.system.info.v1",
@@ -57,10 +62,15 @@
     "storage.volumes": [
      "linux",
      "windows"
+    ],
+    "network.interfaces": [
+     "linux",
+     "windows"
     ]
    },
    "capabilities": [
     "arch.arm64",
+    "command.network.interfaces.v1",
     "command.service.restart.v1",
     "command.storage.volumes.v1",
     "command.system.info.v1",

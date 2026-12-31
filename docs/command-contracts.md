@@ -1,9 +1,9 @@
 # Command contracts
 
 The contracts every phase 4A command consumes. The binary implements
-`system.info`, `service.restart`, and the first inventory commands
-`system.resources` and `storage.volumes`; no `operate` command exists
-outside test code.
+`system.info`, `service.restart`, and the inventory commands
+`system.resources`, `storage.volumes` and `network.interfaces`; no
+`operate` command exists outside test code.
 
 ## Three independent gates
 
@@ -25,8 +25,9 @@ and authorises nothing.
 | `service.restart` | 1 | `sensitive` | `operational` | `restart_service` | 120 s | 16 KiB | 60 s |
 | `system.resources` | 1 | `read-only` | `operational` | none | 10 s | 16 KiB | 10 s |
 | `storage.volumes` | 1 | `read-only` | `operational` | none | 10 s | 64 KiB | 30 s |
+| `network.interfaces` | 1 | `read-only` | `operational` | none | 10 s | 64 KiB | 30 s |
 
-All four run on Linux and Windows. Dispatch of `service.restart` stays
+All five run on Linux and Windows. Dispatch of `service.restart` stays
 additionally bounded by the helper IPC deadline. The registry is
 compiled in and immutable.
 
@@ -96,7 +97,7 @@ After the unchanged steps 0 to 10:
 | 11b | `operate` and `sensitive` need mode `operate` | `policy_operate_not_authorised`, `policy_sensitive_not_authorised` |
 | 11c | data sensitivity within the local maximum | `policy_data_not_allowed` |
 | 12 | parameters valid; defaults applied before hashing | `parameters_invalid` |
-| 12b | field opt-ins and exact allowlists | `policy_data_not_allowed`, `policy_sensitive_not_authorised` |
+| 12b | field opt-ins, gated-field data ceilings and exact allowlists | `policy_data_not_allowed`, `policy_sensitive_not_authorised` |
 | 13 to 20 | operator authorisation: required for `sensitive`, refused otherwise | existing codes |
 | 20b | rate limit, before the authorisation is reserved | `command_rate_limited` |
 | 21 | reserve and dispatch | existing codes |
@@ -110,8 +111,9 @@ Sorted, unique, at most 128 strings of at most 96 characters. The
 existing capabilities are kept, plus `platform.linux` or
 `platform.windows`, `arch.amd64` or `arch.arm64`, and
 `command.<id>.v<schema_version>` for each compiled command supported
-on the running platform — including `command.system.resources.v1`
-and `command.storage.volumes.v1` on both platforms. Catalogue and
+on the running platform — including `command.system.resources.v1`,
+`command.storage.volumes.v1` and `command.network.interfaces.v1` on
+both platforms. Catalogue and
 policy do not change the list.
 Servers must ignore unknown capabilities. No hostname, address, OS
 string or policy content is sent. The server can tell which commands a
@@ -120,8 +122,9 @@ build supports; this is accepted.
 ## Result data and pagination
 
 These are reusable helpers (`agent/internal/datacontract`).
-`system.resources` and `storage.volumes` (next section) consume them;
-`system.info` and `service.restart` results are unchanged.
+`system.resources`, `storage.volumes` and `network.interfaces` (next
+section) consume them; `system.info` and `service.restart` results
+are unchanged.
 
 The data object carries `schema_version`, `collected_at` (UTC,
 seconds), `partial` and `unavailable` (`{field, reason}`, at most 256,
@@ -285,6 +288,107 @@ outcome would be `output_too_large` (pipeline backstop), never
 truncation; the item and field caps bound it to 64 KiB by
 construction.
 
+### `network.interfaces`
+
+A bounded, passive, read-only view of the machine's own interfaces:
+name, kind, state, optional MAC address, IP addresses with prefix
+lengths, default gateways, configured DNS servers, MTU and byte
+counters. Plainly: **no scan, no capture, no ARP/neighbour table, no
+route table, no connections, no active DNS, no probing, and no shell**.
+Default gateways are read from local configuration only; DNS servers
+are listed, never queried. A compromised server can learn only the
+machine's own bounded interface configuration at a bounded rate
+(30 s refill, burst 5, plus the global read-only hourly cap), and
+MAC addresses only when the machine owner raised the local data
+ceiling. Names are operational data and can reveal VPN/tunnel
+presence. Interface configuration maps network topology, so the
+command is `operational` sensitivity: a
+`data.max_sensitivity: public-machine` ceiling refuses it with
+`policy_data_not_allowed`, the command must be allowlisted exactly,
+and an operator authorisation on the job is
+`operator_authorisation_mismatch`. Audit entries carry the command,
+code and effective-parameter hash only — never names, addresses or
+MACs.
+
+Parameters (both optional booleans; no name filter, family filter,
+target host or pagination parameter exists):
+
+| Parameter | Default | Effect |
+|---|---|---|
+| `include_mac_address` | `false` | Request MAC addresses. Requires local policy `data.max_sensitivity: sensitive-data`; without it the job is refused `policy_data_not_allowed` at pipeline step 12b and nothing is collected — never silently redacted. With `false`, `mac_address` is `null` for every interface with no `unavailable` entry, whatever the ceiling. |
+| `include_ip_addresses` | `true` | With `false`, `addresses`, `gateway_addresses` and `dns_servers` are empty arrays for every interface (known-withheld, no `unavailable` entry, `partial` unaffected). Gateways and DNS follow the same switch; there is no way to request them while withholding interface addresses. |
+
+Unknown or mistyped parameters are `parameters_invalid`. Effective
+parameters include the defaults for audit hashing.
+
+Result `data` is the envelope plus `interfaces`: at most 128 items,
+sorted by `interface_id` byte-wise. More than 128 returns the first
+128 deterministically with `partial: true` and
+`{field: "interfaces", reason: "truncated"}`; an empty array means
+no interfaces were found (known-none, not fabricated). If the
+serialised `data` exceeded the effective 64 KiB cap the outcome
+would be `output_too_large` — the item and field caps bound the
+typical result, and the pipeline backstop (never silent JSON
+truncation) covers the abstract worst case. Whole-command failure
+(`execution_failed`, `data: null`) happens only when the primary
+enumeration fails entirely (Linux `net.Interfaces` error, Windows
+`GetAdaptersAddresses` failure after the bounded sizing loop);
+per-interface and per-field failures degrade to `partial`. Example:
+
+```json
+{
+  "schema_version": 1,
+  "collected_at": "2026-12-30T09:00:00Z",
+  "partial": false,
+  "unavailable": [],
+  "interfaces": [
+    {
+      "interface_id": "0123456789abcdef0123456789abcdef",
+      "name": "eth0",
+      "kind": "ethernet",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [
+        {"family": "ipv4", "address": "192.0.2.10", "prefix_length": 24},
+        {"family": "ipv6", "address": "2001:db8::10", "prefix_length": 64}
+      ],
+      "gateway_addresses": ["192.0.2.1"],
+      "dns_servers": ["192.0.2.53"],
+      "mtu": 1500,
+      "rx_bytes": 123456789,
+      "tx_bytes": 987654321
+    }
+  ]
+}
+```
+
+Item fields:
+
+| Field | Semantics |
+|---|---|
+| `interface_id` | Exactly 32 lowercase hex chars: first 16 bytes of SHA-256 over `"sealrun-interface-v1\0" + platform + "\0" +` the stable source identity (Linux: interface name + ifindex; Windows: adapter GUID). An opaque correlation ID — **not anonymisation**, and no GUID, ifindex or MAC is emitted as the ID. Best-effort stable only: ifindexes and names can change across reboots or hardware changes. |
+| `name` | OS interface name as reported (`eth0`, `wlan0`, `Ethernet`, `Wi-Fi`), 1..128 chars, no control characters and valid UTF-8. An interface whose name cannot be represented is omitted entirely with one aggregate `{field: "interfaces", reason: "invalid_source_data"}` entry. On Linux a name that fails the sysfs path grammar is never used as a path component (kind/state fall back to flags, counters are unavailable). |
+| `kind` | `ethernet` / `wifi` / `loopback` / `virtual` / `unknown`, from OS evidence only, never from the name. Precedence: loopback, then wifi, then virtual, then ethernet. VLAN, bond and bridge members are not modelled as relationships in schema 1: every interface is a flat item, and a VLAN sub-interface reports `virtual` on Linux. |
+| `state` | `up` / `down` / `unknown`. Linux `operstate`: `up` → `up`; `down`, `lowerlayerdown`, `notpresent` → `down`; `dormant`, `testing`, `unknown` or unreadable → `unknown`, with interface flags as fallback only when sysfs is absent. Windows `OperStatus`: up → `up`; down/not-present/lower-layer-down → `down`; dormant/testing/unknown → `unknown`. An administratively up interface with no link reports `down`/`unknown`, never optimistic `up`. State is a snapshot at `collected_at`; flapping interfaces may differ between calls. |
+| `mac_address` | Lowercase colon-separated hex (6 bytes, or 8 groups for an 8-byte EUI-64) or `null`. `null` with no entry when withheld by parameter. When requested and allowed but the interface has no MAC (loopback, some tunnels) or an all-zero MAC: `null` with `{field: "interfaces.<interface_id>.mac_address", reason: "not_supported"}`. Malformed OS hardware addresses are `invalid_source_data`. |
+| `addresses` | At most 32 `{family, address, prefix_length}` entries (`ipv4`/`ipv6`), canonical `netip` text (dotted quad; RFC 5952 IPv6; zone identifiers stripped — the item is the scope; IPv4-mapped IPv6 stays IPv6 only when the OS reported it as IPv6), sorted by family (ipv4 first), then address bytes, then prefix length, duplicates removed. The same address with two prefix lengths is two entries. Link-local and loopback addresses are included. More than 32: first 32 after sorting with `truncated`. An address whose prefix the OS does not provide (including a non-contiguous Linux mask, or the Windows 255 sentinel) is omitted with `source_unavailable` — never guessed as /24 or /64. A /32 or /128 host address and point-to-point prefixes are legal and emitted as reported. |
+| `gateway_addresses` | At most 16 canonical IP strings, deduplicated, sorted by family then bytes: **default-route gateways for this interface only**. Empty means no default gateway via this interface (known-none). More than 16: `truncated` on the field path. No metric/preference is emitted, so list order carries no preference meaning. An on-link default (`0.0.0.0`/`::` next hop) contributes no gateway. The route table is never enumerated into the result, and no non-default route influences any field. |
+| `dns_servers` | At most 16 canonical IP strings, deduplicated, sorted: configured resolvers only, never queried; resolver preference order is not preserved. Windows: per-adapter list. Linux: the system resolver list from `/etc/resolv.conf`, repeated on each non-loopback interface because Linux resolver configuration is system-wide; loopback gets `[]`. A stub resolver (for example `127.0.0.53`) is reported as configured, not resolved through. Search domains are never emitted. A missing Linux resolver file is `[]` with one aggregate `source_unavailable` entry (only when IP data was requested); malformed nameserver values are skipped with an aggregate `invalid_source_data` entry, never emitted raw. Servers must not infer per-interface resolver policy on Linux. |
+| `mtu` | Configured interface MTU (never probed; no packet is sent), integer 68..1000000 — jumbo frames above 9000 included — or `null`: `not_supported` when the OS reports none, `invalid_source_data` for out-of-range values. |
+| `rx_bytes`, `tx_bytes` | Cumulative octet counters as the OS reports them (Linux sysfs statistics, Windows `InOctets`/`OutOctets`), integers ≥ 0 or `null` with an `unavailable` entry. They include headers as the driver counts them, are not comparable across drivers at byte precision, and may wrap or reset on interface recreation/reboot: a server computing rates must treat a decrease as a reset. No packet/error/drop counts exist in schema 1. |
+
+Withheld versus unknown stays distinguishable: parameter-withheld IP
+data and MACs are `null`/`[]` with no entry; requested-but-unreadable
+gateway/DNS sources are `[]` **with** an aggregate entry and
+`partial: true`; known-none (no default gateway, no configured DNS)
+is `[]` with no entry.
+
+Platform sources are pinned in the matrix below. Limitations, plainly:
+the agent sees only its own network namespace (a containerised agent
+reports the container's interfaces, not necessarily the host's);
+Linux DNS is system-wide and repeated per non-loopback interface;
+`interface_id` stability is best-effort; counters wrap and reset.
+
 ### Platform sources and matrix
 
 | Topic | Linux | Windows |
@@ -297,6 +401,11 @@ construction.
 | Volume enumeration | `/proc/self/mountinfo`: the agent's **own mount namespace** — a containerised agent sees its namespace, not the host's. Bounded (1 MiB, 4096 lines), octal-escape decoding, malformed lines skipped with one aggregate `invalid_source_data` entry | `GetLogicalDriveStringsW` (bounded buffer, strict UTF-16 decoding) classified by `GetDriveTypeW`: fixed/RAM disk → `local`, remote → `network`, removable/CD-ROM → `removable`, unknown/no-root → `unknown` with no-root entries skipped |
 | Volume kind extras | Pseudo-filesystems excluded by type (`proc`, `sysfs`, `devpts`, `cgroup`, `cgroup2`, `securityfs`, `debugfs`, `tracefs`, `mqueue`, `hugetlbfs`, `configfs`, `fusectl`, `pstore`, `bpf`, `autofs`, `binfmt_misc`, `ramfs`, `devtmpfs`, `efivarfs`, `nsfs`); `overlay` and `tmpfs` are included as `local`, unknown types as `unknown`. Network types: `nfs`, `nfs4`, `cifs`, `smb3`, `afs`, `ceph`, `glusterfs`, `fuse.sshfs`. Removable from `/sys/dev/block/<major>:<minor>/removable` with parent-device fallback; unreadable means `unknown`, not a guess. Bind mounts deduplicated by device + filesystem + total capacity, keeping the lexicographically smallest mount point for ID derivation | Filesystem and read-only flag from `GetVolumeInformationW` (`FILE_READ_ONLY_VOLUME`); volume GUID path from `GetVolumeNameForVolumeMountPointW` for ID derivation when available, else drive root + filesystem. **Volumes mounted only as folders without a drive letter are not enumerated in schema 1**; empty removable/optical drives included explicitly yield null capacities with `source_unavailable` |
 | Capacity | `statfs`: total = blocks × fragment size, free = `f_bavail` × fragment size, used = total − `f_bfree` × fragment size; read-only from mount options | `GetDiskFreeSpaceExW` (free available to caller, total, total free); used = total − total free; quota-aware free space is caller-relative |
+| Interface enumeration (`network.interfaces`) | `net.Interfaces()` + per-interface `Addrs()` in the agent's **own network namespace**; prefix lengths derived from the returned masks where unambiguous (a non-contiguous mask omits the address as `source_unavailable`) | `GetAdaptersAddresses` (`iphlpapi.dll`, AF_UNSPEC, flags skip anycast/multicast + include gateways) with a bounded 1 MiB sizing loop; the returned buffer is walked with bounds checks on every pointer and length, adapter count capped, treating the buffer as untrusted |
+| Interface kind / state | Kind precedence loopback (flag) → wifi (`wireless`/`phy80211` under `/sys/class/net/<name>`) → virtual (`/sys/devices/virtual/net/<name>`) → ethernet (6-byte hardware address) → `unknown`. State from `/sys/class/net/<name>/operstate` with the flags fallback only when sysfs is absent; unreadable evidence degrades to `unknown`, never fails the command. Names are validated (bounded, no separators, no `..`, no controls) before any path is built from them | `IfType` → kind (`ETHERNET_CSMACD` → ethernet, `IEEE80211` → wifi, `SOFTWARE_LOOPBACK` → loopback, tunnel/PPP/WWAN/WiMAX/IEEE1394 → virtual, else `unknown`); `OperStatus` → state by the pinned closed map. Friendly name (strict UTF-16) is the item name; adapter GUID derives the ID; unicast `OnLinkPrefixLength` gives prefix lengths (255 sentinel = not provided) |
+| Default gateways | Default lines only of `/proc/net/route` (destination `00000000`, gateway little-endian hex, matched by interface name) and `/proc/net/ipv6_route` (destination `::/0`); on-link defaults contribute nothing, all other lines are ignored without being stored; bounded files, strict parsers, fuzzed | The adapter gateway list returned with the include-gateways flag; only default gateways are ever listed by this API |
+| DNS servers | `nameserver` lines only of `/etc/resolv.conf` (bounded, strict IP parsing, comments and search domains ignored, never stored). System-wide: repeated on each non-loopback item; loopback gets `[]`. A stub resolver is reported as configured | Per-adapter DNS server list from the same `GetAdaptersAddresses` buffer |
+| Interface counters / MTU | MTU from `net.Interface`; counters from `/sys/class/net/<name>/statistics/{rx,tx}_bytes`, strict unsigned decimal parsers; missing/unreadable degrades per field (`permission_denied` vs `source_unavailable`) | MTU from the adapter record; counters from `GetIfEntry2` (`MIB_IF_ROW2` InOctets/OutOctets, by interface LUID) with the struct pinned by size/offset assertions for amd64/arm64; a failed call degrades counters to `source_unavailable`, never fails the item. No ARP (`GetIpNetTable`), forward-table, TCP/UDP-table or WLAN API is referenced (proven by a symbol test); no cgo, WMI or PowerShell |
 
 Linux text sources are read unprivileged with size caps (256 KiB for
 `/proc` files) and strict parsers: non-UTF8 or control bytes, overflow
@@ -311,7 +420,7 @@ on either.
 
 ### Catalogue and policy examples
 
-Format 1 catalogues cannot declare either command
+Format 1 catalogues cannot declare these commands
 (`catalogue_invalid`); upgrade agents first, then publish format 2:
 
 ```json
@@ -356,14 +465,36 @@ Format 1 catalogues cannot declare either command
 }
 ```
 
+```json
+{
+  "id": "network.interfaces",
+  "schema_version": 1,
+  "risk": "read-only",
+  "data_sensitivity": "operational",
+  "platforms": ["linux", "windows"],
+  "max_timeout_seconds": 10,
+  "max_output_bytes": 65536,
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "include_mac_address": {"type": "boolean"},
+      "include_ip_addresses": {"type": "boolean"}
+    },
+    "required": [],
+    "additional_properties": false
+  }
+}
+```
+
 ```yaml
 version: 2
 mode: read-only
 allowed_commands:
   - system.resources
   - storage.volumes
+  - network.interfaces
 data:
-  max_sensitivity: operational
+  max_sensitivity: operational   # sensitive-data additionally allows include_mac_address requests
   allow_mount_paths: false   # true also allows include_mount_paths requests
 ```
 
@@ -371,8 +502,8 @@ A catalogue may only tighten these declarations (smaller timeout or
 output cap, fewer platforms); anything wider is `catalogue_invalid`.
 Conformance vectors are in
 [`spec/contracts/`](../spec/contracts/) (`resources-vectors.json`,
-`volumes-vectors.json`, plus the catalogue, policy, pipeline and
-capability vectors).
+`volumes-vectors.json`, `interfaces-vectors.json`, plus the
+catalogue, policy, pipeline and capability vectors).
 
 ## Compatibility and rollout order
 

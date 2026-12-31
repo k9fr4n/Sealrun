@@ -7,6 +7,7 @@ import "encoding/json"
 const (
 	SystemResourcesCommandID = "system.resources"
 	StorageVolumesCommandID  = "storage.volumes"
+	NetworkInterfacesCommandID = "network.interfaces"
 )
 
 func systemResourcesContract() Contract {
@@ -55,6 +56,35 @@ func storageVolumesContract() Contract {
 			"include_mount_paths":       json.RawMessage(`false`),
 			"include_network_volumes":   json.RawMessage(`false`),
 			"include_removable_volumes": json.RawMessage(`false`),
+		},
+	}
+}
+
+func networkInterfacesContract() Contract {
+	return Contract{
+		ID:                  NetworkInterfacesCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskReadOnly,
+		DataSensitivity:     SensitivityOperational,
+		Platforms:           []string{"linux", "windows"},
+		TimeoutCapSeconds:   10,
+		OutputCapBytes:      65536,
+		RateIntervalSeconds: 30,
+		Parameters: Schema{
+			Type: "object",
+			Properties: map[string]Property{
+				"include_mac_address":   {Type: "boolean"},
+				"include_ip_addresses":  {Type: "boolean"},
+			},
+			Required: []string{},
+		},
+		// The MAC address is gated by the data sensitivity ceiling
+		// alone: requesting it requires max_sensitivity
+		// sensitive-data (issue #60); there is no boolean opt-in.
+		GatedFields: []GatedField{{Parameter: "include_mac_address", Sensitivity: SensitivitySensitiveData}},
+		Defaults: map[string]json.RawMessage{
+			"include_mac_address":  json.RawMessage(`false`),
+			"include_ip_addresses": json.RawMessage(`true`),
 		},
 	}
 }

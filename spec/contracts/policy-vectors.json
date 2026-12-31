@@ -61,5 +61,21 @@
    "accept": false,
    "yaml": "version: 2\nmode: read-only\nallowed_commands: [storage.volumes]\ndata:\n  allow_mount_path: true\n"
   }
+,
+{
+ "name": "v2-network-allowlist",
+ "accept": true,
+ "yaml": "version: 2\nmode: read-only\nallowed_commands: [network.interfaces]\n"
+},
+{
+ "name": "v2-network-mac-ceiling",
+ "accept": true,
+ "yaml": "version: 2\nmode: read-only\nallowed_commands: [network.interfaces]\ndata:\n  max_sensitivity: sensitive-data\n"
+},
+{
+ "name": "v2-network-public-ceiling",
+ "accept": true,
+ "yaml": "version: 2\nmode: read-only\nallowed_commands: [network.interfaces]\ndata:\n  max_sensitivity: public-machine\n"
+}
  ]
 }

@@ -1,0 +1,3965 @@
+{
+ "description": "network.interfaces collection from Linux source fixtures. The ids are the pinned domain-separated SHA-256 derivations for linux identities name+NUL+ifindex.",
+ "vectors": [
+  {
+   "name": "full-mac-withheld",
+   "params": {
+    "include_mac_address": false,
+    "include_ip_addresses": true
+   },
+   "linux": {
+    "interfaces": [
+     {
+      "name": "lo",
+      "index": 1,
+      "mtu": 65536,
+      "mac": "00:00:00:00:00:00",
+      "flags": [
+       "loopback",
+       "up"
+      ],
+      "addrs": [
+       "127.0.0.1/8",
+       "::1/128"
+      ]
+     },
+     {
+      "name": "eth0",
+      "index": 2,
+      "mtu": 1500,
+      "mac": "02:00:4c:4f:4f:50",
+      "flags": [
+       "up",
+       "broadcast",
+       "multicast"
+      ],
+      "addrs": [
+       "192.0.2.10/24",
+       "2001:db8::10/64"
+      ]
+     }
+    ],
+    "sys": {
+     "/sys/class/net/lo/operstate": "unknown\n",
+     "/sys/class/net/lo/statistics/rx_bytes": "1000\n",
+     "/sys/class/net/lo/statistics/tx_bytes": "2000\n",
+     "/sys/class/net/eth0/operstate": "up\n",
+     "/sys/class/net/eth0/statistics/rx_bytes": "123456789\n",
+     "/sys/class/net/eth0/statistics/tx_bytes": "987654321\n"
+    },
+    "route": "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\neth0\t00000000\t010200C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\neth0\t000200C0\t00000000\t0003\t0\t0\t0\t00000000\t0\t0\t0\n",
+    "route6": "Destination\tPrefixLen\tSrc\tSrcPrefix\tNextHop\tMetric\tRefCnt\tUse\tFlags\tIface\n00000000000000000000000000000000\t00\t00000000000000000000000000000000\t00\tfe800000000000000000000000000001\t00000400\t00000003\t00000000\t00000003\teth0\n",
+    "resolv": "nameserver 192.0.2.53\nnameserver 2001:db8::53\nsearch example.com\n# a comment\n"
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": false,
+    "unavailable": [],
+    "interfaces": [
+     {
+      "interface_id": "380ac022509ac8493402fdc66c6bbf65",
+      "name": "eth0",
+      "kind": "ethernet",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [
+       {
+        "family": "ipv4",
+        "address": "192.0.2.10",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv6",
+        "address": "2001:db8::10",
+        "prefix_length": 64
+       }
+      ],
+      "gateway_addresses": [
+       "192.0.2.1",
+       "fe80::1"
+      ],
+      "dns_servers": [
+       "192.0.2.53",
+       "2001:db8::53"
+      ],
+      "mtu": 1500,
+      "rx_bytes": 123456789,
+      "tx_bytes": 987654321
+     },
+     {
+      "interface_id": "80a8aa160e3bef4aa7007f4be18316e9",
+      "name": "lo",
+      "kind": "loopback",
+      "state": "unknown",
+      "mac_address": null,
+      "addresses": [
+       {
+        "family": "ipv4",
+        "address": "127.0.0.1",
+        "prefix_length": 8
+       },
+       {
+        "family": "ipv6",
+        "address": "::1",
+        "prefix_length": 128
+       }
+      ],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 65536,
+      "rx_bytes": 1000,
+      "tx_bytes": 2000
+     }
+    ]
+   }
+  },
+  {
+   "name": "mac-authorised",
+   "params": {
+    "include_mac_address": true,
+    "include_ip_addresses": true
+   },
+   "linux": {
+    "interfaces": [
+     {
+      "name": "eth0",
+      "index": 2,
+      "mtu": 1500,
+      "mac": "aa:bb:cc:dd:ee:ff",
+      "flags": [
+       "up"
+      ],
+      "addrs": [
+       "192.0.2.10/24"
+      ]
+     }
+    ],
+    "sys": {
+     "/sys/class/net/eth0/operstate": "up\n",
+     "/sys/class/net/eth0/statistics/rx_bytes": "5\n",
+     "/sys/class/net/eth0/statistics/tx_bytes": "6\n"
+    },
+    "route": "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n",
+    "route6": "Destination\tPrefixLen\tSrc\tSrcPrefix\tNextHop\tMetric\tRefCnt\tUse\tFlags\tIface\n",
+    "resolv": ""
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": false,
+    "unavailable": [],
+    "interfaces": [
+     {
+      "interface_id": "380ac022509ac8493402fdc66c6bbf65",
+      "name": "eth0",
+      "kind": "ethernet",
+      "state": "up",
+      "mac_address": "aa:bb:cc:dd:ee:ff",
+      "addresses": [
+       {
+        "family": "ipv4",
+        "address": "192.0.2.10",
+        "prefix_length": 24
+       }
+      ],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 5,
+      "tx_bytes": 6
+     }
+    ]
+   }
+  },
+  {
+   "name": "mac-requested-absent",
+   "params": {
+    "include_mac_address": true,
+    "include_ip_addresses": true
+   },
+   "linux": {
+    "interfaces": [
+     {
+      "name": "tun0",
+      "index": 3,
+      "mtu": 0,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     }
+    ],
+    "sys": {
+     "/sys/class/net/tun0/operstate": "up\n",
+     "/sys/class/net/tun0/statistics/rx_bytes": "42\n"
+    },
+    "sys_errors": {
+     "/sys/class/net/tun0/statistics/tx_bytes": "not_exist"
+    },
+    "sys_exists": [
+     "/sys/devices/virtual/net/tun0"
+    ],
+    "route": "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n",
+    "route6": "Destination\tPrefixLen\tSrc\tSrcPrefix\tNextHop\tMetric\tRefCnt\tUse\tFlags\tIface\n",
+    "resolv": ""
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": true,
+    "unavailable": [
+     {
+      "field": "interfaces.905d12b1303495b8b3ca27d9cfb0592e.mac_address",
+      "reason": "not_supported"
+     },
+     {
+      "field": "interfaces.905d12b1303495b8b3ca27d9cfb0592e.mtu",
+      "reason": "not_supported"
+     },
+     {
+      "field": "interfaces.905d12b1303495b8b3ca27d9cfb0592e.tx_bytes",
+      "reason": "source_unavailable"
+     }
+    ],
+    "interfaces": [
+     {
+      "interface_id": "905d12b1303495b8b3ca27d9cfb0592e",
+      "name": "tun0",
+      "kind": "virtual",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": null,
+      "rx_bytes": 42,
+      "tx_bytes": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "ip-withheld",
+   "params": {
+    "include_mac_address": false,
+    "include_ip_addresses": false
+   },
+   "linux": {
+    "interfaces": [
+     {
+      "name": "eth0",
+      "index": 2,
+      "mtu": 1500,
+      "mac": "aa:bb:cc:dd:ee:ff",
+      "flags": [
+       "up"
+      ],
+      "addrs": [
+       "192.0.2.10/24"
+      ]
+     }
+    ],
+    "sys": {
+     "/sys/class/net/eth0/operstate": "up\n",
+     "/sys/class/net/eth0/statistics/rx_bytes": "7\n",
+     "/sys/class/net/eth0/statistics/tx_bytes": "8\n"
+    },
+    "route_error": "denied",
+    "route6_error": "denied",
+    "resolv_error": "not_exist"
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": false,
+    "unavailable": [],
+    "interfaces": [
+     {
+      "interface_id": "380ac022509ac8493402fdc66c6bbf65",
+      "name": "eth0",
+      "kind": "ethernet",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 7,
+      "tx_bytes": 8
+     }
+    ]
+   }
+  },
+  {
+   "name": "ipv6-only-link-local",
+   "params": {
+    "include_mac_address": false,
+    "include_ip_addresses": true
+   },
+   "linux": {
+    "interfaces": [
+     {
+      "name": "eth0",
+      "index": 2,
+      "mtu": 1500,
+      "mac": "aa:bb:cc:dd:ee:ff",
+      "flags": [
+       "up"
+      ],
+      "addrs": [
+       "fe80::abcd:1/64"
+      ]
+     }
+    ],
+    "sys": {
+     "/sys/class/net/eth0/operstate": "up\n",
+     "/sys/class/net/eth0/statistics/rx_bytes": "11\n",
+     "/sys/class/net/eth0/statistics/tx_bytes": "12\n"
+    },
+    "route": "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n",
+    "route6": "Destination\tPrefixLen\tSrc\tSrcPrefix\tNextHop\tMetric\tRefCnt\tUse\tFlags\tIface\n00000000000000000000000000000000\t00\t00000000000000000000000000000000\t00\tfe800000000000000000000000000001\t00000400\t00000003\t00000000\t00000003\teth0\n",
+    "resolv": "nameserver 2001:db8::53\n"
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": false,
+    "unavailable": [],
+    "interfaces": [
+     {
+      "interface_id": "380ac022509ac8493402fdc66c6bbf65",
+      "name": "eth0",
+      "kind": "ethernet",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [
+       {
+        "family": "ipv6",
+        "address": "fe80::abcd:1",
+        "prefix_length": 64
+       }
+      ],
+      "gateway_addresses": [
+       "fe80::1"
+      ],
+      "dns_servers": [
+       "2001:db8::53"
+      ],
+      "mtu": 1500,
+      "rx_bytes": 11,
+      "tx_bytes": 12
+     }
+    ]
+   }
+  },
+  {
+   "name": "multihomed-gateways",
+   "params": {
+    "include_mac_address": false,
+    "include_ip_addresses": true
+   },
+   "linux": {
+    "interfaces": [
+     {
+      "name": "eth0",
+      "index": 2,
+      "mtu": 1500,
+      "mac": "aa:bb:cc:dd:ee:ff",
+      "flags": [
+       "up"
+      ],
+      "addrs": [
+       "192.0.2.10/24"
+      ]
+     }
+    ],
+    "sys": {
+     "/sys/class/net/eth0/operstate": "up\n",
+     "/sys/class/net/eth0/statistics/rx_bytes": "21\n",
+     "/sys/class/net/eth0/statistics/tx_bytes": "22\n"
+    },
+    "route": "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\neth0\t00000000\t010200C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\neth0\t00000000\tFE0200C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\neth0\t00000000\t00000000\t0003\t0\t0\t0\t00000000\t0\t0\t0\neth0\t00000000\t010200C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\neth0\t000200C0\t630002C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\n",
+    "route6": "Destination\tPrefixLen\tSrc\tSrcPrefix\tNextHop\tMetric\tRefCnt\tUse\tFlags\tIface\n00000000000000000000000000000000\t00\t00000000000000000000000000000000\t00\tfe800000000000000000000000000001\t00000400\t00000003\t00000000\t00000003\teth0\n00000000000000000000000000000000\t00\t00000000000000000000000000000000\t00\t20010db800000000000000000000ffff\t00000400\t00000003\t00000000\t00000003\teth0\n",
+    "resolv": ""
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": false,
+    "unavailable": [],
+    "interfaces": [
+     {
+      "interface_id": "380ac022509ac8493402fdc66c6bbf65",
+      "name": "eth0",
+      "kind": "ethernet",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [
+       {
+        "family": "ipv4",
+        "address": "192.0.2.10",
+        "prefix_length": 24
+       }
+      ],
+      "gateway_addresses": [
+       "192.0.2.1",
+       "192.0.2.254",
+       "2001:db8::ffff",
+       "fe80::1"
+      ],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 21,
+      "tx_bytes": 22
+     }
+    ]
+   }
+  },
+  {
+   "name": "dns-stub-and-malformed",
+   "params": {
+    "include_mac_address": false,
+    "include_ip_addresses": true
+   },
+   "linux": {
+    "interfaces": [
+     {
+      "name": "lo",
+      "index": 1,
+      "mtu": 65536,
+      "mac": "00:00:00:00:00:00",
+      "flags": [
+       "loopback",
+       "up"
+      ],
+      "addrs": [
+       "127.0.0.1/8"
+      ]
+     },
+     {
+      "name": "eth0",
+      "index": 2,
+      "mtu": 1500,
+      "mac": "aa:bb:cc:dd:ee:ff",
+      "flags": [
+       "up"
+      ],
+      "addrs": [
+       "192.0.2.10/24"
+      ]
+     }
+    ],
+    "sys": {
+     "/sys/class/net/lo/operstate": "up\n",
+     "/sys/class/net/lo/statistics/rx_bytes": "1\n",
+     "/sys/class/net/lo/statistics/tx_bytes": "1\n",
+     "/sys/class/net/eth0/operstate": "up\n",
+     "/sys/class/net/eth0/statistics/rx_bytes": "3\n",
+     "/sys/class/net/eth0/statistics/tx_bytes": "4\n"
+    },
+    "route": "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n",
+    "route6": "Destination\tPrefixLen\tSrc\tSrcPrefix\tNextHop\tMetric\tRefCnt\tUse\tFlags\tIface\n",
+    "resolv": "nameserver 127.0.0.53\nnameserver not-an-ip\nnameserver 192.0.2.53\nsearch corp.internal\n"
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": true,
+    "unavailable": [
+     {
+      "field": "interfaces",
+      "reason": "invalid_source_data"
+     }
+    ],
+    "interfaces": [
+     {
+      "interface_id": "380ac022509ac8493402fdc66c6bbf65",
+      "name": "eth0",
+      "kind": "ethernet",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [
+       {
+        "family": "ipv4",
+        "address": "192.0.2.10",
+        "prefix_length": 24
+       }
+      ],
+      "gateway_addresses": [],
+      "dns_servers": [
+       "127.0.0.53",
+       "192.0.2.53"
+      ],
+      "mtu": 1500,
+      "rx_bytes": 3,
+      "tx_bytes": 4
+     },
+     {
+      "interface_id": "80a8aa160e3bef4aa7007f4be18316e9",
+      "name": "lo",
+      "kind": "loopback",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [
+       {
+        "family": "ipv4",
+        "address": "127.0.0.1",
+        "prefix_length": 8
+       }
+      ],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 65536,
+      "rx_bytes": 1,
+      "tx_bytes": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "malformed-name-omitted",
+   "params": {
+    "include_mac_address": false,
+    "include_ip_addresses": true
+   },
+   "linux": {
+    "interfaces": [
+     {
+      "name": "bad\u0001name",
+      "index": 9,
+      "mtu": 1500,
+      "mac": "aa:bb:cc:dd:ee:ff",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth0",
+      "index": 2,
+      "mtu": 1500,
+      "mac": "aa:bb:cc:dd:ee:ff",
+      "flags": [
+       "up"
+      ],
+      "addrs": [
+       "192.0.2.10/24"
+      ]
+     }
+    ],
+    "sys": {
+     "/sys/class/net/eth0/operstate": "up\n",
+     "/sys/class/net/eth0/statistics/rx_bytes": "31\n",
+     "/sys/class/net/eth0/statistics/tx_bytes": "32\n"
+    },
+    "route": "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n",
+    "route6": "Destination\tPrefixLen\tSrc\tSrcPrefix\tNextHop\tMetric\tRefCnt\tUse\tFlags\tIface\n",
+    "resolv": ""
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": true,
+    "unavailable": [
+     {
+      "field": "interfaces",
+      "reason": "invalid_source_data"
+     }
+    ],
+    "interfaces": [
+     {
+      "interface_id": "380ac022509ac8493402fdc66c6bbf65",
+      "name": "eth0",
+      "kind": "ethernet",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [
+       {
+        "family": "ipv4",
+        "address": "192.0.2.10",
+        "prefix_length": 24
+       }
+      ],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 31,
+      "tx_bytes": 32
+     }
+    ]
+   }
+  },
+  {
+   "name": "counters-mtu-invalid",
+   "params": {
+    "include_mac_address": false,
+    "include_ip_addresses": true
+   },
+   "linux": {
+    "interfaces": [
+     {
+      "name": "eth0",
+      "index": 2,
+      "mtu": 40,
+      "mac": "aa:bb:cc:dd:ee:ff",
+      "flags": [
+       "up"
+      ],
+      "addrs": [
+       "192.0.2.10/24"
+      ]
+     }
+    ],
+    "sys": {
+     "/sys/class/net/eth0/operstate": "weird\n",
+     "/sys/class/net/eth0/statistics/rx_bytes": "12x\n",
+     "/sys/class/net/eth0/statistics/tx_bytes": "99999999999999999999999\n"
+    },
+    "route": "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n",
+    "route6": "Destination\tPrefixLen\tSrc\tSrcPrefix\tNextHop\tMetric\tRefCnt\tUse\tFlags\tIface\n",
+    "resolv": ""
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": true,
+    "unavailable": [
+     {
+      "field": "interfaces.380ac022509ac8493402fdc66c6bbf65.mtu",
+      "reason": "invalid_source_data"
+     },
+     {
+      "field": "interfaces.380ac022509ac8493402fdc66c6bbf65.rx_bytes",
+      "reason": "invalid_source_data"
+     },
+     {
+      "field": "interfaces.380ac022509ac8493402fdc66c6bbf65.tx_bytes",
+      "reason": "invalid_source_data"
+     }
+    ],
+    "interfaces": [
+     {
+      "interface_id": "380ac022509ac8493402fdc66c6bbf65",
+      "name": "eth0",
+      "kind": "ethernet",
+      "state": "unknown",
+      "mac_address": null,
+      "addresses": [
+       {
+        "family": "ipv4",
+        "address": "192.0.2.10",
+        "prefix_length": 24
+       }
+      ],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": null,
+      "rx_bytes": null,
+      "tx_bytes": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "gateway-dns-sources-unavailable",
+   "params": {
+    "include_mac_address": false,
+    "include_ip_addresses": true
+   },
+   "linux": {
+    "interfaces": [
+     {
+      "name": "eth0",
+      "index": 2,
+      "mtu": 1500,
+      "mac": "aa:bb:cc:dd:ee:ff",
+      "flags": [
+       "up"
+      ],
+      "addrs": [
+       "192.0.2.10/24"
+      ]
+     }
+    ],
+    "sys": {
+     "/sys/class/net/eth0/operstate": "up\n",
+     "/sys/class/net/eth0/statistics/rx_bytes": "41\n",
+     "/sys/class/net/eth0/statistics/tx_bytes": "42\n"
+    },
+    "route_error": "not_exist",
+    "route6_error": "not_exist",
+    "resolv_error": "not_exist"
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": true,
+    "unavailable": [
+     {
+      "field": "interfaces",
+      "reason": "source_unavailable"
+     }
+    ],
+    "interfaces": [
+     {
+      "interface_id": "380ac022509ac8493402fdc66c6bbf65",
+      "name": "eth0",
+      "kind": "ethernet",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [
+       {
+        "family": "ipv4",
+        "address": "192.0.2.10",
+        "prefix_length": 24
+       }
+      ],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 41,
+      "tx_bytes": 42
+     }
+    ]
+   }
+  },
+  {
+   "name": "addresses-over-32-truncated",
+   "params": {
+    "include_mac_address": false,
+    "include_ip_addresses": true
+   },
+   "linux": {
+    "interfaces": [
+     {
+      "name": "eth0",
+      "index": 2,
+      "mtu": 1500,
+      "mac": "aa:bb:cc:dd:ee:ff",
+      "flags": [
+       "up"
+      ],
+      "addrs": [
+       "10.0.0.1/24",
+       "10.0.0.2/24",
+       "10.0.0.3/24",
+       "10.0.0.4/24",
+       "10.0.0.5/24",
+       "10.0.0.6/24",
+       "10.0.0.7/24",
+       "10.0.0.8/24",
+       "10.0.0.9/24",
+       "10.0.0.10/24",
+       "10.0.0.11/24",
+       "10.0.0.12/24",
+       "10.0.0.13/24",
+       "10.0.0.14/24",
+       "10.0.0.15/24",
+       "10.0.0.16/24",
+       "10.0.0.17/24",
+       "10.0.0.18/24",
+       "10.0.0.19/24",
+       "10.0.0.20/24",
+       "10.0.0.21/24",
+       "10.0.0.22/24",
+       "10.0.0.23/24",
+       "10.0.0.24/24",
+       "10.0.0.25/24",
+       "10.0.0.26/24",
+       "10.0.0.27/24",
+       "10.0.0.28/24",
+       "10.0.0.29/24",
+       "10.0.0.30/24",
+       "10.0.0.31/24",
+       "10.0.0.32/24",
+       "10.0.0.33/24"
+      ]
+     }
+    ],
+    "sys": {
+     "/sys/class/net/eth0/operstate": "up\n",
+     "/sys/class/net/eth0/statistics/rx_bytes": "51\n",
+     "/sys/class/net/eth0/statistics/tx_bytes": "52\n"
+    },
+    "route": "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n",
+    "route6": "Destination\tPrefixLen\tSrc\tSrcPrefix\tNextHop\tMetric\tRefCnt\tUse\tFlags\tIface\n",
+    "resolv": ""
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": true,
+    "unavailable": [
+     {
+      "field": "interfaces.380ac022509ac8493402fdc66c6bbf65.addresses",
+      "reason": "truncated"
+     }
+    ],
+    "interfaces": [
+     {
+      "interface_id": "380ac022509ac8493402fdc66c6bbf65",
+      "name": "eth0",
+      "kind": "ethernet",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [
+       {
+        "family": "ipv4",
+        "address": "10.0.0.1",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.2",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.3",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.4",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.5",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.6",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.7",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.8",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.9",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.10",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.11",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.12",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.13",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.14",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.15",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.16",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.17",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.18",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.19",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.20",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.21",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.22",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.23",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.24",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.25",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.26",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.27",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.28",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.29",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.30",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.31",
+        "prefix_length": 24
+       },
+       {
+        "family": "ipv4",
+        "address": "10.0.0.32",
+        "prefix_length": 24
+       }
+      ],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 51,
+      "tx_bytes": 52
+     }
+    ]
+   }
+  },
+  {
+   "name": "interfaces-over-128-truncated",
+   "params": {
+    "include_mac_address": false,
+    "include_ip_addresses": true
+   },
+   "linux": {
+    "interfaces": [
+     {
+      "name": "eth0",
+      "index": 2,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth1",
+      "index": 3,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth2",
+      "index": 4,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth3",
+      "index": 5,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth4",
+      "index": 6,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth5",
+      "index": 7,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth6",
+      "index": 8,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth7",
+      "index": 9,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth8",
+      "index": 10,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth9",
+      "index": 11,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth10",
+      "index": 12,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth11",
+      "index": 13,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth12",
+      "index": 14,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth13",
+      "index": 15,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth14",
+      "index": 16,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth15",
+      "index": 17,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth16",
+      "index": 18,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth17",
+      "index": 19,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth18",
+      "index": 20,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth19",
+      "index": 21,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth20",
+      "index": 22,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth21",
+      "index": 23,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth22",
+      "index": 24,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth23",
+      "index": 25,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth24",
+      "index": 26,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth25",
+      "index": 27,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth26",
+      "index": 28,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth27",
+      "index": 29,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth28",
+      "index": 30,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth29",
+      "index": 31,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth30",
+      "index": 32,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth31",
+      "index": 33,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth32",
+      "index": 34,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth33",
+      "index": 35,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth34",
+      "index": 36,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth35",
+      "index": 37,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth36",
+      "index": 38,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth37",
+      "index": 39,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth38",
+      "index": 40,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth39",
+      "index": 41,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth40",
+      "index": 42,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth41",
+      "index": 43,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth42",
+      "index": 44,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth43",
+      "index": 45,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth44",
+      "index": 46,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth45",
+      "index": 47,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth46",
+      "index": 48,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth47",
+      "index": 49,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth48",
+      "index": 50,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth49",
+      "index": 51,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth50",
+      "index": 52,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth51",
+      "index": 53,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth52",
+      "index": 54,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth53",
+      "index": 55,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth54",
+      "index": 56,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth55",
+      "index": 57,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth56",
+      "index": 58,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth57",
+      "index": 59,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth58",
+      "index": 60,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth59",
+      "index": 61,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth60",
+      "index": 62,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth61",
+      "index": 63,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth62",
+      "index": 64,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth63",
+      "index": 65,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth64",
+      "index": 66,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth65",
+      "index": 67,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth66",
+      "index": 68,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth67",
+      "index": 69,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth68",
+      "index": 70,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth69",
+      "index": 71,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth70",
+      "index": 72,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth71",
+      "index": 73,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth72",
+      "index": 74,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth73",
+      "index": 75,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth74",
+      "index": 76,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth75",
+      "index": 77,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth76",
+      "index": 78,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth77",
+      "index": 79,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth78",
+      "index": 80,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth79",
+      "index": 81,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth80",
+      "index": 82,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth81",
+      "index": 83,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth82",
+      "index": 84,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth83",
+      "index": 85,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth84",
+      "index": 86,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth85",
+      "index": 87,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth86",
+      "index": 88,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth87",
+      "index": 89,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth88",
+      "index": 90,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth89",
+      "index": 91,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth90",
+      "index": 92,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth91",
+      "index": 93,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth92",
+      "index": 94,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth93",
+      "index": 95,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth94",
+      "index": 96,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth95",
+      "index": 97,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth96",
+      "index": 98,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth97",
+      "index": 99,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth98",
+      "index": 100,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth99",
+      "index": 101,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth100",
+      "index": 102,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth101",
+      "index": 103,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth102",
+      "index": 104,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth103",
+      "index": 105,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth104",
+      "index": 106,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth105",
+      "index": 107,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth106",
+      "index": 108,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth107",
+      "index": 109,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth108",
+      "index": 110,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth109",
+      "index": 111,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth110",
+      "index": 112,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth111",
+      "index": 113,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth112",
+      "index": 114,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth113",
+      "index": 115,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth114",
+      "index": 116,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth115",
+      "index": 117,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth116",
+      "index": 118,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth117",
+      "index": 119,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth118",
+      "index": 120,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth119",
+      "index": 121,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth120",
+      "index": 122,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth121",
+      "index": 123,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth122",
+      "index": 124,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth123",
+      "index": 125,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth124",
+      "index": 126,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth125",
+      "index": 127,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth126",
+      "index": 128,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth127",
+      "index": 129,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     },
+     {
+      "name": "eth128",
+      "index": 130,
+      "mtu": 1500,
+      "mac": "",
+      "flags": [
+       "up"
+      ],
+      "addrs": []
+     }
+    ],
+    "sys_by_suffix": {
+     "operstate": "up\n",
+     "statistics/rx_bytes": "1\n",
+     "statistics/tx_bytes": "2\n"
+    },
+    "route": "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n",
+    "route6": "Destination\tPrefixLen\tSrc\tSrcPrefix\tNextHop\tMetric\tRefCnt\tUse\tFlags\tIface\n",
+    "resolv": ""
+   },
+   "data": {
+    "schema_version": 1,
+    "collected_at": "2026-12-30T09:00:00Z",
+    "partial": true,
+    "unavailable": [
+     {
+      "field": "interfaces",
+      "reason": "truncated"
+     }
+    ],
+    "interfaces": [
+     {
+      "interface_id": "031084926fa7ce322e19cbe53d930f69",
+      "name": "eth104",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "0472dcd2a990d544e4396a362b123561",
+      "name": "eth45",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "0542cb0e81c907da15fbe3b556bbb804",
+      "name": "eth5",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "06c5ea2e2bc316108358edb72b74d5e2",
+      "name": "eth30",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "08e708f41d8d73c3fa10f6513859fdf8",
+      "name": "eth108",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "0a302e69af05105b427de8e86179136e",
+      "name": "eth116",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "0d00d6ea068b3ddd74e42f4fb5804ebd",
+      "name": "eth41",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "0d5c779d64eac518b70ab6e5d00f8e4d",
+      "name": "eth58",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "0d82523c401ef9744859f4b4104f0c02",
+      "name": "eth42",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "0d9bf348d928f48730f8efe543577b2d",
+      "name": "eth55",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "0dcea9cdbbb743e096286bff67e6e69f",
+      "name": "eth118",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "0e8fbfc60a1aa17a5a9a961b32d71bf7",
+      "name": "eth18",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "0f958e57b993ea0952bcfcbbfd37a8e0",
+      "name": "eth10",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "12bca375ddbcc7482c4ddbf11458d895",
+      "name": "eth39",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "1360dfa7558b4c7771bc9a69dabd81f2",
+      "name": "eth77",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "136d87f789fc76eb2cc298af7b49f440",
+      "name": "eth88",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "1e2f9e9bdc99fe553fc6d4ab054bbe7d",
+      "name": "eth125",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "1f8f55c990501bc4b7c69cd644b3ee59",
+      "name": "eth48",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "2002ef2092333a94d3666ad47b0ed67f",
+      "name": "eth96",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "22bd080018d880497847880d2deaa1ae",
+      "name": "eth105",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "260d0d9dbaa5ad4d1d5ffa4ec7d0ad7d",
+      "name": "eth122",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "293f74a6a8b1394fff6112bebce89853",
+      "name": "eth62",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "2aa4ddca36e710ca2879429a9b86a3e0",
+      "name": "eth73",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "2b55e474cc8b063ba9802762e3402eaa",
+      "name": "eth32",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "34d6311454a5c35682918085c47cfca2",
+      "name": "eth82",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "356e4382883f85ed4207b3e3a8d2fcff",
+      "name": "eth38",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "380ac022509ac8493402fdc66c6bbf65",
+      "name": "eth0",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "3dbe0720569ebb6bc2eb758c334c2f53",
+      "name": "eth66",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "41a13b1a866d86e04c0dec4bf7817e9c",
+      "name": "eth57",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "43f6505f13512f7527a46d5d05454906",
+      "name": "eth19",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "45c4df875c633bb3406b7f0dbc5f3099",
+      "name": "eth114",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "45e0e760ad07ee857f799aceb59d5335",
+      "name": "eth14",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "476f8879af3e43be60952a6b6915fb23",
+      "name": "eth52",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "47919a083fc536a6c6bcd91631b3aadc",
+      "name": "eth47",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "484d2f2847e4f6b934ccb4dbd10aac2c",
+      "name": "eth91",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "4879db56dfe4d19f277760509e204bf6",
+      "name": "eth81",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "49ac0451fb49186018502fafa3ee98a9",
+      "name": "eth83",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "4a05057009a08ed029395aba9459497f",
+      "name": "eth3",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "4b5be2dc7ce02e72324062bc9f01eee8",
+      "name": "eth103",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "53bb2c174f200c30c8a88e1ffa543b4e",
+      "name": "eth84",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "54e4565bf0bf5342e51f4ac3d499fa68",
+      "name": "eth110",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "560683f6f2a0815060949e51a04cc0b0",
+      "name": "eth115",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "5d52bc9e30c3576db8742aa2ccfa5fe3",
+      "name": "eth87",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "5f50461b8c68afeaed90888e6fbfa0b9",
+      "name": "eth22",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "64b7f525ba2c280308ea2cad299fe1a2",
+      "name": "eth27",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "65e3e2c7bcc0035526dc3ce3baa87726",
+      "name": "eth44",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "68703737eb41d8edb9d5ba93a547bfb1",
+      "name": "eth6",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "688afd418dd798e17bf8a7278cff2344",
+      "name": "eth106",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "6b9ead3c1c55ad130024328698edbb05",
+      "name": "eth16",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "6e1b77eacbacf5e2f267f95f56a2b26d",
+      "name": "eth28",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "6e9c497ac1d2214bdc9b33beaf22084e",
+      "name": "eth7",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "72fd8bf18c951c23900795fe4cfa0ccf",
+      "name": "eth61",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "734f06bba549e3ebe813fd3ab34e527b",
+      "name": "eth46",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "73777020f1b6517eea264e995eb22379",
+      "name": "eth24",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "7392a254230a64fa3d16ce14e6f582c9",
+      "name": "eth72",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "7392c39d5554e77386502f9a9c13d9b5",
+      "name": "eth120",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "73eed892182a23b0b41518cac085e079",
+      "name": "eth97",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "755a4247cf073d36ef5cd6be74b57409",
+      "name": "eth90",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "772fe63fa12128f7b576bdacabdd5b15",
+      "name": "eth26",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "7766177aebf96779f9f9fbe3b2aae43a",
+      "name": "eth50",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "777435f3b332f372bd4fd7a0d2836bb9",
+      "name": "eth54",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "799e5e63368a5a36e513bbb912c9192c",
+      "name": "eth79",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "7d029876a06173f1d04491efaa018ca9",
+      "name": "eth119",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "7dccff06fe4eb5002c5910563a1fb8a1",
+      "name": "eth71",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "7e9d284b90b7933f71f30eb37b6249a6",
+      "name": "eth93",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "8036b79c7b5615b78c4bc7e20c3312d6",
+      "name": "eth53",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "804d3f633b8145d6c437d0dac8efb62e",
+      "name": "eth127",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "81de386fd6197ef1ac6435e21561a915",
+      "name": "eth11",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "86ea99cc7987d7eb52de49cffb915213",
+      "name": "eth15",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "87f42c3f4776bd1eba2ce04c8e09729e",
+      "name": "eth49",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "88f0ae601073b6bcf416b6b4b25102b8",
+      "name": "eth109",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "89188afb9f7f09d9fdbda9e328dbc139",
+      "name": "eth69",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "8e15bdeb04d851a350f721ab5d669411",
+      "name": "eth76",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "8ea14161732a0751507458d6ab5a6a96",
+      "name": "eth85",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "8fd2e5cf4c3329453e3031c476971139",
+      "name": "eth68",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "946c61c3974bc72bb2e0f57277135cda",
+      "name": "eth98",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "94d1f9abc974b0741c45dd32fa264048",
+      "name": "eth59",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "95469f249cae3ae9698f0fca51d47cab",
+      "name": "eth124",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "967a2a914387d7dab9c754f9b8ea63d3",
+      "name": "eth36",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "97352f92b752779460f929da4339973e",
+      "name": "eth67",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "97ea55e79b5622013745da8a2437a7d2",
+      "name": "eth25",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "993de2768c0f245ea26cd36ae99c9926",
+      "name": "eth94",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "9a0621f12382d5596e94341712f7fc9f",
+      "name": "eth17",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "9ad8d72bf987fd5a3083bc41cb1bdab3",
+      "name": "eth99",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "9c39f850548e374045462feb18fe9ffd",
+      "name": "eth95",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "9f43a7ae360d5e6e3b542c1cfb20ac9f",
+      "name": "eth112",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "a06b1a44fd8f2588812c6130ce2b9184",
+      "name": "eth35",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "a0ba9f4bea0bea3945fc15174b993bef",
+      "name": "eth51",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "a0e03be81052f3d0d458a042e0a80454",
+      "name": "eth111",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "a8f435e4a2782ac6b649240797b92957",
+      "name": "eth89",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "aac15e198abc4cb864967b8b5781db83",
+      "name": "eth63",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "ab574e2bcbcae9dcfcc51717d3b4c6f6",
+      "name": "eth12",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "adee4de0edc54bd3ea551854db7d2d03",
+      "name": "eth33",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "ae7f56860d42ca73a4f90aeeb6ea13a2",
+      "name": "eth101",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "aedeeae03d2807fd1e50e87186540b4d",
+      "name": "eth43",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "af835c57491ea068d3be2e3f20007f02",
+      "name": "eth74",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "afe72b3e721c2253495d23dac3810dbc",
+      "name": "eth13",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "aff5306fc8560e69e2881107a311b197",
+      "name": "eth113",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "b113d98284de1bed3e569a9bc1519b88",
+      "name": "eth128",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "b12e71126c7455f1d7905a0a2552e1f5",
+      "name": "eth37",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "b215c93bce79b3f8b27316021c71e5f5",
+      "name": "eth121",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "b27ea7eddaea8b042d31553870c4f1b5",
+      "name": "eth1",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "b38b916e89ad0104403e5aa6a2f98314",
+      "name": "eth117",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "b4b49bed64d82e7692e8832517f2884d",
+      "name": "eth102",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "b830958039ed044e2d3ceef67b9075e7",
+      "name": "eth100",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "be0d58f447ff5e7a13f6e1208bada199",
+      "name": "eth4",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "c06cb71aaba02aca2c66b9934e803bac",
+      "name": "eth9",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "c1dba7eb711d6f466f4dbb832cac4d56",
+      "name": "eth107",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "c26ffa0ba4b7db9a4d64b621873d8117",
+      "name": "eth31",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "c844b4fde0705b9804cbcc47524de36a",
+      "name": "eth92",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "cde372c37cd1c9040c51d97903a0cc6d",
+      "name": "eth60",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "cf97b183f969181107ad84e1eecb23f4",
+      "name": "eth123",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "d00673e2e017f00e028d1ec757dfa5e6",
+      "name": "eth75",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "d49774e1766b8a00133ce92e802c00a2",
+      "name": "eth40",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "d59ef5f302601eb19272e6af7ae20fd1",
+      "name": "eth21",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "dcefadb0cbef9815d5cba9749c34d349",
+      "name": "eth8",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "dd90b75d0d8984cb5b49eabfb6d25fcd",
+      "name": "eth80",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "e052c3f9c623d91ceb65dfcc02843a80",
+      "name": "eth78",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "e3308ba8d59f56bd3a86fe7b76384845",
+      "name": "eth126",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "e349118706f6d7d12d79d11149d5448b",
+      "name": "eth64",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "e764c101bc2caaabd6e68c0e2bcd4090",
+      "name": "eth2",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "f5efb8689108fcbb475654ecd1d43b36",
+      "name": "eth86",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "f6556351de469ce0c5af08484689cc8e",
+      "name": "eth65",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "f87accd38ff575c94aaad2fc350ca901",
+      "name": "eth34",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "fb2013c526391396fa10e313b018d3b4",
+      "name": "eth23",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "fb8aede6ae3889c47bb88c43a760d93b",
+      "name": "eth70",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "fe1aa0ac9e72dc92c1891f38a735e8ec",
+      "name": "eth56",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     },
+     {
+      "interface_id": "fe557812ec0e3a61a8e29a84e35a59ba",
+      "name": "eth29",
+      "kind": "unknown",
+      "state": "up",
+      "mac_address": null,
+      "addresses": [],
+      "gateway_addresses": [],
+      "dns_servers": [],
+      "mtu": 1500,
+      "rx_bytes": 1,
+      "tx_bytes": 2
+     }
+    ]
+   }
+  }
+ ]
+}

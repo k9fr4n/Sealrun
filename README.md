@@ -150,7 +150,7 @@ format 2, policy version 2, heartbeat capabilities, common result
 envelope and ceilings) are frozen, and the first inventory commands
 build on them.
 
-Four commands exist today:
+Five commands exist today:
 
 | Command | Kind | What it does |
 |---|---|---|
@@ -158,6 +158,7 @@ Four commands exist today:
 | `service.restart` | Sensitive | Restarts one named operating-system service through the privileged helper. In managed mode only, and only when all four conditions hold: the signed catalogue declares it in its exact compiled-in shape, local policy is in `operate` mode and names that exact service, a fresh single-use operator authorisation bound to the job is present, and the helper's own allowlist and re-verification agree. |
 | `system.resources` | Read-only | Reports logical CPU count, CPU utilisation over a bounded sample window, load averages (Linux; `null`/`not_supported` on Windows), and memory and swap/pagefile numbers — partial results with exact unavailable reasons when a source cannot be read. See [`docs/command-contracts.md`](docs/command-contracts.md). |
 | `storage.volumes` | Read-only | Lists at most 256 volumes with opaque IDs, filesystem, capacity numbers, read-only flag and kind. Network and removable volumes are excluded by default, mount paths require a local policy opt-in, and there are no file names, no traversal and no mounting. |
+| `network.interfaces` | Read-only | Lists at most 128 of the machine's own network interfaces with opaque IDs, name, kind, state, canonical IP addresses, default gateways, configured DNS servers, MTU and byte counters. MAC addresses are off by default and require a raised local data ceiling; there is no scan, capture, ARP/route table, connection list, active DNS or shell. |
 
 Packaging exists for both platforms: Linux `.deb`, `.rpm` and
 tarball artefacts (amd64/arm64) with systemd units and a narrow

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"store\":\"all\",\"expiring_within_days\":30}")

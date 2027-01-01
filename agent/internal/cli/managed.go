@@ -1059,7 +1059,7 @@ func (l *managedLoop) runPollerSupervisor(ctx context.Context) {
 
 // buildManagedLoop assembles syncer + poller + adapter from the
 // Serve factory dependencies and the preflight state.
-func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register func(*commands.Registry) error) (transport.CatalogueLoop, error) {
+func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register registerFunc) (transport.CatalogueLoop, error) {
 	syncer, err := cataloguesync.New(deps)
 	if err != nil {
 		return nil, err
@@ -1073,7 +1073,7 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 	syncer.SetTrustStoreFunc(wiring.effectiveCatalogueTrustStore)
 	registry := commands.NewRegistry()
 	if register != nil {
-		if err := register(registry); err != nil {
+		if err := register(deps.StateDir, registry); err != nil {
 			return nil, err
 		}
 	}

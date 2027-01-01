@@ -25,7 +25,6 @@ import (
 	"syscall"
 
 	"github.com/k9fr4n/sealrun/agent/internal/cataloguesync"
-	"github.com/k9fr4n/sealrun/agent/internal/commands"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 	"github.com/k9fr4n/sealrun/agent/internal/transport"
 	"github.com/k9fr4n/sealrun/agent/internal/winservice"
@@ -70,7 +69,7 @@ func catalogueSyncFactory(deps transport.ServeDeps) (transport.CatalogueLoop, er
 // point. When not SCM-launched the body runs in the
 // foreground exactly as before, parented on an empty
 // context.
-func runServe(rest []string, stdout, stderr io.Writer, seams phase2Seams, register func(*commands.Registry) error) int {
+func runServe(rest []string, stdout, stderr io.Writer, seams phase2Seams, register registerFunc) int {
 	handled, code := winservice.Main("Sealrun", func(ctx context.Context, markRunning func()) int {
 		return runServeBody(ctx, rest, stdout, stderr, seams, register, markRunning)
 	})
@@ -80,7 +79,7 @@ func runServe(rest []string, stdout, stderr io.Writer, seams phase2Seams, regist
 	return runServeBody(context.Background(), rest, stdout, stderr, seams, register, func() {})
 }
 
-func runServeBody(parentCtx context.Context, rest []string, stdout, stderr io.Writer, seams phase2Seams, register func(*commands.Registry) error, markRunning func()) int {
+func runServeBody(parentCtx context.Context, rest []string, stdout, stderr io.Writer, seams phase2Seams, register registerFunc, markRunning func()) int {
 	if handled, code := helpHandled(rest, stdout, stderr); handled {
 		return code
 	}

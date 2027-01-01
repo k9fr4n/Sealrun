@@ -5,15 +5,17 @@ import "encoding/json"
 
 // Inventory command IDs.
 const (
-	SystemResourcesCommandID   = "system.resources"
-	StorageVolumesCommandID    = "storage.volumes"
-	NetworkInterfacesCommandID = "network.interfaces"
-	ServiceListCommandID       = "service.list"
-	ServiceStatusCommandID     = "service.status"
-	ProcessListCommandID       = "process.list"
-	SoftwareInventoryCommandID = "software.inventory"
-	UpdatesPendingCommandID    = "updates.pending"
-	SecurityPostureCommandID   = "security.posture"
+	SystemResourcesCommandID       = "system.resources"
+	StorageVolumesCommandID        = "storage.volumes"
+	NetworkInterfacesCommandID     = "network.interfaces"
+	ServiceListCommandID           = "service.list"
+	ServiceStatusCommandID         = "service.status"
+	ProcessListCommandID           = "process.list"
+	SoftwareInventoryCommandID     = "software.inventory"
+	UpdatesPendingCommandID        = "updates.pending"
+	SecurityPostureCommandID       = "security.posture"
+	CertificatesInventoryCommandID = "certificates.inventory"
+	SessionListCommandID           = "session.list"
 )
 
 func systemResourcesContract() Contract {
@@ -258,6 +260,66 @@ func securityPostureContract() Contract {
 		},
 		Defaults: map[string]json.RawMessage{
 			"include_product_names": json.RawMessage(`true`),
+		},
+	}
+}
+
+func certificatesInventoryContract() Contract {
+	minimum, maximum := 1.0, 500.0
+	daysMin, daysMax := 0.0, 3650.0
+	maxCursorLength := 512
+	return Contract{
+		ID:                  CertificatesInventoryCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskReadOnly,
+		DataSensitivity:     SensitivitySensitiveData,
+		Platforms:           []string{"linux", "windows"},
+		TimeoutCapSeconds:   30,
+		OutputCapBytes:      131072,
+		RateIntervalSeconds: 300,
+		Parameters: Schema{
+			Type: "object",
+			Properties: map[string]Property{
+				"store": {Type: "string", Enum: []json.RawMessage{
+					json.RawMessage(`"machine"`), json.RawMessage(`"trust"`),
+					json.RawMessage(`"system"`), json.RawMessage(`"all"`),
+				}},
+				"expiring_within_days": {Type: "integer", Minimum: &daysMin, Maximum: &daysMax},
+				"limit":                {Type: "integer", Minimum: &minimum, Maximum: &maximum},
+				"cursor":               {Type: "string", MaxLength: &maxCursorLength},
+			},
+			Required: []string{},
+		},
+		Defaults: map[string]json.RawMessage{
+			"store":  json.RawMessage(`"machine"`),
+			"limit":  json.RawMessage(`100`),
+			"cursor": json.RawMessage(`""`),
+		},
+	}
+}
+
+func sessionListContract() Contract {
+	return Contract{
+		ID:                  SessionListCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskReadOnly,
+		DataSensitivity:     SensitivitySensitiveData,
+		Platforms:           []string{"linux", "windows"},
+		TimeoutCapSeconds:   10,
+		OutputCapBytes:      32768,
+		RateIntervalSeconds: 30,
+		Parameters: Schema{
+			Type: "object",
+			Properties: map[string]Property{
+				"include_identity": {Type: "boolean"},
+			},
+			Required: []string{},
+		},
+		GatedFields: []GatedField{
+			{Parameter: "include_identity", OptIn: "allow_session_identity"},
+		},
+		Defaults: map[string]json.RawMessage{
+			"include_identity": json.RawMessage(`false`),
 		},
 	}
 }

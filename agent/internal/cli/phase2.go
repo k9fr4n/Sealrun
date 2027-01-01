@@ -19,7 +19,6 @@ import (
 	"strings"
 
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
-	"github.com/k9fr4n/sealrun/agent/internal/commands"
 	"github.com/k9fr4n/sealrun/agent/internal/config"
 	"github.com/k9fr4n/sealrun/agent/internal/enrol"
 	"github.com/k9fr4n/sealrun/agent/internal/identity"
@@ -113,7 +112,7 @@ func (s phase2Seams) defaultConfigFile() (string, error) {
 
 func runFullWithPhase2(args []string, stdout, stderr io.Writer, goos, goarch string,
 	defaultConfigDir, defaultStateDir func() (string, error),
-	register func(*commands.Registry) error,
+	register registerFunc,
 	seams phase2Seams) int {
 	seams = seams.withDefaults()
 	// Tests inject the config/state seams through seams; the

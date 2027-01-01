@@ -9,6 +9,7 @@ import (
 
 	"github.com/k9fr4n/sealrun/agent/internal/audit"
 	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
+	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
 	"github.com/k9fr4n/sealrun/agent/internal/policy"
 	"github.com/k9fr4n/sealrun/agent/internal/rejection"
 )
@@ -332,6 +333,10 @@ func (r *Runner) RunJob(ctx context.Context, req JobRequest) JobOutcome {
 	// happens here.
 	execCtx, cancel := context.WithTimeout(ctx, effective)
 	defer cancel()
+	// Carry the effective output ceiling (the same min the
+	// post-execution check below applies) so a command can
+	// budget its result to a tighter catalogue/policy cap.
+	execCtx = datacontract.WithOutputCap(execCtx, min(pol.EffectiveOutputCap(catCmd), catalogue.ManagedMaxOutputBytes))
 	resultCh := make(chan execResult, 1)
 	go func() {
 		defer func() {

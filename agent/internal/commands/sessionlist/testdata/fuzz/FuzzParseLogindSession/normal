@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("UID=1000\nSTATE=active\nTYPE=tty\nCLASS=user\nSEAT=seat0\nREMOTE=0\nACTIVE=1\nREALTIME=1798614000000000\n")

@@ -435,7 +435,7 @@ func TestRunRegisterFailureEnvelope(t *testing.T) {
 		"--state-dir", filepath.Join(dir, "state")}
 	got := runFull(args, &stdout, &stderr, runtime.GOOS, runtime.GOARCH,
 		pathsUnusedConfig, pathsUnusedState,
-		func(reg *commands.Registry) error {
+		func(_ string, reg *commands.Registry) error {
 			if err := reg.Register(&registerFailCmd{}); err != nil {
 				return err
 			}

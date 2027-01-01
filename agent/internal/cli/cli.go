@@ -19,7 +19,10 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -28,16 +31,19 @@ import (
 
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
+	"github.com/k9fr4n/sealrun/agent/internal/commands/certificatesinventory"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/networkinterfaces"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/processlist"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/securityposture"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/serviceinventory"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/servicerestart"
+	"github.com/k9fr4n/sealrun/agent/internal/commands/sessionlist"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/softwareinventory"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/storagevolumes"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/systeminfo"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/systemresources"
 	"github.com/k9fr4n/sealrun/agent/internal/commands/updatespending"
+	"github.com/k9fr4n/sealrun/agent/internal/identity"
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/runner"
 )
@@ -167,7 +173,31 @@ func run(args []string, stdout, stderr io.Writer, goos, goarch string) int {
 // service.restart's entry is inert in the agent process (its
 // Execute always fails closed); sensitive dispatch goes only
 // through the step-21 executor in managed serve wiring.
-func registerCommands(reg *commands.Registry) error {
+// identityFingerprintProvider resolves the SHA-256 hex
+// fingerprint of the active machine identity certificate
+// (DER body) for the certificates command's exclusion.
+// ActiveCertificate never returns a nil certificate with
+// a nil error; anything else is fail-closed by the caller.
+func identityFingerprintProvider(stateDir string) func() (string, error) {
+	return func() (string, error) {
+		cert, _, err := identity.ActiveCertificate(stateDir)
+		if err != nil {
+			return "", err
+		}
+		if cert == nil {
+			return "", errors.New("active identity certificate is missing")
+		}
+		sum := sha256.Sum256(cert.Raw)
+		return hex.EncodeToString(sum[:]), nil
+	}
+}
+
+// registerFunc wires the compiled commands into reg for
+// the given state directory (the certificates command
+// resolves the machine identity certificate from it).
+type registerFunc func(stateDir string, reg *commands.Registry) error
+
+func registerCommands(stateDir string, reg *commands.Registry) error {
 	if err := reg.Register(systeminfo.New()); err != nil {
 		return err
 	}
@@ -201,12 +231,18 @@ func registerCommands(reg *commands.Registry) error {
 	if err := reg.Register(securityposture.New()); err != nil {
 		return err
 	}
+	if err := reg.Register(certificatesinventory.New(identityFingerprintProvider(stateDir))); err != nil {
+		return err
+	}
+	if err := reg.Register(sessionlist.New()); err != nil {
+		return err
+	}
 	return reg.Register(servicerestart.New())
 }
 
 func runFull(args []string, stdout, stderr io.Writer, goos, goarch string,
 	defaultConfigDir, defaultStateDir func() (string, error),
-	register func(*commands.Registry) error) int {
+	register registerFunc) int {
 	return runFullWithPhase2(args, stdout, stderr, goos, goarch,
 		defaultConfigDir, defaultStateDir, register,
 		realPhase2Seams(defaultConfigDir, defaultStateDir))
@@ -239,7 +275,7 @@ func flagName(token string) string {
 
 func runCommand(rest []string, stdout, stderr io.Writer, goos string,
 	defaultConfigDir, defaultStateDir func() (string, error),
-	register func(*commands.Registry) error) int {
+	register registerFunc) int {
 	if len(rest) == 0 {
 		return usageError(stderr, "run requires a command ID")
 	}
@@ -303,7 +339,7 @@ func runCommand(rest []string, stdout, stderr io.Writer, goos string,
 	cataloguePath, trustDir, policyPath, stateDir, auditLogPath := resolvedPaths(values)
 
 	reg := commands.NewRegistry()
-	if err := register(reg); err != nil {
+	if err := register(stateDir, reg); err != nil {
 		r := runner.New(runner.Config{AgentVersion: buildinfo.Version})
 		return printResult(stdout, r.ImmediateFailure())
 	}

@@ -423,6 +423,11 @@ jobs:
           fuzz_one agent/internal/commands/securityposture FuzzDecodeSecureBootVar
           fuzz_one agent/internal/commands/securityposture FuzzSecurityParams
           fuzz_one agent/internal/commands/securityposture FuzzProductString
+          fuzz_one agent/internal/commands/certificatesinventory FuzzParsePEMCertificates
+          fuzz_one agent/internal/commands/certificatesinventory FuzzCertificatesParams
+          fuzz_one agent/internal/commands/sessionlist FuzzParseLogindSession
+          fuzz_one agent/internal/commands/sessionlist FuzzParseUtmp
+          fuzz_one agent/internal/commands/sessionlist FuzzSessionParams
           fuzz_one agent/internal/transport FuzzCommandCapabilities
           fuzz_one agent/internal/jobs FuzzJobEnvelopeDecode
           fuzz_one agent/internal/jobs FuzzJobBatchDecode

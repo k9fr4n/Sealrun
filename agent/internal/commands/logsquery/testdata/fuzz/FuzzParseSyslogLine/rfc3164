@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("Dec 30 17:59:41 myhost sshd[1234]: Failed password")

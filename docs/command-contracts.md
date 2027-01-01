@@ -5,13 +5,13 @@ The contracts every phase 4A command consumes. The binary implements
 `system.resources`, `storage.volumes`, `network.interfaces`,
 `service.list`, `service.status`, `process.list`,
 `software.inventory`, `updates.pending`, `security.posture`,
-`certificates.inventory` and
-`session.list`; no
+`certificates.inventory`, `session.list` and
+`logs.query`; no
 `operate` command exists outside test code. The
 [security posture](security-posture.md) command documents
 its per-platform evidence in its own page, as do the
 [certificates and sessions](certificates-sessions.md)
-commands.
+commands and the [log query](logs-query.md) command.
 
 ## Three independent gates
 
@@ -42,8 +42,9 @@ and authorises nothing.
 | `security.posture` | 1 | `read-only` | `sensitive-data` | none | 30 s | 64 KiB | 300 s |
 | `certificates.inventory` | 1 | `read-only` | `sensitive-data` | none | 30 s | 128 KiB | 300 s |
 | `session.list` | 1 | `read-only` | `sensitive-data` | none | 10 s | 32 KiB | 30 s |
+| `logs.query` | 1 | `read-only` | `sensitive-data` | none | 30 s | 128 KiB | 30 s |
 
-All thirteen run on Linux and Windows. Dispatch of `service.restart` stays
+All fourteen run on Linux and Windows. Dispatch of `service.restart` stays
 additionally bounded by the helper IPC deadline. The registry is
 compiled in and immutable.
 
@@ -133,8 +134,9 @@ on the running platform — including `command.system.resources.v1`,
 `command.process.list.v1`, `command.software.inventory.v1`,
 `command.updates.pending.v1`,
 `command.security.posture.v1`,
-`command.certificates.inventory.v1` and
-`command.session.list.v1` on
+`command.certificates.inventory.v1`,
+`command.session.list.v1` and
+`command.logs.query.v1` on
 both platforms. The software capability claims no RPM
 coverage and the updates capability claims no dnf
 coverage; coverage is reported per result through the
@@ -1298,6 +1300,56 @@ renders the all-null partial while the parent deadline is
 live, and wholesale `execution_timeout` happens only on
 parent expiry. The merged audit schema is unchanged.
 
+### `logs.query`
+
+A bounded, paginated log query over enumerated sources
+only; the full contract — parameter and result tables,
+per-platform source mapping, policy examples, the
+no-redaction warning and partial-result guidance — is
+documented in [`docs/logs-query.md`](logs-query.md).
+Sensitive-data classification: refused under the default
+`operational` ceiling (metadata included) and by a
+version 1 policy, before any log source is touched.
+
+Parameters are exactly `source` (`system` default;
+`security`, `application`, `auth`, `journal`),
+`window_seconds` (60..86400, default 3600, the half-open
+window ending at execution start), `min_level`
+(`warning` default; `debug`, `info`, `error`,
+`critical`), `limit` (1..200, default 100), `cursor`
+(string, at most 512 characters, bound to the effective
+filters and the fixed first-page window; `null` is
+`parameters_invalid`) and `include_message` (boolean,
+default `false`), gated by **both** the
+`allow_log_messages` policy opt-in and the
+`sensitive-data` ceiling. The effective `source` must
+additionally be an exact member of `logs.allowed_sources`
+(default `[system]`), else `policy_data_not_allowed`
+before any backend call. The server selects among enums
+only; no XPath, pattern, channel, provider or path string
+is ever accepted from a job.
+
+The result is the envelope plus `source`, `window_start`,
+`window_end`, `items` and `page`. Items carry exactly
+`timestamp`, `source`, `level`, `event_id`, `provider`,
+`message` and `message_truncated`; `message` is null
+unless messages were requested and opted in, and no
+redaction is performed or claimed in any mode. Order is
+timestamp descending with the pinned nulls-last
+tiebreaks; the byte cap shortens the page from the end
+with a resumable cursor. Pagination is position
+resumption over the fixed first-page window (no snapshot
+isolation). Windows reads only system properties unless
+messages are allowed; Linux reads bounded tails of the
+enumerated files only. `journal` is an honest partial on
+both platforms in version 1. Timeout behaviour mirrors
+the sibling inventories: an internal deadline preserving
+collected evidence as a partial, and wholesale
+`execution_timeout` with no invented page on parent
+expiry. The merged audit schema is unchanged, and no
+source, provider, event identifier or message value ever
+enters it.
+
 ### Platform sources and matrix
 
 | Topic | Linux | Windows |
@@ -1320,6 +1372,7 @@ parent expiry. The merged audit schema is unchanged.
 | Security posture (`security.posture`) | Bounded reads of enumerated files only: `/etc/ufw/ufw.conf` (firewalld has no file evidence — D‑Bus only — and kernel module presence is not consulted), `/proc/mounts` + `/etc/crypttab`, the SecureBoot efivariable under `/sys/firmware/efi/efivars`, `/sys/class/tpm/*/device/tpm_version`, `/var/run/reboot-required` + `/run/reboot-required`, and `/etc/passwd` + `/etc/group` for the UID‑0/sudo/wheel count (names discarded after counting). Realtime is `not_applicable`; antivirus is `unknown`/`not_supported` — absence is never proof of absence | Firewall policy COM (`HNetCfg.FwPolicy2`, current profiles only), Security Center product-list COM (antivirus: state + signature status; no version property and only a display-string state timestamp, so version/age stay null; realtime from the same products), BitLocker always `unknown` (no non-WMI stdlib route), Secure Boot from `GetFirmwareType` + the `UEFISecureBootEnabled` registry DWORD, TPM from `Tbsi_GetDeviceInfo`, reboot from the three enumerated registry checks, Administrators count from `NetLocalGroupGetMembers` (group resolved by well-known SID) with names/SIDs discarded in memory. All COM on one locked thread with deterministic release |
 | Certificates (`certificates.inventory`) | `trust`: first existing of `/etc/ssl/certs/ca-certificates.crt`, `/etc/pki/tls/certs/ca-bundle.crt` (PEM `CERTIFICATE` blocks only; other blocks ignored and never retained, malformed certificate blocks invalid-and-skipped, a bundle with no certificate blocks is invalid evidence). `system`: the bundle's paired directory (else first existing readable candidate directory), regular `.pem`/`.crt` files only with symlink containment inside the resolved directory, each file PEM-or-DER. `machine` is `not_supported` (`items: null` alone; an entry alongside the other stores under `all`). Bounds: bundle 8 MiB/10000 blocks, 2000 files, 1 MiB per file, 32 MiB total, 256 KiB per DER; `private_key_present` is `null`/`not_supported` whenever any item is returned. The agent's active identity certificate is silently excluded in every store; the previous generation is not | LocalMachine stores `MY` (machine), `ROOT` (trust) and `CA` (system) opened read-only through CryptoAPI; DER copied under the 256 KiB bound with contexts freed. Key presence is a size-only property probe using the errno captured from the probe call itself (present → `true`, documented not-found → `false`, access denied → `null` with `permission_denied`, any other error → `null` with `source_unavailable`); no key is opened, used or exported and no provider/container name is read. Store-open failures degrade per store (`permission_denied` for access denied) |
 | Sessions (`session.list`) | Logind state files under `/run/systemd/sessions` when that directory exists (empty or unreadable included — never a utmp fallback then); only `UID`, `TYPE`, `CLASS`, `STATE`, `ACTIVE`, `SEAT`, `TTY`, `REMOTE`, `REALTIME` consumed, start time from `REALTIME` microseconds only, identity by UID through `/etc/passwd` only when opted in (the `USER` value is never used). Absent directory: utmp fallback `/var/run/utmp` then `/run/utmp` (384-byte `USER_PROCESS` records; user field never decoded into a retained value, host content never emitted), else all-null `not_supported`. Bounds: 10000 files, 64 KiB per file, 8192 bytes per line, 4 MiB utmp, 1 MiB passwd | Terminal Services level-0 enumeration plus one per-session session-info-ex query supplying lock flags (lock state; unreadable is `unknown`, never assumed unlocked) and the Level-1 logon time (`started_at`; the dedicated logon-time class is documented to always return `ERROR_NOT_SUPPORTED` and is never queried), client protocol type (kind), and — only under the `allow_session_identity` double opt-in — user/domain names. Session name never emitted; client address/name and program classes never queried; every buffer freed. Enumeration failure is all-null (`permission_denied` for access denied) |
+| Logs (`logs.query`) | Bounded tail reads of enumerated files only (`syslog`→`messages`, `auth.log`→`secure`, plus the single plain `.1` sibling when coverage requires it; compressed rotations never opened): `lstat` regular-file/symlink-containment refusal for devices, FIFOs, directories and escapes; 16 MiB tail, 200000 lines, 8192 bytes per line; one inconsistency retry then `source_unavailable`. Two fuzzed parsers (RFC 3164 with year inference, RFC 3339) with PRI/keyword level determination; hostname discarded; `event_id` always null; `journal` is `source_unavailable` in version 1. Message remainder copied into the result only when requested and opted in | `EvtQuery` (+`EvtNext`/`EvtRender`/`EvtFormatMessage`/`EvtClose`) in `wevtapi.dll` through stdlib lazy bindings over the fixed `System`/`Security`/`Application` channels, `auth` restricted to the compiled logon/logoff ID set; XPath compiled locally from enums and window only (level-0-as-info encoded explicitly), reverse direction, 10000-candidate cap; system properties only unless messages are allowed and opted in. `journal` is `not_supported`. Access denied is a `permission_denied` partial, never elevation |
 | Pending updates (`updates.pending`) | `/var/lib/dpkg/status` (installed `Package`/`Version`/`Architecture` retained) compared in-process against `/var/lib/apt/lists/*_Packages[.gz]` candidates (JSON-free bounded streaming, gzip via stdlib, ≤64 files / ≤16 MiB compressed each / ≤64 MiB expanded total, symlink-contained, security pockets by `-security` suite segment) with full Debian version comparison; `cache_updated_at` is the newest mtime among lists files parsed to completion. dnf is claim-none: stat-only evidence (`/var/cache/dnf`, `/var/lib/rpm`) selects `source: "dnf"` with `items: null`/`source_unavailable` because the rpmdb formats have no stdlib reader. Reboot marker stat'ed at `/var/run/reboot-required` and `/run/reboot-required` | Windows Update Agent COM in-proc session (`Microsoft.Update.Session`), searcher put **offline** (`Online=false`) before the fixed `(IsInstalled=0 and IsHidden=0)` search; per update only identity (`guid:revision`), title (when requested), MSRC severity, category IDs/names, last-deployment-change time and installation reboot behavior are read, every object released on one locked thread. No download/install/EULA/hide/refresh call exists. Reboot state from the three enumerated `KEY_READ` registry checks (CBS `RebootPending`, WindowsUpdate `RebootRequired`, `PendingFileRenameOperations`). No last-search-time accessor exists, so `cache_updated_at` is `null` with an entry |
 | Software enumeration (`software.inventory`) | `/var/lib/dpkg/status` only, streamed read-only under a 64 MiB cap; only `Package`/`Status`/`Version`/`Architecture` retained (case-insensitive names), only `install ok installed` reported; malformed paragraphs skipped with resync at the next blank line; at most 20000 items. RPM database directories are stat'ed for existence only (`/var/lib/rpm`, `/usr/lib/sysimage/rpm`) and never read — no stdlib BDB/SQLite reader exists, so RPM reports `source_unavailable` per the pinned rule | `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall` in the 64-bit and 32-bit views (`KEY_READ` + view flag only; 386 builds read the native view once), at most 10000 subkeys per view; queries only `DisplayName`, `Publisher`, `DisplayVersion`, `InstallDate`, `SystemComponent` (+ `InstallLocation` only when paths are requested and opted in) under an 8192-byte retained cap; architecture derived from the view and the agent binary architecture. No other key or value is ever queried; subkey names order the walk and are never emitted |
 | Process enumeration (`process.list`) | Numeric `/proc` entries; per process `stat` (identity, state, CPU ticks, start ticks) + `status` (`VmRSS`, `VmSize`, effective `Uid`) only, plus `cmdline` (8192-byte cap) only when requested and opted in; `/proc/stat` `btime` once; `/etc/passwd` (4 MiB, once) only when owners are requested and opted in. Tick-derived fields degrade `not_supported` (no pure-stdlib tick rate; see the command section) | Toolhelp32 snapshot (`TH32CS_SNAPPROCESS`, pid/parent/base name), then per process `PROCESS_QUERY_LIMITED_INFORMATION` only: `GetProcessTimes`, `GetProcessMemoryInfo` (working set), native VM-counters query (virtual size), token + `LookupAccountSid` only when owners are requested and opted in, native command-line query class (8192-byte cap; `not_supported` where unavailable) only when requested and opted in. No broader access mask, no target-memory read, no privilege |

@@ -428,6 +428,10 @@ jobs:
           fuzz_one agent/internal/commands/sessionlist FuzzParseLogindSession
           fuzz_one agent/internal/commands/sessionlist FuzzParseUtmp
           fuzz_one agent/internal/commands/sessionlist FuzzSessionParams
+          fuzz_one agent/internal/commands/logsquery FuzzParseSyslogLine
+          fuzz_one agent/internal/commands/logsquery FuzzParseLogsParams
+          fuzz_one agent/internal/commands/logsquery FuzzDecodeCursor
+          fuzz_one agent/internal/commands/logsquery FuzzBuildXPath
           fuzz_one agent/internal/transport FuzzCommandCapabilities
           fuzz_one agent/internal/jobs FuzzJobEnvelopeDecode
           fuzz_one agent/internal/jobs FuzzJobBatchDecode

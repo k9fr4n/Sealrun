@@ -205,12 +205,16 @@ is truncated on a UTF-8 boundary with an `items[].identity`
 
 Sessions are enumerated at level 0 through the Terminal
 Services APIs against the local machine, and each session is
-then queried for only the pinned evidence: logon time (always),
-client protocol type for the kind (0 is console, 1 and 2 are
-remote, anything else or a failed query is `unknown`), and the
-session-info lock flags — an active session is `locked` or
-`active` only when the flags say so, and `unknown` when they
-cannot be read, never assumed unlocked. Connected sessions are
+then queried for only the pinned evidence: the
+session-info-ex structure (always), which supplies both the
+logon time (`started_at`) and the lock flags — an active
+session is `locked` or `active` only when the flags say so,
+and `unknown` when they cannot be read, never assumed
+unlocked — and the client protocol type for the kind (0 is
+console, 1 and 2 are remote, anything else or a failed query
+is `unknown`). The dedicated logon-time information class is
+never queried: Microsoft documents it as always returning
+`ERROR_NOT_SUPPORTED`. Connected sessions are
 `active`; disconnected sessions are `disconnected`; idle and
 the remaining connect states are `unknown`. Session 0 reports like
 any other session. User and domain names are queried only

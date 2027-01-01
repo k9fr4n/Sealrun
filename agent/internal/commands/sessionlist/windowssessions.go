@@ -2,28 +2,73 @@ package sessionlist
 
 // The Windows session backend logic: WTS session
 // enumeration behind a narrow seam. Only the pinned
-// information classes are ever queried (logon time,
-// protocol type, session-info-ex lock flags, and — only
-// under the identity double opt-in — user/domain names);
+// information classes are ever queried (session-info-ex
+// for lock flags and logon time, protocol type, and —
+// only under the identity double opt-in — user/domain
+// names);
 // client address/name and every other class are
 // structurally absent from this seam.
 
 import (
 	"context"
+	"encoding/binary"
 	"time"
 
 	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
 )
 
 // WTS information classes (pinned; no other class exists
-// in this file or its adapter).
+// in this file or its adapter). There is deliberately no
+// WTSLogonTime (18) query: Microsoft Learn documents that
+// class as always returning FALSE with
+// ERROR_NOT_SUPPORTED. Started_at comes from the LogonTime
+// field inside the WTSSessionInfoEx Level-1 structure
+// instead, queried once per session below.
 const (
 	wtsUserName           = 5
 	wtsDomainName         = 7
 	wtsClientProtocolType = 16
-	wtsLogonTime          = 18
 	wtsSessionInfoEx      = 25
 )
+
+// WTSSessionInfoEx wire layout (wtsapi32.h
+// WTSINFOEXW/WTSINFOEX_LEVEL1_W, as returned by
+// WTSQuerySessionInformationW on amd64/arm64): Level@0,
+// padding, Level1@8 { SessionId@8, SessionState@12,
+// SessionFlags@16, WinStationName@20[33], UserName@86[21],
+// DomainName@128[18], padding, LogonTime@168 (FILETIME) }.
+const (
+	infoExFlagsOffset     = 16
+	infoExLogonTimeOffset = 168
+	infoExMinBytes        = infoExLogonTimeOffset + 8
+)
+
+// wtsInfoEx is the decoded Level-1 evidence this command
+// consumes: lock flags and logon FILETIME only. Session
+// name, user and domain strings inside the same structure
+// are never decoded into the result (identity comes from
+// the dedicated name classes, only under opt-in).
+type wtsInfoEx struct {
+	flags     int32
+	logonTime uint64 // FILETIME (100ns since 1601)
+}
+
+// parseInfoEx decodes one WTSSessionInfoEx buffer. The
+// whole buffer must reach the LogonTime field: a shorter
+// or wrong-level buffer is a failed query, never a
+// partial decode.
+func parseInfoEx(raw []byte) (wtsInfoEx, bool) {
+	if len(raw) < infoExMinBytes {
+		return wtsInfoEx{}, false
+	}
+	if level := binary.LittleEndian.Uint32(raw[0:4]); level != 1 {
+		return wtsInfoEx{}, false
+	}
+	return wtsInfoEx{
+		flags:     int32(binary.LittleEndian.Uint32(raw[infoExFlagsOffset : infoExFlagsOffset+4])),
+		logonTime: binary.LittleEndian.Uint64(raw[infoExLogonTimeOffset : infoExLogonTimeOffset+8]),
+	}, true
+}
 
 // WTS connect states.
 const (
@@ -54,13 +99,14 @@ type wtsAPI interface {
 	// queryText reads a string class (user/domain name).
 	// Logic calls it only under the identity opt-in.
 	queryText(sessionID uint32, class uint32) (string, bool)
-	// queryLogonTime returns FILETIME (100ns since 1601).
-	queryLogonTime(sessionID uint32) (uint64, bool)
 	// queryProtocol returns the client protocol type:
 	// 0 console, 1 ICA, 2 RDP.
 	queryProtocol(sessionID uint32) (uint32, bool)
-	// querySessionFlags returns the Level1 SessionFlags.
-	querySessionFlags(sessionID uint32) (int32, bool)
+	// queryInfoEx returns the decoded Level-1 lock flags and
+	// logon FILETIME for one session. The errno is the
+	// captured call error on failure (0 on success) for
+	// caller-side availability discrimination in tests.
+	queryInfoEx(sessionID uint32) (wtsInfoEx, uint32, bool)
 }
 
 type windowsBackend struct {
@@ -128,18 +174,20 @@ func (b *windowsBackend) mapSession(entry wtsSessionEntry, opts requestOptions) 
 	} else {
 		rec.kind = "unknown"
 	}
-	// State: connect state plus lock evidence only.
-	rec.state = mapWTSState(entry.state, func() (int32, bool) {
-		return b.api.querySessionFlags(entry.id)
-	})
-	if filetime, ok := b.api.queryLogonTime(entry.id); ok {
-		if at, valid := filetimeToTime(filetime); valid {
-			rec.startedAt, rec.startedKnown = at, true
-		} else {
-			rec.startedReason = datacontract.ReasonInvalidSourceData
-		}
-	} else {
+	// One InfoEx query per session supplies both the lock
+	// evidence and the logon time. Started_at mapping mirrors
+	// the former logon-class query exactly: a failed query
+	// is source_unavailable; a successful query whose value
+	// is not a representable instant (zero, pre-1970, or
+	// past 9999) is invalid_source_data.
+	infoEx, _, infoOK := b.api.queryInfoEx(entry.id)
+	rec.state = mapWTSState(entry.state, infoEx.flags, infoOK)
+	if !infoOK {
 		rec.startedReason = datacontract.ReasonSourceUnavailable
+	} else if at, valid := filetimeToTime(infoEx.logonTime); valid {
+		rec.startedAt, rec.startedKnown = at, true
+	} else {
+		rec.startedReason = datacontract.ReasonInvalidSourceData
 	}
 	if opts.includeIdentity {
 		user, userOK := b.api.queryText(entry.id, wtsUserName)
@@ -171,14 +219,13 @@ func wtsFailureReason(code uint32) datacontract.Reason {
 // mapWTSState maps connect state plus lock evidence.
 // An active session whose lock state cannot be read is
 // unknown, never assumed unlocked.
-func mapWTSState(connectState int32, flags func() (int32, bool)) string {
+func mapWTSState(connectState int32, flags int32, flagsOK bool) string {
 	switch connectState {
 	case wtsActive:
-		value, ok := flags()
-		if !ok {
+		if !flagsOK {
 			return "unknown"
 		}
-		switch value {
+		switch flags {
 		case sessionFlagLock:
 			return "locked"
 		case sessionFlagUnlock:

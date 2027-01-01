@@ -2,8 +2,11 @@ package sessionlist
 
 import (
 	"context"
+	"encoding/binary"
 	"testing"
 	"time"
+
+	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
 )
 
 type fakeWTSAPI struct {
@@ -11,9 +14,9 @@ type fakeWTSAPI struct {
 	enumCode   uint32
 	protocol   map[uint32]uint32
 	protocolOK map[uint32]bool
-	flags      map[uint32]int32
-	flagsOK    map[uint32]bool
-	logon      map[uint32]uint64
+	infoEx     map[uint32]wtsInfoEx
+	infoExOK   map[uint32]bool // sessionID -> query succeeds (default: present in infoEx)
+	infoExErr  map[uint32]uint32
 	users      map[uint32]string
 	domains    map[uint32]string
 	queried    []uint32 // info classes queried, in order
@@ -41,12 +44,6 @@ func (f *fakeWTSAPI) queryText(sessionID uint32, class uint32) (string, bool) {
 	return "", false
 }
 
-func (f *fakeWTSAPI) queryLogonTime(sessionID uint32) (uint64, bool) {
-	f.queried = append(f.queried, wtsLogonTime)
-	v, ok := f.logon[sessionID]
-	return v, ok
-}
-
 func (f *fakeWTSAPI) queryProtocol(sessionID uint32) (uint32, bool) {
 	f.queried = append(f.queried, wtsClientProtocolType)
 	v, ok := f.protocol[sessionID]
@@ -59,16 +56,18 @@ func (f *fakeWTSAPI) queryProtocol(sessionID uint32) (uint32, bool) {
 	return v, true
 }
 
-func (f *fakeWTSAPI) querySessionFlags(sessionID uint32) (int32, bool) {
+func (f *fakeWTSAPI) queryInfoEx(sessionID uint32) (wtsInfoEx, uint32, bool) {
 	f.queried = append(f.queried, wtsSessionInfoEx)
-	v, ok := f.flags[sessionID]
+	if f.infoExOK != nil {
+		if ok, marked := f.infoExOK[sessionID]; marked && !ok {
+			return wtsInfoEx{}, f.infoExErr[sessionID], false
+		}
+	}
+	v, ok := f.infoEx[sessionID]
 	if !ok {
-		return 0, false
+		return wtsInfoEx{}, f.infoExErr[sessionID], false
 	}
-	if f.flagsOK != nil {
-		return v, f.flagsOK[sessionID]
-	}
-	return v, true
+	return v, 0, true
 }
 
 func filetimeFor(t time.Time) uint64 {
@@ -84,16 +83,11 @@ func baseFakeWTS() *fakeWTSAPI {
 			{id: 3, state: wtsActive},
 		},
 		protocol: map[uint32]uint32{0: 0, 1: 0, 2: 2, 3: 2},
-		flags: map[uint32]int32{
-			0: sessionFlagUnlock,
-			1: sessionFlagLock,
-			3: sessionFlagUnknown,
-		},
-		logon: map[uint32]uint64{
-			0: filetimeFor(fixedTime.Add(-2 * time.Hour)),
-			1: filetimeFor(fixedTime.Add(-time.Hour)),
-			2: filetimeFor(fixedTime.Add(-30 * time.Minute)),
-			3: filetimeFor(fixedTime.Add(-10 * time.Minute)),
+		infoEx: map[uint32]wtsInfoEx{
+			0: {flags: sessionFlagUnlock, logonTime: filetimeFor(fixedTime.Add(-2 * time.Hour))},
+			1: {flags: sessionFlagLock, logonTime: filetimeFor(fixedTime.Add(-time.Hour))},
+			2: {flags: sessionFlagUnlock, logonTime: filetimeFor(fixedTime.Add(-30 * time.Minute))},
+			3: {flags: sessionFlagUnknown, logonTime: filetimeFor(fixedTime.Add(-10 * time.Minute))},
 		},
 		users:   map[uint32]string{1: "alice", 2: "bob"},
 		domains: map[uint32]string{1: "CORP"},
@@ -136,14 +130,22 @@ func TestWindowsSessionMapping(t *testing.T) {
 		t.Errorf("session 3 = %+v, want unknown (flags unknown)", byID["3"])
 	}
 	if !byID["1"].startedKnown || byID["1"].startedAt.Format(time.RFC3339) != "2026-12-30T17:00:00Z" {
-		t.Errorf("session 1 started = %v", byID["1"].startedAt)
+		t.Errorf("session 1 started = %v, want InfoEx LogonTime 2026-12-30T17:00:00Z", byID["1"].startedAt)
+	}
+	// Logon time is independent of connect state: the
+	// disconnected session still reports its start.
+	if !byID["2"].startedKnown || byID["2"].startedAt.Format(time.RFC3339) != "2026-12-30T17:30:00Z" {
+		t.Errorf("session 2 started = %v known=%v, want 2026-12-30T17:30:00Z", byID["2"].startedAt, byID["2"].startedKnown)
 	}
 	if res.summary.total != 4 || res.summary.active != 1 || res.summary.locked != 1 ||
 		res.summary.disconnected != 1 || res.summary.remote != 2 {
 		t.Errorf("summary = %+v", res.summary)
 	}
 	// Identity classes were queried only because opted in.
-	foundUser, foundDomain := false, false
+	// Started/lock evidence comes from InfoEx (25) alone:
+	// the documented-always-FALSE logon class (18) is
+	// never queried.
+	foundUser, foundDomain, foundInfoEx := false, false, false
 	for _, class := range api.queried {
 		if class == wtsUserName {
 			foundUser = true
@@ -151,6 +153,15 @@ func TestWindowsSessionMapping(t *testing.T) {
 		if class == wtsDomainName {
 			foundDomain = true
 		}
+		if class == wtsSessionInfoEx {
+			foundInfoEx = true
+		}
+		if class == 18 {
+			t.Errorf("WTSLogonTime class 18 queried (documented always FALSE): %v", api.queried)
+		}
+	}
+	if !foundInfoEx {
+		t.Errorf("InfoEx class never queried: %v", api.queried)
 	}
 	if !foundUser || !foundDomain {
 		t.Errorf("identity classes not queried under opt-in: %v", api.queried)
@@ -161,7 +172,7 @@ func TestWindowsIdleMapsUnknown(t *testing.T) {
 	api := baseFakeWTS()
 	api.entries = append(api.entries, wtsSessionEntry{id: 4, state: wtsIdle})
 	api.protocol[4] = 2
-	api.logon[4] = filetimeFor(fixedTime)
+	api.infoEx[4] = wtsInfoEx{flags: sessionFlagUnlock, logonTime: filetimeFor(fixedTime)}
 	res := listWindowsSessions(t, api, false)
 	var idle *record
 	for i := range res.records {
@@ -177,6 +188,9 @@ func TestWindowsIdleMapsUnknown(t *testing.T) {
 	}
 	if idle.kind != "remote" {
 		t.Errorf("idle kind = %q, want remote (protocol still applies)", idle.kind)
+	}
+	if !idle.startedKnown {
+		t.Errorf("idle startedKnown = false, want InfoEx logon time populated regardless of connect state")
 	}
 	if res.summary.total != 5 || res.summary.disconnected != 1 {
 		t.Errorf("summary = %+v, want total 5 with disconnected still 1 (idle inflates neither)", res.summary)
@@ -224,13 +238,21 @@ func TestWindowsEnumerateDeniedAllNull(t *testing.T) {
 
 func TestWindowsLockUnknownNeverAssumedUnlocked(t *testing.T) {
 	api := baseFakeWTS()
-	// Session 1 flags query fails: active session must be
-	// unknown, not active.
-	api.flagsOK = map[uint32]bool{1: false}
+	// Session 1 InfoEx query fails: active session must be
+	// unknown, not active, and started_at degrades with
+	// source_unavailable (the former logon-query-failure
+	// mapping).
+	api.infoExOK = map[uint32]bool{1: false}
+	api.infoExErr = map[uint32]uint32{1: 5}
 	res := listWindowsSessions(t, api, false)
 	for _, rec := range res.records {
-		if rec.id == "1" && rec.state == "active" {
-			t.Errorf("lock-unreadable session assumed unlocked: %+v", rec)
+		if rec.id == "1" {
+			if rec.state != "unknown" {
+				t.Errorf("lock-unreadable session state = %q, want unknown: %+v", rec.state, rec)
+			}
+			if rec.startedKnown || rec.startedReason != datacontract.ReasonSourceUnavailable {
+				t.Errorf("InfoEx-failed started = %+v, want null + source_unavailable", rec)
+			}
 		}
 	}
 	// Protocol query failure: kind unknown, not console.
@@ -241,5 +263,87 @@ func TestWindowsLockUnknownNeverAssumedUnlocked(t *testing.T) {
 		if rec.id == "1" && rec.kind != "unknown" {
 			t.Errorf("protocol-unreadable kind = %+v, want unknown", rec)
 		}
+	}
+}
+
+func TestParseInfoExOffsets(t *testing.T) {
+	// Synthetic WTSSessionInfoEx buffer in C layout
+	// (wtsapi32.h WTSINFOEXW/WTSINFOEX_LEVEL1_W on
+	// amd64/arm64): Level@0, Level1@8 { SessionId@8,
+	// SessionState@12, SessionFlags@16, WinStationName@20,
+	// UserName@86, DomainName@128, pad, LogonTime@168 }.
+	// SessionState is Active (0) at offset 12 while
+	// SessionFlags is UNLOCK (1) at offset 16: reading
+	// flags at 12 would report this active session locked.
+	raw := make([]byte, 240)
+	binary.LittleEndian.PutUint32(raw[0:4], 1)
+	binary.LittleEndian.PutUint32(raw[12:16], uint32(wtsActive))
+	binary.LittleEndian.PutUint32(raw[16:20], uint32(sessionFlagUnlock))
+	want := fixedTime.Add(-90 * time.Minute)
+	binary.LittleEndian.PutUint64(raw[infoExLogonTimeOffset:infoExLogonTimeOffset+8], filetimeFor(want))
+	info, ok := parseInfoEx(raw)
+	if !ok {
+		t.Fatalf("parseInfoEx(full buffer) ok=false")
+	}
+	if info.flags != sessionFlagUnlock {
+		t.Errorf("flags = %d, want UNLOCK(%d) from offset 16, not SessionState at 12", info.flags, sessionFlagUnlock)
+	}
+	at, valid := filetimeToTime(info.logonTime)
+	if !valid || !at.Equal(want) {
+		t.Errorf("logonTime converts to %v valid=%v, want %v", at, valid, want)
+	}
+	if _, ok := parseInfoEx(raw[:100]); ok {
+		t.Errorf("short buffer parsed ok, want rejection")
+	}
+	bad := append([]byte(nil), raw...)
+	binary.LittleEndian.PutUint32(bad[0:4], 2)
+	if _, ok := parseInfoEx(bad); ok {
+		t.Errorf("level-2 buffer parsed ok, want rejection")
+	}
+}
+
+func TestWindowsInfoExZeroLogonTime(t *testing.T) {
+	api := &fakeWTSAPI{
+		entries:  []wtsSessionEntry{{id: 1, state: wtsActive}},
+		protocol: map[uint32]uint32{1: 0},
+		infoEx:   map[uint32]wtsInfoEx{1: {flags: sessionFlagUnlock, logonTime: 0}},
+	}
+	res := listWindowsSessions(t, api, false)
+	if len(res.records) != 1 {
+		t.Fatalf("records = %+v", res.records)
+	}
+	rec := res.records[0]
+	// A successful query with a zero (unrepresentable)
+	// logon instant keeps the former invalid mapping.
+	if rec.startedKnown || rec.startedReason != datacontract.ReasonInvalidSourceData {
+		t.Fatalf("record = %+v, want started null + invalid_source_data", rec)
+	}
+	if rec.state != "active" {
+		t.Errorf("state = %q, want active (flags still read)", rec.state)
+	}
+	cmd := newCommand(&windowsBackend{api: api}, func() time.Time { return fixedTime })
+	data := execData(t, cmd, `{}`)
+	if len(data.Items) != 1 || data.Items[0].StartedAt != nil {
+		t.Fatalf("items = %+v, want started_at null", data.Items)
+	}
+	if !hasEntry(data, "items[].started_at", datacontract.ReasonInvalidSourceData) {
+		t.Errorf("envelope = %+v, want started_at invalid_source_data entry", data.Envelope)
+	}
+}
+
+func TestWindowsInfoExFailureStartedEntry(t *testing.T) {
+	api := &fakeWTSAPI{
+		entries:   []wtsSessionEntry{{id: 1, state: wtsActive}},
+		protocol:  map[uint32]uint32{1: 0},
+		infoExOK:  map[uint32]bool{1: false},
+		infoExErr: map[uint32]uint32{1: 5},
+	}
+	cmd := newCommand(&windowsBackend{api: api}, func() time.Time { return fixedTime })
+	data := execData(t, cmd, `{}`)
+	if len(data.Items) != 1 || data.Items[0].StartedAt != nil || data.Items[0].State != "unknown" {
+		t.Fatalf("items = %+v, want started_at null and state unknown on InfoEx failure", data.Items)
+	}
+	if !hasEntry(data, "items[].started_at", datacontract.ReasonSourceUnavailable) {
+		t.Errorf("envelope = %+v, want started_at source_unavailable entry", data.Envelope)
 	}
 }

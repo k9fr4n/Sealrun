@@ -93,26 +93,36 @@ func (wtsNativeAPI) enumerate() ([]wtsSessionEntry, uint32) {
 }
 
 // queryRaw runs one WTSQuerySessionInformationW query and
-// returns a bounded copy of the returned bytes.
+// returns a bounded copy of the returned bytes. Production
+// callers ignore the errno: any failure degrades the one
+// field to unknown and no mapping distinguishes failures.
 func (wtsNativeAPI) queryRaw(sessionID uint32, class uint32) ([]byte, bool) {
+	raw, _, ok := wtsNativeAPI{}.queryRawErrno(sessionID, class)
+	return raw, ok
+}
+
+// queryRawErrno is queryRaw plus the errno captured from
+// the failed call itself, for the native smoke test's
+// availability discrimination. The buffer is copied out
+// before it is freed on every path.
+func (wtsNativeAPI) queryRawErrno(sessionID uint32, class uint32) ([]byte, uint32, bool) {
 	if procWTSQuerySessionInformationW.Find() != nil || procWTSFreeMemory.Find() != nil {
-		return nil, false
+		return nil, 0, false
 	}
 	var buffer unsafe.Pointer
 	var returned uint32
 	ret, _, callErr := procWTSQuerySessionInformationW.Call(
 		0, uintptr(sessionID), uintptr(class),
 		uintptr(unsafe.Pointer(&buffer)), uintptr(unsafe.Pointer(&returned)))
-	_ = callErr // any failure degrades this session's field to unknown; the errno changes no mapping
 	if ret == 0 || buffer == nil || returned == 0 || returned > maxQueryBytes {
 		if buffer != nil {
 			procWTSFreeMemory.Call(uintptr(buffer))
 		}
-		return nil, false
+		return nil, errnoOf(callErr), false
 	}
 	defer procWTSFreeMemory.Call(uintptr(buffer))
 	raw := unsafe.Slice((*byte)(buffer), int(returned))
-	return append([]byte(nil), raw...), true
+	return append([]byte(nil), raw...), 0, true
 }
 
 func (a wtsNativeAPI) queryText(sessionID uint32, class uint32) (string, bool) {
@@ -134,18 +144,6 @@ func (a wtsNativeAPI) queryText(sessionID uint32, class uint32) (string, bool) {
 	return string(utf16.Decode(units[:end])), true
 }
 
-func (a wtsNativeAPI) queryLogonTime(sessionID uint32) (uint64, bool) {
-	raw, ok := a.queryRaw(sessionID, wtsLogonTime)
-	if !ok || len(raw) < 8 {
-		return 0, false
-	}
-	var value uint64
-	for i := 0; i < 8; i++ {
-		value |= uint64(raw[i]) << (8 * i)
-	}
-	return value, true
-}
-
 func (a wtsNativeAPI) queryProtocol(sessionID uint32) (uint32, bool) {
 	raw, ok := a.queryRaw(sessionID, wtsClientProtocolType)
 	if !ok || len(raw) < 4 {
@@ -154,15 +152,19 @@ func (a wtsNativeAPI) queryProtocol(sessionID uint32) (uint32, bool) {
 	return uint32(raw[0]) | uint32(raw[1])<<8 | uint32(raw[2])<<16 | uint32(raw[3])<<24, true
 }
 
-func (a wtsNativeAPI) querySessionFlags(sessionID uint32) (int32, bool) {
-	raw, ok := a.queryRaw(sessionID, wtsSessionInfoEx)
-	if !ok || len(raw) < 16 {
-		return 0, false
+// queryInfoEx runs the single WTSSessionInfoEx query and
+// decodes lock flags + logon FILETIME from the bounded
+// copy. A call that succeeds but yields a short or
+// wrong-level buffer reports ok=false with errno 0 (no
+// call error to discriminate).
+func (a wtsNativeAPI) queryInfoEx(sessionID uint32) (wtsInfoEx, uint32, bool) {
+	raw, errno, ok := a.queryRawErrno(sessionID, wtsSessionInfoEx)
+	if !ok {
+		return wtsInfoEx{}, errno, false
 	}
-	level := uint32(raw[0]) | uint32(raw[1])<<8 | uint32(raw[2])<<16 | uint32(raw[3])<<24
-	if level != 1 {
-		return 0, false
+	info, parsed := parseInfoEx(raw)
+	if !parsed {
+		return wtsInfoEx{}, 0, false
 	}
-	flags := int32(uint32(raw[12]) | uint32(raw[13])<<8 | uint32(raw[14])<<16 | uint32(raw[15])<<24)
-	return flags, true
+	return info, 0, true
 }

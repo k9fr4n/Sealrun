@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -269,11 +270,28 @@ func startTwoPhaseServer(t *testing.T, cfg Config, backend operationBackendFunc)
 	}
 	srv.operationBackend = backend
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() { _ = srv.Serve(ctx) }()
-	return srv, func() {
-		cancel()
-		srv.Close()
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve(ctx) }()
+	// Stop must wait for the Serve goroutine to exit before a
+	// phase-2 NewServer reuses the same endpoint name: on
+	// Windows the listener allows exactly one pipe instance,
+	// and the in-flight instance handle is closed by Accept's
+	// closed path as Serve unwinds (the pending handle is
+	// closed synchronously by listener.Close). Returning
+	// before Serve exits races CreateNamedPipe in phase 2
+	// with ERROR_PIPE_BUSY. Mirrors startTestServer's
+	// lifecycle in fixture_test.go.
+	var stopOnce sync.Once
+	stop := func() {
+		stopOnce.Do(func() {
+			cancel()
+			srv.Close()
+			if err := <-serveErr; err != nil {
+				t.Errorf("Serve returned %v on shutdown, want nil", err)
+			}
+		})
 	}
+	return srv, stop
 }
 
 func TestHelperRefreshAllowlistRecheckReboot(t *testing.T) {

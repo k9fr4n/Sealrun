@@ -1,0 +1,11 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // /implement-issues : orchestrator -> issue-implementer (one dedicated
+  // agent per issue) -> developer/tester/reviewer + git agents.
+  // OpenCode allows only one subagent level by default
+  // (experimental.subagent_depth = 1): without this, the dedicated
+  // per-issue agent cannot delegate and the chain stops.
+  "experimental": {
+    "subagent_depth": 3
+  }
+}

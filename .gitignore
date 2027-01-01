@@ -8,3 +8,6 @@
 .idea/
 .vscode/
 .env
+
+# OpenCode chain queue state (/implement-issues)
+/work/

@@ -204,7 +204,6 @@ type fakeServiceSCM struct {
 	openMasks      []uint32
 	svcMasks       []uint32
 	states         []uint32
-	exits          []uint32
 	win32Exits     []uint32
 	startType      uint32
 	openMgrCode    uint32
@@ -241,11 +240,9 @@ func (f *fakeServiceSCM) QueryStatusEx(_ uintptr) (uint32, uint32, uint32) {
 	if f.queryCode != 0 {
 		return 0, 0, f.queryCode
 	}
-	i := 0
-	if len(f.states) > 1 {
-		// pop front-ish: use index via exits length trick
-	}
-	_ = i
+	// Pop-front scripted replies: each call consumes the
+	// front state/exit entries; an exhausted script yields
+	// the stopped default below.
 	state := uint32(1)
 	if len(f.states) > 0 {
 		state = f.states[0]

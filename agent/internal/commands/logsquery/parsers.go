@@ -49,7 +49,11 @@ func parseSyslogLine(line []byte, windowEnd time.Time) (parsedLine, bool) {
 		rest = rest[end+1:]
 	}
 	text := string(rest)
-	if parsed, ok := parseISO8601Body(text); ok {
+	// A zero timestamp is never a real collected time: the
+	// ISO path parses "0001-01-01T00:00:00Z" to Go's zero
+	// Time, which the fuzz invariant rejects. Guard both
+	// paths uniformly at this layer.
+	if parsed, ok := parseISO8601Body(text); ok && !parsed.ts.IsZero() {
 		parsed.level = priLevel
 		parsed.hasLevel = hasPRI
 		if !hasPRI {
@@ -57,7 +61,7 @@ func parseSyslogLine(line []byte, windowEnd time.Time) (parsedLine, bool) {
 		}
 		return parsed, true
 	}
-	if parsed, ok := parseRFC3164Body(text, windowEnd); ok {
+	if parsed, ok := parseRFC3164Body(text, windowEnd); ok && !parsed.ts.IsZero() {
 		parsed.level = priLevel
 		parsed.hasLevel = hasPRI
 		if !hasPRI {

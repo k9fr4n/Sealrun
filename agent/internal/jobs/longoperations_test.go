@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -273,12 +274,21 @@ func TestLongOperationPipelineVectors(t *testing.T) {
 		},
 		"service-start-denylisted": func(t *testing.T) string {
 			e := newEnv(t)
-			// dbus is allowlisted in policy but denylisted
-			// compiled-in: the denylist wins (issue #70).
-			setupLong(t, e, "version: 3\nmode: operate\nallowed_commands: [service.start]\nsensitive_services: [dbus]\n", true)
+			// The named service is allowlisted in policy but
+			// denylisted compiled-in for this GOOS (dbus on
+			// Linux, RpcSs on Windows; sealrun elsewhere):
+			// the denylist wins (issue #70).
+			deniedName := "sealrun"
+			if runtime.GOOS == "linux" {
+				deniedName = "dbus"
+			} else if runtime.GOOS == "windows" {
+				deniedName = "RpcSs"
+			}
+			setupLong(t, e, fmt.Sprintf("version: 3\nmode: operate\nallowed_commands: [service.start]\nsensitive_services: [%s]\n", deniedName), true)
 			now := e.nowFn()
-			auth := longAuth(t, e, jobID(1), "service.start", `{"service_name":"dbus"}`, longTestAuthID, "long-nonce-1", now.Add(-30*time.Second), now.Add(300*time.Second))
-			e.serveEnvelopes(t, longJob(t, e, jobID(1), "service.start", `{"service_name":"dbus"}`, auth, 1))
+			params := fmt.Sprintf(`{"service_name":%q}`, deniedName)
+			auth := longAuth(t, e, jobID(1), "service.start", params, longTestAuthID, "long-nonce-1", now.Add(-30*time.Second), now.Add(300*time.Second))
+			e.serveEnvelopes(t, longJob(t, e, jobID(1), "service.start", params, auth, 1))
 			pollOnceExpect(t, e)
 			authUnconsumed(t, e, longTestAuthID, "long-nonce-1")
 			return lastRejectionCode(t, e)

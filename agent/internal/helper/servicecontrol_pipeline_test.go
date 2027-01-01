@@ -10,6 +10,7 @@ package helper
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -52,35 +53,59 @@ func TestHelperServiceControlDenylistAndAllowlist(t *testing.T) {
 	control := newServiceControlBackend(driver)
 	control.nowFn = time.Now
 	dispatcher := newProductionOperationBackend(control, &fakeRebootInitiator{kind: rebootOK})
+	// The denylist is per-platform (production contract): sealrun
+	// is denied on both lists, dbus/systemd-* are Linux-only and
+	// RpcSs is Windows-only. Platform cases run only on their
+	// GOOS; the shared sealrun case runs everywhere.
 	srv, cfg, clock := startServiceControlServer(t, dispatcher,
-		[]string{"start_service", "stop_service"}, []string{"svc1", "dbus", "systemd-logind"})
-	for _, tc := range []struct {
+		[]string{"start_service", "stop_service"}, []string{"svc1", "sealrun", "dbus", "systemd-logind", "RpcSs", "rpcss"})
+	cases := []struct {
 		name     string
 		op       string
 		cmd      string
 		service  string
 		wantCode string
 	}{
-		{"denylisted dbus start", helperipc.OperationStartService, "service.start", "dbus", rejection.CodeHelperRejected},
-		{"denylisted systemd prefix stop", helperipc.OperationStopService, "service.stop", "systemd-logind", rejection.CodeHelperRejected},
+		{"denylisted sealrun start both platforms", helperipc.OperationStartService, "service.start", "sealrun", rejection.CodeHelperRejected},
 		{"non-allowlisted service", helperipc.OperationStartService, "service.start", "other1", rejection.CodeHelperRejected},
-	} {
+	}
+	switch runtime.GOOS {
+	case "linux":
+		cases = append(cases,
+			struct {
+				name, op, cmd, service, wantCode string
+			}{"denylisted dbus start linux", helperipc.OperationStartService, "service.start", "dbus", rejection.CodeHelperRejected},
+			struct {
+				name, op, cmd, service, wantCode string
+			}{"denylisted systemd prefix stop linux", helperipc.OperationStopService, "service.stop", "systemd-logind", rejection.CodeHelperRejected},
+		)
+	case "windows":
+		cases = append(cases,
+			struct {
+				name, op, cmd, service, wantCode string
+			}{"denylisted RpcSs start windows", helperipc.OperationStartService, "service.start", "RpcSs", rejection.CodeHelperRejected},
+			struct {
+				name, op, cmd, service, wantCode string
+			}{"denylisted rpcss lowercase windows", helperipc.OperationStopService, "service.stop", "rpcss", rejection.CodeHelperRejected},
+		)
+	}
+	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			controlsBefore := driver.controlCount()
 			params := fmt.Sprintf(`{"service_name":%q}`, tc.service)
-			env := opAuthEnvelope(t, clock, tc.cmd, params, opUUID(4100+len(tc.name)), testJobID, "deny-"+tc.name)
-			opID := opUUID(4200)
-			// Distinct request/auth ids per case via clock-independent suffixes.
-			resp := roundTripOperation(t, cfg, opRequest(clock, tc.op, tc.cmd, opID, testJobID, params, env, clock.At(), nil, 4100+len(tc.name)))
+			env := opAuthEnvelope(t, clock, tc.cmd, params, opUUID(4100+i), testJobID, fmt.Sprintf("deny-%d-%s", i, tc.name))
+			opID := opUUID(4200 + i)
+			resp := roundTripOperation(t, cfg, opRequest(clock, tc.op, tc.cmd, opID, testJobID, params, env, clock.At(), nil, 4100+i))
 			if resp.Status != helperipc.StatusRejected || resp.ReasonCode != tc.wantCode {
 				t.Fatalf("resp = %+v, want rejected/%s", resp, tc.wantCode)
 			}
 			if _, found := srv.opsStore.lookup(opID); found {
 				t.Fatal("refused registration must create no record")
 			}
+			if got := driver.controlCount(); got != controlsBefore {
+				t.Fatalf("backend controls = %d, want unchanged %d (refusals must not reach backend)", got, controlsBefore)
+			}
 		})
-	}
-	if driver.controlCount() != 0 {
-		t.Fatalf("backend controls = %d, want 0 (denylist/allowlist refuse before backend)", driver.controlCount())
 	}
 	// Allowed service works through the dispatcher.
 	params := `{"service_name":"svc1"}`

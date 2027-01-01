@@ -28,7 +28,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 // Verify is pure: no file I/O, no state, no clock. The same inputs always

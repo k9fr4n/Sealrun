@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 // DecisionKind is the outcome kind returned by DecideAndPersist.

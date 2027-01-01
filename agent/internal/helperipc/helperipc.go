@@ -36,7 +36,7 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
+	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
 )
 
 // ProductionEndpointPath returns the pinned production

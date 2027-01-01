@@ -9,7 +9,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
+	"github.com/sealrun/sealrun-agent/agent/internal/datacontract"
 )
 
 // fakeComAPI scripts the COM seam and records the exact

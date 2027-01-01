@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/updateverify"
+	"github.com/sealrun/sealrun-agent/agent/internal/updateverify"
 )
 
 // seedSigner is a fixed test key (seed corpus only, never a

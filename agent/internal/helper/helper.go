@@ -34,12 +34,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/auditchain"
-	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
-	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
-	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
-	"github.com/k9fr4n/sealrun/agent/internal/revocation/verify"
-	"github.com/k9fr4n/sealrun/agent/internal/winservice"
+	"github.com/sealrun/sealrun-agent/agent/internal/auditchain"
+	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
+	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
+	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
+	"github.com/sealrun/sealrun-agent/agent/internal/revocation/verify"
+	"github.com/sealrun/sealrun-agent/agent/internal/winservice"
 )
 
 // Config carries every helper dependency. Production wiring

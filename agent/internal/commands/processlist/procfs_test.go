@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
+	"github.com/sealrun/sealrun-agent/agent/internal/datacontract"
 )
 
 // fakeProcSource scripts /proc contents and records every

@@ -20,10 +20,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
-	"github.com/k9fr4n/sealrun/agent/internal/cataloguesync"
-	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/catalogue"
+	"github.com/sealrun/sealrun-agent/agent/internal/cataloguesync"
+	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 const serviceRestartSchema = `{"type":"object","properties":{"service_name":{"type":"string","min_length":1,"max_length":128}},"required":["service_name"],"additional_properties":false}`

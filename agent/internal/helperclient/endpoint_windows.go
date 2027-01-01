@@ -13,7 +13,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
+	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
 )
 
 // checkEndpointShape (Windows): the endpoint shape is the

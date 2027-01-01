@@ -5,8 +5,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/auditchain"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/auditchain"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 // RecoveryConfig carries the startup-recovery audit inputs. Append

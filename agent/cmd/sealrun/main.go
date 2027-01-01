@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/k9fr4n/sealrun/agent/internal/cli"
+	"github.com/sealrun/sealrun-agent/agent/internal/cli"
 )
 
 func main() {

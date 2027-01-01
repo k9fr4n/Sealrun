@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/transport"
+	"github.com/sealrun/sealrun-agent/agent/internal/transport"
 )
 
 // zeroReader always yields zero bytes: transport jitter draws are

@@ -19,8 +19,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 // CommandID is the catalogue identifier of this command.

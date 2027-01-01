@@ -13,13 +13,13 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/audit"
-	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
-	"github.com/k9fr4n/sealrun/agent/internal/jobstate"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
-	"github.com/k9fr4n/sealrun/agent/internal/results"
-	"github.com/k9fr4n/sealrun/agent/internal/runner"
-	"github.com/k9fr4n/sealrun/agent/internal/transport"
+	"github.com/sealrun/sealrun-agent/agent/internal/audit"
+	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
+	"github.com/sealrun/sealrun-agent/agent/internal/jobstate"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/results"
+	"github.com/sealrun/sealrun-agent/agent/internal/runner"
+	"github.com/sealrun/sealrun-agent/agent/internal/transport"
 )
 
 // managedDataCapBytes re-exports the pinned protocol cap for the

@@ -1,6 +1,6 @@
 [Unit]
 Description=Sealrun privileged helper
-Documentation=https://github.com/k9fr4n/Sealrun/blob/main/docs/linux-packaging.md
+Documentation=https://github.com/sealrun/sealrun-agent/blob/main/docs/linux-packaging.md
 Before=sealrun.service
 StartLimitIntervalSec=300
 StartLimitBurst=3

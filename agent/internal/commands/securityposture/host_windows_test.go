@@ -4,7 +4,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
+	"github.com/sealrun/sealrun-agent/agent/internal/datacontract"
 )
 
 // HRESULT classes for a broken COM binding: class not

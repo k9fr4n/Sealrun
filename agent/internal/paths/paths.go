@@ -320,7 +320,7 @@ func HeadAnchorPath(logPath string) string {
 // packaging with owner sealrun-helper:sealrun and mode 0710;
 // the socket itself is 0660 sealrun-helper:sealrun). On Windows
 // the helper endpoint is the named pipe in
-// github.com/k9fr4n/sealrun/agent/internal/helperipc, so this
+// github.com/sealrun/sealrun-agent/agent/internal/helperipc, so this
 // returns the Linux path only on Linux.
 func HelperSocketPath() (string, error) {
 	if runtime.GOOS != "linux" {

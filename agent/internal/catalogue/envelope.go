@@ -11,7 +11,7 @@ import (
 	"crypto/ed25519"
 	"strconv"
 
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 // PayloadType is the only accepted DSSE payload type in v0.1 (41 bytes).

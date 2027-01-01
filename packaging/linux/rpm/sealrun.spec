@@ -35,7 +35,7 @@ Version: %{sealrun_version}
 Release: 1
 Summary: Sealrun agent and privileged helper
 License: Apache-2.0
-URL: https://github.com/k9fr4n/Sealrun
+URL: https://github.com/sealrun/sealrun-agent
 
 AutoReqProv: no
 Requires: systemd

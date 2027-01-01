@@ -19,8 +19,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
-	"github.com/k9fr4n/sealrun/agent/internal/revocation/verify"
+	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
+	"github.com/sealrun/sealrun-agent/agent/internal/revocation/verify"
 )
 
 const maxMirrorBytes = 512 << 10

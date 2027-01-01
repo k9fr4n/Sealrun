@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/k9fr4n/sealrun/agent/internal/config"
-	"github.com/k9fr4n/sealrun/agent/internal/helper"
-	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
-	"github.com/k9fr4n/sealrun/agent/internal/policy"
-	"github.com/k9fr4n/sealrun/agent/internal/updateverify"
+	"github.com/sealrun/sealrun-agent/agent/internal/config"
+	"github.com/sealrun/sealrun-agent/agent/internal/helper"
+	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
+	"github.com/sealrun/sealrun-agent/agent/internal/policy"
+	"github.com/sealrun/sealrun-agent/agent/internal/updateverify"
 )
 
 func repoRoot(t *testing.T) string {

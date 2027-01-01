@@ -44,14 +44,14 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/audit"
-	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
-	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
-	"github.com/k9fr4n/sealrun/agent/internal/cataloguesync"
-	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
-	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
-	"github.com/k9fr4n/sealrun/agent/internal/policy"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/audit"
+	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
+	"github.com/sealrun/sealrun-agent/agent/internal/catalogue"
+	"github.com/sealrun/sealrun-agent/agent/internal/cataloguesync"
+	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
+	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
+	"github.com/sealrun/sealrun-agent/agent/internal/policy"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 // batchOutcome is the scheduling outcome of one poll.

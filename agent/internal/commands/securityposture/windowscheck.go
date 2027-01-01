@@ -14,7 +14,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
+	"github.com/sealrun/sealrun-agent/agent/internal/datacontract"
 )
 
 // Firewall profile type bits (NET_FW_PROFILE2_*).

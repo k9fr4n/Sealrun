@@ -13,13 +13,13 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/auditchain"
-	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
-	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
-	"github.com/k9fr4n/sealrun/agent/internal/revocation/verify"
-	"github.com/k9fr4n/sealrun/agent/internal/updateverify"
+	"github.com/sealrun/sealrun-agent/agent/internal/auditchain"
+	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
+	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/revocation/verify"
+	"github.com/sealrun/sealrun-agent/agent/internal/updateverify"
 )
 
 // Check reports whether the helper audit tail is intact.

@@ -3,7 +3,7 @@ package update
 import (
 	"os"
 
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
 )
 
 // ReadStatus reads agent update state and the helper status

@@ -25,11 +25,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/audit"
-	"github.com/k9fr4n/sealrun/agent/internal/config"
-	"github.com/k9fr4n/sealrun/agent/internal/identity"
-	"github.com/k9fr4n/sealrun/agent/internal/transport"
-	"github.com/k9fr4n/sealrun/agent/internal/trustanchor"
+	"github.com/sealrun/sealrun-agent/agent/internal/audit"
+	"github.com/sealrun/sealrun-agent/agent/internal/config"
+	"github.com/sealrun/sealrun-agent/agent/internal/identity"
+	"github.com/sealrun/sealrun-agent/agent/internal/transport"
+	"github.com/sealrun/sealrun-agent/agent/internal/trustanchor"
 )
 
 var testNow = time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)

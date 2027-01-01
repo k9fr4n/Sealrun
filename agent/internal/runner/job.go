@@ -7,11 +7,11 @@ import (
 	"os"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/audit"
-	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
-	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
-	"github.com/k9fr4n/sealrun/agent/internal/policy"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/audit"
+	"github.com/sealrun/sealrun-agent/agent/internal/catalogue"
+	"github.com/sealrun/sealrun-agent/agent/internal/datacontract"
+	"github.com/sealrun/sealrun-agent/agent/internal/policy"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 // JobRequest is one managed-mode job execution: the v0.1 pipeline

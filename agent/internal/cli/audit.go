@@ -24,9 +24,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/auditchain"
-	"github.com/k9fr4n/sealrun/agent/internal/identity"
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
+	"github.com/sealrun/sealrun-agent/agent/internal/auditchain"
+	"github.com/sealrun/sealrun-agent/agent/internal/identity"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
 )
 
 func runAuditGroup(rest []string, stdout, stderr io.Writer, seams phase2Seams) int {

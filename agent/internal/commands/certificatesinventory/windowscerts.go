@@ -11,7 +11,7 @@ import (
 	"context"
 	"unsafe"
 
-	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
+	"github.com/sealrun/sealrun-agent/agent/internal/datacontract"
 )
 
 // Windows error codes the key-probe mapping reads. The

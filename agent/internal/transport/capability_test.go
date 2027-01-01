@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
+	"github.com/sealrun/sealrun-agent/agent/internal/catalogue"
 )
 
 var capabilityBase = []string{"heartbeat.v1", "renewal.v1", "trust-rotation.v1", "revocation.v1", "signed-update.v1"}

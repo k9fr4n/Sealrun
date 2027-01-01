@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
+	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
 )
 
 // heartbeatClient builds a client (direct material) for fx's URL

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/config"
+	"github.com/sealrun/sealrun-agent/agent/internal/config"
 )
 
 // Streaming download (signed-update amendment G): bodies are

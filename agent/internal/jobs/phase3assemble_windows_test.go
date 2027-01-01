@@ -9,10 +9,10 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/k9fr4n/sealrun/agent/internal/helper"
-	"github.com/k9fr4n/sealrun/agent/internal/helperclient"
-	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
-	"github.com/k9fr4n/sealrun/agent/internal/servicerestart"
+	"github.com/sealrun/sealrun-agent/agent/internal/helper"
+	"github.com/sealrun/sealrun-agent/agent/internal/helperclient"
+	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
+	"github.com/sealrun/sealrun-agent/agent/internal/servicerestart"
 )
 
 // Windows peer seam: the real helper server runs on the

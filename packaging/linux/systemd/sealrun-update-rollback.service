@@ -1,6 +1,6 @@
 [Unit]
 Description=Sealrun signed-update rollback
-Documentation=https://github.com/k9fr4n/Sealrun/blob/main/docs/linux-packaging.md
+Documentation=https://github.com/sealrun/sealrun-agent/blob/main/docs/linux-packaging.md
 ConditionPathExists=/usr/lib/sealrun/prev/sealrun-helper
 
 [Service]

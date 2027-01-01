@@ -108,6 +108,47 @@ func IsUpdateEvent(event string) bool {
 	return false
 }
 
+// CheckLifecycleKinds are the closed first-token vocabulary of
+// parameter_names for check_lifecycle agent entries (issue #68,
+// amended pin I). Later tokens carry the pinned count/summary
+// tokens of the entry; the verifier constrains only the kind.
+var CheckLifecycleKinds = []string{
+	"opened", "resolved", "active_set_changed", "queue_full",
+	"state_corrupt", "queue_corrupt", "batch_delivered",
+	"batch_rejected", "ack_malformed", "opt_in", "opt_out",
+	"collector_panic",
+}
+
+// CheckLifecycleKindValid reports whether token is a pinned
+// check_lifecycle kind.
+func CheckLifecycleKindValid(token string) bool {
+	for _, kind := range CheckLifecycleKinds {
+		if token == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckLifecycleCommandIDValid reports whether id is empty (an
+// aggregate entry) or matches the check id grammar
+// ^[a-z][a-z0-9_-]{0,63}$ carried in command_id (issue #68).
+func CheckLifecycleCommandIDValid(id string) bool {
+	if id == "" {
+		return true
+	}
+	if len(id) > 64 || id[0] < 'a' || id[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(id); i++ {
+		c := id[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
 // UpdateParameterNames is the exact parameter_names carriage
 // of every signed-update agent entry (amendment E).
 var UpdateParameterNames = []string{
@@ -267,6 +308,17 @@ func agentValidate(e *Entry, legacy bool) bool {
 		"revocation_operator", "revocation_update",
 		"revocation_ca", "revocation_emergency":
 		if jobID != "" || cmdID != "" {
+			return false
+		}
+	case "check_lifecycle":
+		// Issue #68: jobless entries; command_id is a check
+		// id or empty for aggregates; the first
+		// parameter_names token is the pinned kind.
+		if legacy || jobID != "" || !CheckLifecycleCommandIDValid(cmdID) {
+			return false
+		}
+		names := e.StrList("parameter_names")
+		if len(names) == 0 || !CheckLifecycleKindValid(names[0]) {
 			return false
 		}
 	case "audit_checkpoint":

@@ -90,6 +90,13 @@ const (
 	// entry class (genesis, migration, rotation, startup),
 	// additional to outcome entries, never instead of them.
 	EventAuditCheckpoint = "audit_checkpoint"
+	// EventCheckLifecycle is the local-checks entry class
+	// (issue #68, amended pin I): jobless entries whose
+	// command_id is a check id (empty for aggregates) and
+	// whose first parameter_names token is the pinned kind
+	// (auditchain.CheckLifecycleKinds). Counts ride in later
+	// tokens; no target identifier or metric value is audited.
+	EventCheckLifecycle = "check_lifecycle"
 	// Signed-update events (amendment E): exactly these eight
 	// values, carried with the pinned update command grammar.
 	EventUpdateOffered    = "update_offered"
@@ -354,6 +361,16 @@ func validateEvent(ev Event) error {
 		EventUpdateRolledBack, EventUpdateFailed:
 		if err := validateUpdateEvent(ev); err != nil {
 			return err
+		}
+	case EventCheckLifecycle:
+		if ev.JobID != "" {
+			return errors.New("audit: job_id must be empty for check lifecycle entries")
+		}
+		if !auditchain.CheckLifecycleCommandIDValid(ev.CommandID) {
+			return errors.New("audit: command_id must be empty or a check id")
+		}
+		if len(ev.ParameterNames) == 0 || !auditchain.CheckLifecycleKindValid(ev.ParameterNames[0]) {
+			return errors.New("audit: parameter_names must start with a check lifecycle kind")
 		}
 	case EventAuditCheckpoint:
 		if _, ok := auditchain.CheckpointKindSuffix(ev.CommandID); !ok {

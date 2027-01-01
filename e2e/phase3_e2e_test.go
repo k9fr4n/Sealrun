@@ -270,6 +270,18 @@ func TestPhase3ValidAuthorisationAndReplay(t *testing.T) {
 		ExpiresAt:       time.Now().Add(9 * time.Minute).Truncate(time.Second),
 	})
 	envelope2 := phase3RestartJob(t, env.srv, env.ag, jobID2, phase3FixtureService, authReplay)
+	// Phase 4B burst-1 tightening for sensitive commands: the
+	// first admission above consumed the single service.restart
+	// token for its 60s refill interval in this process, and
+	// rate-vs-replay precedence (rate limit before the
+	// reservation bundle) would refuse the replay probe with
+	// command_rate_limited instead of reaching the replay
+	// check this scenario proves. The limiter is
+	// process-lifetime state by design, so restart serve (the
+	// designed recovery from a latched store) to stage the
+	// replay check in a fresh process; the authorisation
+	// replay store is persistent and still refuses.
+	env.ag.restartServe()
 	phase3ServeAndWaitCode(t, env, envelope2, jobID2, "operator_authorisation_replayed")
 	env.ag.assertNonExecution(jobID2)
 	phase3Recover(t, env)

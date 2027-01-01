@@ -79,6 +79,20 @@ type heartbeatRequestBody struct {
 	AgentBuildNumber uint64 `json:"agent_build_number"`
 	UpdateOutcome    string `json:"update_outcome"`
 	SentAt           string `json:"sent_at"`
+	// Operations is the phase-4B operations counter object,
+	// present exactly when the provider reports the server
+	// has opted in (operations_v1): before opt-in the field
+	// is omitted and the request is byte-identical to the
+	// pre-4B.1 shape an old server accepts.
+	Operations *operationsBody `json:"operations,omitempty"`
+}
+
+// operationsBody is the heartbeat operations counter object:
+// exactly {active, unacked_terminal}, bounded integers, no
+// operation identifier or detail of any kind.
+type operationsBody struct {
+	Active          int `json:"active"`
+	UnackedTerminal int `json:"unacked_terminal"`
 }
 
 // UpdateOutcomeNone and the other pinned heartbeat update
@@ -162,6 +176,16 @@ type checksEventsAdvertisedProvider interface {
 	ChecksEventsAdvertised() bool
 }
 
+// operationsProvider is the optional StatusProvider extension
+// reporting the phase-4B server opt-in (operations_v1) and the
+// bounded operation counters. Providers without the methods
+// never announce operations.v1 and never carry the operations
+// field, keeping the pre-opt-in heartbeat byte-identical.
+type operationsProvider interface {
+	OperationsAdvertised() bool
+	OperationsCounters() (active, unacked int)
+}
+
 // updateBuildProvider and updateOutcomeProvider are the
 // optional StatusProvider extensions supplying the signed
 // update build number and last update outcome (amendment F).
@@ -212,6 +236,14 @@ type HeartbeatResponse struct {
 	// field grants no authority: catalogue and policy gates
 	// for checks are unchanged.
 	EventsV1 bool
+	// OperationsV1 is the phase-4B (issue #69 amendment A)
+	// server opt-in, an exact mirror of EventsV1: true
+	// exactly when the optional operations_v1 response field
+	// is present and true. Absent or false means no opt-in;
+	// any other JSON type rejects the whole response. The
+	// string operations.v1 is only the capability the agent
+	// announces after opt-in, never a response-field value.
+	OperationsV1 bool
 }
 
 // UpdateHint is the validated optional update_hint response
@@ -274,6 +306,28 @@ func (c *Client) Heartbeat(ctx context.Context, provider StatusProvider, started
 	if advertised, ok := provider.(checksEventsAdvertisedProvider); ok && advertised.ChecksEventsAdvertised() {
 		capabilities = append(capabilities, "checks.v1", "events.v1")
 	}
+	// Issue #69 amendment A: operations.v1 and the operations
+	// counters appear only after the server opted in via
+	// operations_v1 (recorded from a previous response).
+	// Before opt-in neither appears.
+	var operationsCounters *operationsBody
+	if opsProvider, ok := provider.(operationsProvider); ok && opsProvider.OperationsAdvertised() {
+		capabilities = append(capabilities, "operations.v1")
+		active, unacked := opsProvider.OperationsCounters()
+		if active < 0 {
+			active = 0
+		}
+		if unacked < 0 {
+			unacked = 0
+		}
+		if active > 64 {
+			active = 64
+		}
+		if unacked > 64 {
+			unacked = 64
+		}
+		operationsCounters = &operationsBody{Active: active, UnackedTerminal: unacked}
+	}
 	var bundleVersions TrustBundleVersions
 	if versions, ok := provider.(trustBundleVersionProvider); ok {
 		bundleVersions = versions.TrustBundleVersions()
@@ -310,6 +364,7 @@ func (c *Client) Heartbeat(ctx context.Context, provider StatusProvider, started
 		AgentBuildNumber:    agentBuild,
 		UpdateOutcome:       updateOutcome,
 		SentAt:              now.UTC().Truncate(time.Second).Format(time.RFC3339),
+		Operations:          operationsCounters,
 	})
 	if err != nil || len(body) > maxHeartbeatRequestBytes {
 		return HeartbeatResult{}, transportError("request-marshal", 0, 0, errors.New("transport: heartbeat request cannot be built"))
@@ -370,6 +425,7 @@ var heartbeatResponseFields = map[string]bool{
 	"revocation_versions":    true,
 	"update_hint":            true,
 	"events_v1":              true,
+	"operations_v1":          true,
 }
 
 var updateHintFields = map[string]bool{
@@ -467,6 +523,13 @@ func parseHeartbeatResponse(data []byte) (HeartbeatResponse, error) {
 			return HeartbeatResponse{}, violation("events-v1-type")
 		}
 		out.EventsV1 = optIn
+	}
+	if raw, present := fields["operations_v1"]; present {
+		optIn, ok := strictBoolField(raw)
+		if !ok {
+			return HeartbeatResponse{}, violation("operations-v1-type")
+		}
+		out.OperationsV1 = optIn
 	}
 	return out, nil
 }

@@ -29,7 +29,7 @@ import (
 	"unicode/utf8"
 )
 
-// pinnedSchemaFiles is the exact schema tree of protocol v1 (twenty files).
+// pinnedSchemaFiles is the exact schema tree of protocol v1 (twenty-two files).
 var pinnedSchemaFiles = []string{
 	"catalogue-response.json",
 	"dsse-envelope.json",
@@ -41,6 +41,8 @@ var pinnedSchemaFiles = []string{
 	"identity-rotation-proof.json",
 	"job-payload.json",
 	"jobs-response.json",
+	"operation-ack.json",
+	"operation-update-payload.json",
 	"operator-authorisation-envelope.json",
 	"operator-authorisation-payload.json",
 	"renewal-request.json",
@@ -89,8 +91,8 @@ const (
 	operatorPayloadType  = "application/vnd.sealrun.operator-authorisation.v1+json"
 )
 
-// registry51 is the closed reason-code list (19 v0.1 + 14 phase 2 + 13 phase 3 + 5 phase 4A).
-var registry51 = map[string]bool{
+// registry57 is the closed reason-code list (19 v0.1 + 14 phase 2 + 13 phase 3 + 5 phase 4A + 6 phase 4B).
+var registry57 = map[string]bool{
 	"catalogue_missing": true, "catalogue_invalid": true, "trust_store_invalid": true,
 	"catalogue_state_invalid": true, "catalogue_signature_invalid": true,
 	"catalogue_unknown_key": true, "catalogue_rollback": true,
@@ -112,6 +114,9 @@ var registry51 = map[string]bool{
 	"audit_chain_invalid": true, "policy_data_not_allowed": true,
 	"policy_operate_not_authorised": true, "command_rate_limited": true,
 	"event_invalid": true, "event_queue_full": true,
+	"operation_conflict": true, "operation_channel_unavailable": true,
+	"maintenance_window_closed": true, "operation_not_found": true,
+	"operation_not_cancellable": true, "process_identity_mismatch": true,
 }
 
 // wireCodes are the codes a server may send in an HTTP error body, with
@@ -629,7 +634,7 @@ func loadVectorFile(t *testing.T, name string) []vector {
 		if v.Kind == "invalid" && v.Expected.Outcome != "reject" {
 			t.Fatalf("%s/%s: invalid kind must expect reject", name, v.Name)
 		}
-		if v.Expected.Code != "" && !registry51[v.Expected.Code] {
+		if v.Expected.Code != "" && !registry57[v.Expected.Code] {
 			t.Fatalf("%s/%s: expected code %q outside the closed registry", name, v.Name, v.Expected.Code)
 		}
 	}
@@ -1152,7 +1157,7 @@ func resultSemantics(payload map[string]any) bool {
 	}
 	code, ok1 := errObj["code"].(string)
 	_, ok2 := errObj["message"].(string)
-	return ok1 && ok2 && registry51[code]
+	return ok1 && ok2 && registry57[code]
 }
 
 func processResult(schemas map[string]any, v vector) (verdict, error) {
@@ -1365,6 +1370,7 @@ var pinnedPaths = map[string]string{
 	"/v1/catalogue":              "get",
 	"/v1/jobs":                   "get",
 	"/v1/jobs/{job_id}/result":   "post",
+	"/v1/operations":             "post",
 	"/v1/renew":                  "post",
 	"/v1/trust-anchors":          "get",
 	"/v1/revocations":            "get",
@@ -1479,7 +1485,7 @@ func TestOpenAPI(t *testing.T) {
 	}
 }
 
-func TestRegistryTableExact51(t *testing.T) {
+func TestRegistryTableExact57(t *testing.T) {
 	text := string(readFile(t, "README.md"))
 	start := strings.Index(text, "## 10.")
 	if start < 0 {
@@ -1504,16 +1510,16 @@ func TestRegistryTableExact51(t *testing.T) {
 		code := strings.Trim(strings.TrimSpace(parts[1]), "`")
 		codes[code] = true
 	}
-	if len(codes) != 51 {
-		t.Fatalf("registry table lists %d codes, want 51: %v", len(codes), codes)
+	if len(codes) != 57 {
+		t.Fatalf("registry table lists %d codes, want 57: %v", len(codes), codes)
 	}
-	for code := range registry51 {
+	for code := range registry57 {
 		if !codes[code] {
 			t.Errorf("registry table missing code %s", code)
 		}
 	}
 	for code := range codes {
-		if !registry51[code] {
+		if !registry57[code] {
 			t.Errorf("registry table has unexpected code %s", code)
 		}
 	}
@@ -1549,9 +1555,10 @@ func TestHeartbeatVectors(t *testing.T) {
 		"valid-request-capabilities-platform-restricted",
 		"valid-response-update-hint", "invalid-update-hint-url-field",
 		"invalid-update-hint-build-zero", "invalid-request-missing-agent-build-number",
-		"invalid-request-bad-update-outcome")
-	if len(vecs) != 20 {
-		t.Fatalf("heartbeat vectors = %d, want 20", len(vecs))
+		"invalid-request-bad-update-outcome", "valid-response-operations-optin",
+		"invalid-operations-v1-nonboolean-response")
+	if len(vecs) != 22 {
+		t.Fatalf("heartbeat vectors = %d, want 22", len(vecs))
 	}
 	for _, v := range vecs {
 		got, err := processHeartbeat(schemas, v)

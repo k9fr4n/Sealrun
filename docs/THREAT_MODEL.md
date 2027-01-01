@@ -84,6 +84,29 @@ The agent binary or process is compromised (execution vulnerability, compromised
 - Containment by design: non-privileged account, separate minimal helper, no global signing key on the machine (only the machine identity key resides there, revocable on the server side), resource and output limits.
 - The signed build and update chain (ADR 0002) is the principal defence; it must be treated as a critical surface.
 
+### 4.7 Long operations (phase 4B)
+
+A scheduled or long-running operation adds no new wall and
+removes none: catalogue, local policy (including maintenance
+windows and ceilings), single-use operator authorisation and
+the helper's independent allowlist/replay/record re-checks all
+apply exactly as for `service.restart`, and the intention is
+persisted before dispatch. A compromised server can flood
+admissions (burst 1, concurrency/lock caps and bounded
+state/queue files bound the damage), withhold
+acknowledgements (the queue reserve rule then blocks new
+admissions instead of losing outcomes), or replay a captured
+admitting job (step 20c recognises only the proven-identical
+binding and replays nothing; a binding mismatch is
+`job_replay` while other binding-only failures keep their
+own codes). Scheduling is not standing delegation: the
+helper executes one recorded intention at `execute_at` after
+allowlist/state/cancellation re-checks, inside family
+ceilings, and `outcome_unknown` is terminal and never retried.
+The heartbeat carries two bounded counters and nothing else;
+operation state stores digests and lock hashes, never target
+names. See [`docs/long-operations.md`](long-operations.md).
+
 ## 5. Accepted residual powers of a compromised server
 
 These powers are **accepted and documented**, not denied. Reducing them is a design objective; pretending they do not exist would be false.

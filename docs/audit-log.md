@@ -41,7 +41,7 @@ last four are the phase-3 chain fields.
 | 1 | `schema_version` | int | always `2` |
 | 2 | `ts` | string | completion time, UTC, `time.RFC3339Nano` format |
 | 3 | `job_id` | string | identical to the result envelope `job_id` (UUIDv4); `""` for enrolment, transport refusal, catalogue sync refusal, rotation, revocation and checkpoint entries |
-| 4 | `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` \| `result_transmission` \| `certificate_renewal` \| `identity_rotation` \| `trust_rotation_catalogue` \| `trust_rotation_job_signing` \| `trust_rotation_operator` \| `trust_rotation_update` \| `trust_rotation_ca` \| `revocation_catalogue` \| `revocation_job_signing` \| `revocation_operator` \| `revocation_update` \| `revocation_ca` \| `revocation_emergency` \| `update_offered` \| `update_rejected` \| `update_staged` \| `update_held` \| `update_installing` \| `update_committed` \| `update_rolled_back` \| `update_failed` \| `audit_checkpoint` \| `check_lifecycle` |
+| 4 | `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` \| `result_transmission` \| `certificate_renewal` \| `identity_rotation` \| `trust_rotation_catalogue` \| `trust_rotation_job_signing` \| `trust_rotation_operator` \| `trust_rotation_update` \| `trust_rotation_ca` \| `revocation_catalogue` \| `revocation_job_signing` \| `revocation_operator` \| `revocation_update` \| `revocation_ca` \| `revocation_emergency` \| `update_offered` \| `update_rejected` \| `update_staged` \| `update_held` \| `update_installing` \| `update_committed` \| `update_rolled_back` \| `update_failed` \| `audit_checkpoint` \| `check_lifecycle` \| `operation_admitted` \| `operation_terminal` \| `operation_cancelled` |
 | 5 | `command_id` | string | command ID as requested, verbatim (JSON-escaped); `""` for enrolment/rotation/revocation entries; the checkpoint kind (`audit.checkpoint.genesis` \| `.migration` \| `.rotation` \| `.startup`) for checkpoint entries |
 | 6 | `catalogue_version` | uint64 | verified catalogue version, `0` if none verified (always `0` on rotation, revocation and checkpoint entries) |
 | 7 | `signer_key_id` | string | verified signer `keyid`, `""` if none; on `result_transmission` entries the **machine** key fingerprint; on checkpoint entries the checkpoint-signing machine identity fingerprint (`""` only for unsigned pre-enrolment checkpoints) |
@@ -373,6 +373,32 @@ update signer key id (pinned reuse), `authorisation_id`
 empty, and `parameters_sha256` the manifest payload hash.
 The helper validator accepts exactly this shape for
 `apply_update`; `restart_service` shapes are unchanged.
+
+## Long-operation entries (phase 4B, issue #69)
+
+Three operation events join the closed agent enum with no
+schema-version bump: `operation_admitted`, `operation_terminal`
+and `operation_cancelled`, following the `check_lifecycle`
+precedent (status only from the merged vocabulary, never a
+`cancelled` status token; `exit_code`/`duration_ms` 0; empty
+`signer_key_id`; legacy schema-version-1-chain entries carrying
+any of them are invalid). Per operation they carry the admitting
+(or cancelling) job's identifiers, sorted `parameter_names`, the
+canonical digest and catalogue version: admitted = success with
+empty reason; terminal = succeeded (success, empty) or
+failed/outcome_unknown (failed, the outcome's closed-57 code);
+cancelled = success with empty reason instead of a terminal
+entry. One further jobless aggregate form of
+`operation_terminal` exists for counts-only delivery evidence
+(iteration 2): empty `job_id`/`command_id`,
+`catalogue_version` 0, `status` failed, reason
+`operation_channel_unavailable`, empty digest, and
+`parameter_names` holding exactly one kind token
+(`rejected_updates`, `undelivered_terminals`, `update_dropped`)
+plus `count_N` / `reason_<enum>_N` tokens, sorted — throttled to
+at most one entry per kind per hour. Both validators accept
+exactly this aggregate form and reject every other empty-job
+operation shape. See [`docs/long-operations.md`](long-operations.md).
 
 ## Fail-closed semantics
 

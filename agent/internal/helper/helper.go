@@ -30,6 +30,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -38,6 +39,7 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
 	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
 	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
 	"github.com/sealrun/sealrun-agent/agent/internal/revocation/verify"
 	"github.com/sealrun/sealrun-agent/agent/internal/winservice"
 )
@@ -184,6 +186,15 @@ type Server struct {
 	updateOwnBuild uint64
 	updateOwnValid bool
 
+	// Long-operation store and framework (issue #69): the
+	// dedicated operations-state.json beside state.json, the
+	// test-only backend seam (nil in production), and the
+	// in-memory schedule_reboot window confirmations.
+	opsStore            *operationStore
+	operationBackend    operationBackendFunc
+	windowMu            sync.Mutex
+	windowConfirmations map[string]time.Time
+
 	broken     bool // audit/state failure: stop accepting
 	brokenErr  error
 	auditKeyFP string
@@ -292,6 +303,14 @@ func NewServer(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("startup check failed (state): %v", err)
 	}
 	s.state = state
+	// Dedicated long-operation store (issue #69 amendment G):
+	// absent file = empty store; corruption flags the store
+	// (registrations refuse helper_rejected) without failing
+	// startup and without touching the file.
+	s.windowConfirmations = map[string]time.Time{}
+	if cfg.StatePath != "" {
+		s.opsStore = loadOperationStore(filepath.Join(filepath.Dir(cfg.StatePath), paths.HelperOperationsStateFileName), s.nowFn)
+	}
 	// Mirrored operator revocation state (issue #45
 	// amendment D): verified at startup against the
 	// helper's own anchors; the mirror cannot be rolled

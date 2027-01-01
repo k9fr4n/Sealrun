@@ -88,6 +88,9 @@ type StatusSnapshot struct {
 	// EventsV1 is the last valid response's issue #68 opt-in
 	// (false when absent or false).
 	EventsV1 bool
+	// OperationsV1 is the last valid response's phase-4B
+	// opt-in (false when absent or false).
+	OperationsV1 bool
 }
 
 // Status is the mutex-guarded in-memory status.
@@ -124,6 +127,7 @@ func (s *Status) recordSuccess(at time.Time, result HeartbeatResult, nextDelay t
 	}
 	s.snap.JobsAvailable = result.Response.JobsAvailable
 	s.snap.EventsV1 = result.Response.EventsV1
+	s.snap.OperationsV1 = result.Response.OperationsV1
 	if result.Response.TrustBundleVersions != nil {
 		v := *result.Response.TrustBundleVersions
 		s.snap.TrustBundleVersions = &v
@@ -182,6 +186,11 @@ type LoopOptions struct {
 	// connects it to the local checks engine: delivery and
 	// capability announcement follow opt-in transitions only.
 	OnEventsV1 func(optIn bool)
+	// OnOperationsV1, when set, is called after every
+	// successful heartbeat exchange with the response's
+	// phase-4B opt-in value (false when absent). Serve
+	// wiring connects it to the operations manager.
+	OnOperationsV1 func(optIn bool)
 	// BeforeHeartbeat, when set, runs before every heartbeat
 	// attempt (including the first, at serve startup). Serve
 	// wiring connects it to certificate renewal (issue #44:
@@ -325,6 +334,9 @@ func (l *Loop) Run(ctx context.Context) int {
 			}
 			if l.opts.OnEventsV1 != nil {
 				l.opts.OnEventsV1(result.Response.EventsV1)
+			}
+			if l.opts.OnOperationsV1 != nil {
+				l.opts.OnOperationsV1(result.Response.OperationsV1)
 			}
 			if l.opts.OnCatalogueHint != nil && result.Response.CatalogueVersion != nil {
 				l.opts.OnCatalogueHint(*result.Response.CatalogueVersion)
@@ -580,6 +592,10 @@ type ServeOptions struct {
 	// OnEventsV1 routes the issue #68 server opt-in from each
 	// successful heartbeat response to the checks engine.
 	OnEventsV1 func(optIn bool)
+	// OnOperationsV1 routes the phase-4B server opt-in from
+	// each successful heartbeat response to the operations
+	// manager.
+	OnOperationsV1 func(optIn bool)
 	// SerialRevoked, when set, is the shared server-certificate
 	// serial-revocation checker installed in the peer
 	// verifier gate (issue #45 amendment E), judging the
@@ -802,6 +818,7 @@ func Serve(ctx context.Context, opts ServeOptions) int {
 	loopOpts.OnUpdateHint = opts.OnUpdateHint
 	loopOpts.OnHeartbeatSuccess = opts.OnHeartbeatSuccess
 	loopOpts.OnEventsV1 = opts.OnEventsV1
+	loopOpts.OnOperationsV1 = opts.OnOperationsV1
 	loop, err := NewLoop(holder, provider, auditLog, stderr, loopOpts)
 	if err != nil {
 		serveRefusalLine(stderr, rejection.CodeIdentityInvalid, "internal error: heartbeat loop cannot be built")

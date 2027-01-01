@@ -184,6 +184,12 @@ var pinnedCodes = func() map[string]bool {
 		rejection.CodeTrustAnchorRevoked,
 		rejection.CodeHelperUnavailable,
 		rejection.CodeHelperRejected,
+		rejection.CodeOperationConflict,
+		rejection.CodeOperationChannelUnavailable,
+		rejection.CodeMaintenanceWindowClosed,
+		rejection.CodeOperationNotFound,
+		rejection.CodeOperationNotCancellable,
+		rejection.CodeProcessIdentityMismatch,
 	}
 	m := make(map[string]bool, len(codes))
 	for _, c := range codes {
@@ -268,7 +274,7 @@ func isCommandID(s string) bool {
 		}
 		for i := 1; i < len(p); i++ {
 			c := p[i]
-			if !('a' <= c && c <= 'z' || '0' <= c && c <= '9') {
+			if !('a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '_') {
 				return false
 			}
 		}

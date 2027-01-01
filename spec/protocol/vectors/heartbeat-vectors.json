@@ -768,6 +768,35 @@
    },
    "name": "valid-request-capabilities-platform-restricted",
    "schema": "heartbeat-request.json"
+  },
+  {
+   "description": "Valid heartbeat response carrying the phase-4B operations_v1 opt-in.",
+   "expected": {
+    "outcome": "accept"
+   },
+   "kind": "valid",
+   "message": {
+    "operations_v1": true,
+    "protocol_version": "1",
+    "server_time": "2026-12-29T10:00:01Z"
+   },
+   "name": "valid-response-operations-optin",
+   "schema": "heartbeat-response.json"
+  },
+  {
+   "description": "Invalid heartbeat response: operations_v1 is not a boolean (whole-response protocol violation).",
+   "expected": {
+    "code": "job_invalid",
+    "outcome": "reject"
+   },
+   "kind": "invalid",
+   "message": {
+    "operations_v1": "yes",
+    "protocol_version": "1",
+    "server_time": "2026-12-29T10:00:01Z"
+   },
+   "name": "invalid-operations-v1-nonboolean-response",
+   "schema": "heartbeat-response.json"
   }
  ]
 }

@@ -1,0 +1,116 @@
+{
+  "type": "object",
+  "required": [
+    "protocol_version",
+    "batch_id",
+    "machine_id",
+    "sent_at",
+    "updates"
+  ],
+  "properties": {
+    "protocol_version": {
+      "const": "1"
+    },
+    "batch_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "machine_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "sent_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updates": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": [
+          "operation_id",
+          "job_id",
+          "command_id",
+          "family",
+          "seq",
+          "state",
+          "phase",
+          "percent",
+          "execute_at",
+          "updated_at",
+          "cancellable",
+          "result"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "command_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+            "maxLength": 64
+          },
+          "family": {
+            "type": "string",
+            "enum": [
+              "service_control",
+              "system_reboot",
+              "process_terminate",
+              "updates_install"
+            ]
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "admitted",
+              "scheduled",
+              "running",
+              "cancelling",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "outcome_unknown"
+            ]
+          },
+          "phase": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          },
+          "percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "execute_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cancellable": {
+            "type": "boolean"
+          },
+          "result": {}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

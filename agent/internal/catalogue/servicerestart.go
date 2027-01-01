@@ -33,6 +33,7 @@ func serviceRestartContract() Contract {
 		TimeoutCapSeconds:   ServiceRestartMaxTimeoutSeconds,
 		OutputCapBytes:      16384,
 		RateIntervalSeconds: 60,
+		RateBurst:           1,
 		Parameters: Schema{
 			Type: "object",
 			Properties: map[string]Property{

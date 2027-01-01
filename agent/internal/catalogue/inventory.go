@@ -30,6 +30,7 @@ func systemResourcesContract() Contract {
 		TimeoutCapSeconds:   10,
 		OutputCapBytes:      16384,
 		RateIntervalSeconds: 10,
+		RateBurst:           5,
 		Parameters: Schema{
 			Type: "object",
 			Properties: map[string]Property{
@@ -51,6 +52,7 @@ func storageVolumesContract() Contract {
 		TimeoutCapSeconds:   10,
 		OutputCapBytes:      65536,
 		RateIntervalSeconds: 30,
+		RateBurst:           5,
 		Parameters: Schema{
 			Type: "object",
 			Properties: map[string]Property{
@@ -79,6 +81,7 @@ func networkInterfacesContract() Contract {
 		TimeoutCapSeconds:   10,
 		OutputCapBytes:      65536,
 		RateIntervalSeconds: 30,
+		RateBurst:           5,
 		Parameters: Schema{
 			Type: "object",
 			Properties: map[string]Property{
@@ -110,6 +113,7 @@ func serviceListContract() Contract {
 		TimeoutCapSeconds:   15,
 		OutputCapBytes:      131072,
 		RateIntervalSeconds: 30,
+		RateBurst:           5,
 		Parameters: Schema{
 			Type: "object",
 			Properties: map[string]Property{
@@ -143,6 +147,7 @@ func processListContract() Contract {
 		TimeoutCapSeconds:   15,
 		OutputCapBytes:      131072,
 		RateIntervalSeconds: 30,
+		RateBurst:           5,
 		Parameters: Schema{
 			Type: "object",
 			Properties: map[string]Property{
@@ -183,6 +188,7 @@ func softwareInventoryContract() Contract {
 		TimeoutCapSeconds:   60,
 		OutputCapBytes:      262144,
 		RateIntervalSeconds: 300,
+		RateBurst:           5,
 		Parameters: Schema{
 			Type: "object",
 			Properties: map[string]Property{
@@ -220,6 +226,7 @@ func updatesPendingContract() Contract {
 		TimeoutCapSeconds:   60,
 		OutputCapBytes:      262144,
 		RateIntervalSeconds: 300,
+		RateBurst:           5,
 		Parameters: Schema{
 			Type: "object",
 			Properties: map[string]Property{
@@ -252,6 +259,7 @@ func securityPostureContract() Contract {
 		TimeoutCapSeconds:   30,
 		OutputCapBytes:      65536,
 		RateIntervalSeconds: 300,
+		RateBurst:           5,
 		Parameters: Schema{
 			Type: "object",
 			Properties: map[string]Property{
@@ -278,6 +286,7 @@ func certificatesInventoryContract() Contract {
 		TimeoutCapSeconds:   30,
 		OutputCapBytes:      131072,
 		RateIntervalSeconds: 300,
+		RateBurst:           5,
 		Parameters: Schema{
 			Type: "object",
 			Properties: map[string]Property{
@@ -309,6 +318,7 @@ func sessionListContract() Contract {
 		TimeoutCapSeconds:   10,
 		OutputCapBytes:      32768,
 		RateIntervalSeconds: 30,
+		RateBurst:           5,
 		Parameters: Schema{
 			Type: "object",
 			Properties: map[string]Property{
@@ -338,6 +348,7 @@ func logsQueryContract() Contract {
 		TimeoutCapSeconds:   30,
 		OutputCapBytes:      131072,
 		RateIntervalSeconds: 30,
+		RateBurst:           5,
 		Parameters: Schema{
 			Type: "object",
 			Properties: map[string]Property{
@@ -388,6 +399,7 @@ func serviceStatusContract() Contract {
 		TimeoutCapSeconds:   10,
 		OutputCapBytes:      16384,
 		RateIntervalSeconds: 10,
+		RateBurst:           5,
 		Parameters: Schema{
 			Type: "object",
 			Properties: map[string]Property{

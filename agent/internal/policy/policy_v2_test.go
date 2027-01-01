@@ -67,7 +67,6 @@ func TestPolicyV2Invalid(t *testing.T) {
 		"unknown check":      v2Head + "checks:\n  allowed_types: ['*']\n",
 		"duplicate check":    v2Head + "checks:\n  allowed_types: [service_state, service_state]\n",
 		"null data":          v2Head + "data:\n",
-		"version 3":          "version: 3\nmode: read-only\nallowed_commands: []\n",
 		"unknown top-level":  v2Head + "extra: 1\n",
 		"multiple documents": v2Head + "---\n" + v2Head,
 		"anchor":             v2Head + "logs: &a\n  allowed_sources: []\n",
@@ -120,7 +119,9 @@ func TestGatedFieldsSensitivityOnlyAndOptIn(t *testing.T) {
 func FuzzPolicyParse(f *testing.F) {
 	f.Add([]byte(v2Head))
 	f.Add([]byte(v2Head + "data:\n  max_sensitivity: operational\nlogs:\n  allowed_sources: [system]\n"))
+	f.Add([]byte("version: 3\nmode: operate\nallowed_commands: [system.reboot]\noperations:\n  max_concurrent: 2\n  maintenance_windows:\n    - days: [mon]\n      start: \"02:00\"\n      end: \"04:00\"\n"))
 	f.Add([]byte(""))
+
 	f.Fuzz(func(t *testing.T, data []byte) {
 		p, err := Parse(data)
 		if (err == nil) == (p == nil) {
@@ -128,6 +129,11 @@ func FuzzPolicyParse(f *testing.F) {
 		}
 		if p != nil && (p.MaxReadOnlyJobsPerHour() < 1 || p.MaxReadOnlyJobsPerHour() > 120) {
 			t.Fatal("rate limit out of bounds")
+		}
+		if p != nil && (p.OperationsMaxConcurrent() < 1 || p.OperationsMaxConcurrent() > 4 ||
+			len(p.MaintenanceWindows()) > 14 || p.UpdatesMaxPerOperation() < 1 || p.UpdatesMaxPerOperation() > 200 ||
+			p.RebootMaxDelaySeconds() < 60 || p.RebootMaxDelaySeconds() > 604800) {
+			t.Fatal("version 3 bounds violated")
 		}
 	})
 }

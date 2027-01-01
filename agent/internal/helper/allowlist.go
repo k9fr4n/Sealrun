@@ -116,7 +116,7 @@ func LoadAllowlist(path string) (*Allowlist, error) {
 	operations := map[string]bool{}
 	for _, raw := range rawOps {
 		op, ok := strictStringField(raw)
-		if !ok || (op != helperipc.OperationRestartService && op != helperipc.OperationApplyUpdate) {
+		if !ok || (op != helperipc.OperationRestartService && op != helperipc.OperationApplyUpdate && !helperipc.IsOperationName(op)) {
 			return nil, fail("allowed_operations contains a non-enum value")
 		}
 		if operations[op] {
@@ -190,6 +190,32 @@ func (a *Allowlist) Allows(operation, serviceName, machineID string, catalogueVe
 		return false
 	}
 	if a.CatalogueVersion != nil && catalogueVersion != *a.CatalogueVersion {
+		return false
+	}
+	return true
+}
+
+// AllowsOperation reports whether a long operation passes the
+// helper allowlist veto (issue #69): the operation must be
+// listed, the machine must match, the catalogue version pin (if
+// any) must match, and start/stop additionally require the
+// exact service to be listed. cancel_reboot is deliberately
+// not gated here (cancellation only reduces risk).
+func (a *Allowlist) AllowsOperation(operation, serviceName, machineID string, catalogueVersion uint64) bool {
+	if a == nil {
+		return false
+	}
+	if !a.Operations[operation] {
+		return false
+	}
+	if machineID != a.MachineID {
+		return false
+	}
+	if a.CatalogueVersion != nil && catalogueVersion != *a.CatalogueVersion {
+		return false
+	}
+	if (operation == helperipc.OperationStartService || operation == helperipc.OperationStopService) &&
+		!a.Services[serviceName] {
 		return false
 	}
 	return true

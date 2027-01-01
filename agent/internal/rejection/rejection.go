@@ -88,6 +88,20 @@ const (
 	CodeCommandRateLimited         = "command_rate_limited"
 	CodeEventInvalid               = "event_invalid"
 	CodeEventQueueFull             = "event_queue_full"
+
+	// Phase-4B codes: the closed set of six, 57 total. The first
+	// three have producers in the long-operation contract issue;
+	// operation_not_found and operation_not_cancellable are
+	// produced by the 4B.1 operations mapping layer (executor);
+	// the system.reboot_cancel command surface arrives in 4B.2.
+	// process_identity_mismatch is first produced by the process
+	// termination issue (4B.3).
+	CodeOperationConflict           = "operation_conflict"
+	CodeOperationChannelUnavailable = "operation_channel_unavailable"
+	CodeMaintenanceWindowClosed     = "maintenance_window_closed"
+	CodeOperationNotFound           = "operation_not_found"
+	CodeOperationNotCancellable     = "operation_not_cancellable"
+	CodeProcessIdentityMismatch     = "process_identity_mismatch"
 )
 
 // Error is a typed rejection carrying a stable reason code.

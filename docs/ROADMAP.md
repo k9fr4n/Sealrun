@@ -1,9 +1,10 @@
 # Sealrun Roadmap and Plan
 
-> **Status: phases 0–3 are complete; phase 4 is designed and filed
-> (issues #58–#76); phase 4a has started with its contracts (#58)
-> and its inventory commands `system.resources` and
-> `storage.volumes` (#59) and `network.interfaces` (#60).** The
+> **Status: phases 0–3 are complete and phase 4A is complete; phase 4B
+> has started with the long-operation contract (4B.1: operation
+> state, updates channel, policy v3, helper framework) — no new
+> business command ships yet; service control/reboot, process
+> termination and updates installation follow in 4B.2–4B.4.** The
 > threat model and the
 > architecture decisions underpinning the project's security are
 > documented in

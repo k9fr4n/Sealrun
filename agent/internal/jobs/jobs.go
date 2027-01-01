@@ -50,6 +50,7 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/cataloguesync"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands"
 	"github.com/sealrun/sealrun-agent/agent/internal/config"
+	"github.com/sealrun/sealrun-agent/agent/internal/operations"
 	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
 	"github.com/sealrun/sealrun-agent/agent/internal/policy"
 	"github.com/sealrun/sealrun-agent/agent/internal/ratelimit"
@@ -269,6 +270,15 @@ type Deps struct {
 	// ReadOnlyFresh, when set, gates read-only admission
 	// inside the 7-day grace bound. Nil keeps merged.
 	ReadOnlyFresh func() bool
+	// Operations is the long-operation manager (phase 4B):
+	// nil means operation-family commands refuse
+	// operation_channel_unavailable at step 20d.
+	Operations *operations.Manager
+	// OperationRedelivered, when set, is called at step 20c
+	// for a proven-identical redelivery of an admitting job
+	// (the executor re-enqueues the stored admission result
+	// idempotently). Nil keeps the merged behaviour.
+	OperationRedelivered func(ctx context.Context, jobID string) error
 }
 
 // Poller polls GET /v1/jobs, verifies each batch sequentially in
@@ -309,6 +319,8 @@ type Poller struct {
 	revocationRevoked    func(role, keyID string) bool
 	sensitiveFresh       func() bool
 	readOnlyFresh        func() bool
+	operations           *operations.Manager
+	operationRedelivered func(ctx context.Context, jobID string) error
 
 	jitterRand io.Reader
 	// minInterval is the poll floor across all triggers
@@ -483,6 +495,8 @@ func NewPoller(deps Deps) (*Poller, error) {
 		revocationRevoked:    deps.RevocationRevoked,
 		sensitiveFresh:       deps.SensitiveFresh,
 		readOnlyFresh:        deps.ReadOnlyFresh,
+		operations:           deps.Operations,
+		operationRedelivered: deps.OperationRedelivered,
 	}
 	p.status.JobsRejected = map[string]uint64{}
 	p.status.SensitiveRefusals = map[string]uint64{}
@@ -650,9 +664,11 @@ func (p *Poller) contracts() *catalogue.Contracts {
 }
 
 // admitRate applies the pipeline rate limit step to a job that passed
-// every earlier check.
+// every earlier check. The bucket capacity is the contract
+// rate_burst (phase 4B: 1 for sensitive commands, 5 otherwise;
+// a missing contract keeps the default burst 5).
 func (p *Poller) admitRate(cmd catalogue.Command, pol *policy.Policy) bool {
 	contract, _ := p.contracts().Lookup(cmd.ID)
-	return p.limiter.Allow(p.nowFn(), cmd.ID, time.Duration(contract.RateIntervalSeconds)*time.Second,
-		cmd.Risk == catalogue.RiskReadOnly, pol.MaxReadOnlyJobsPerHour())
+	return p.limiter.AllowBurst(p.nowFn(), cmd.ID, time.Duration(contract.RateIntervalSeconds)*time.Second,
+		cmd.Risk == catalogue.RiskReadOnly, pol.MaxReadOnlyJobsPerHour(), contract.RateBurst)
 }

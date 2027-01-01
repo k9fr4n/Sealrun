@@ -38,6 +38,7 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/identity"
 	"github.com/sealrun/sealrun-agent/agent/internal/jobs"
 	"github.com/sealrun/sealrun-agent/agent/internal/jobstate"
+	"github.com/sealrun/sealrun-agent/agent/internal/operations"
 	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
 	"github.com/sealrun/sealrun-agent/agent/internal/paths"
 	"github.com/sealrun/sealrun-agent/agent/internal/policy"
@@ -742,6 +743,10 @@ type managedLoop struct {
 	updateCoord *update.Coordinator
 	// Local checks/events engine (issue #68), nil likewise.
 	checksEngine *checks.Engine
+	// Long-operation manager and executor (issue #69), nil in
+	// test constructions that predate them.
+	opsManager  *operations.Manager
+	opsExecutor *operations.Executor
 
 	// fetchPaused is driven by the transmitter (queue full,
 	// authentication pause, invalid queue state, audit-append
@@ -836,6 +841,26 @@ func (l *managedLoop) ChecksEventsAdvertised() bool {
 		return false
 	}
 	return l.checksEngine.ChecksEventsAdvertised()
+}
+
+// OperationsAdvertised reports the phase-4B server opt-in
+// recorded from heartbeat responses (amendment A): transport
+// announces operations.v1 and carries the operations counters
+// exactly when this is true.
+func (l *managedLoop) OperationsAdvertised() bool {
+	if l.opsManager == nil {
+		return false
+	}
+	return l.opsManager.OptedIn()
+}
+
+// OperationsCounters supplies the bounded heartbeat counters.
+func (l *managedLoop) OperationsCounters() (active, unacked int) {
+	if l.opsManager == nil {
+		return 0, 0
+	}
+	counters := l.opsManager.Counters()
+	return counters.Active, counters.UnackedTerminal
 }
 
 // AgentBuildNumber supplies the signed-update build for the
@@ -989,6 +1014,17 @@ func (l *managedLoop) Run(ctx context.Context) {
 			l.checksEngine.Run(ctx)
 		}()
 	}
+	// Issue #69: the long-operation executor loop (polling
+	// plus signed update delivery, opt-in gated in the
+	// manager) beside the other loops.
+	var opsDone chan struct{}
+	if l.opsExecutor != nil {
+		opsDone = make(chan struct{})
+		go func() {
+			defer close(opsDone)
+			l.opsExecutor.Run(ctx)
+		}()
+	}
 	supervisorDone := make(chan struct{})
 	go func() {
 		defer close(supervisorDone)
@@ -1019,6 +1055,9 @@ func (l *managedLoop) Run(ctx context.Context) {
 	}
 	if checksDone != nil {
 		<-checksDone
+	}
+	if opsDone != nil {
+		<-opsDone
 	}
 	<-pruneDone
 }
@@ -1159,6 +1198,94 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 	if err != nil {
 		return nil, err
 	}
+	// Issue #69: the long-operation manager and executor. The
+	// manager loads operations-state.json and
+	// operations-updates.json fail-closed (corruption flags,
+	// admissions refuse, files untouched); the executor is
+	// routed operation-family jobs by the dispatcher below.
+	// Recovery reconciles non-terminal operations now, before
+	// the poller goroutine starts.
+	opsSigner := func() (ed25519.PrivateKey, ed25519.PublicKey, error) {
+		priv, err := wiring.signerProvider()
+		if err != nil {
+			return nil, nil, err
+		}
+		pub, _, err := results.ValidateSigningKey(priv)
+		return priv, pub, err
+	}
+	opsManager := operations.NewManager(operations.ManagerConfig{
+		StateDir:  deps.StateDir,
+		MachineID: pre.machineID,
+		Now:       deps.Now,
+		Client:    deps.Client,
+		Signer:    opsSigner,
+		OnRejectedBatch: func(accepted, duplicate, rejected int, reasons map[string]int) {
+			fmt.Fprintf(deps.Stderr, "sealrun serve: operation updates rejected (accepted=%d duplicate=%d rejected=%d)\n", accepted, duplicate, rejected)
+		},
+		OnAckMalformed: func(sent int) {
+			fmt.Fprintf(deps.Stderr, "sealrun serve: operation acknowledgement malformed (sent=%d); batch retained\n", sent)
+		},
+		// Counts-only audit aggregates (issue #69 iteration 2,
+		// major 1): the jobless operation_terminal aggregate
+		// form, throttled once per hour per kind inside the
+		// Manager. Stderr lines above remain for operators; a
+		// failed aggregate write is logged only and never
+		// breaks delivery (admissions stay fail-closed on
+		// audit as before).
+		AuditAggregate: func(kind string, counts map[string]int) {
+			names := []string{kind}
+			for name, count := range counts {
+				names = append(names, fmt.Sprintf("%s_%d", name, count))
+			}
+			sort.Strings(names)
+			ev := audit.Event{
+				SchemaVersion:    2,
+				TS:               time.Now().UTC().Format(time.RFC3339Nano),
+				JobID:            "",
+				Event:            audit.EventOperationTerminal,
+				CommandID:        "",
+				CatalogueVersion: 0,
+				SignerKeyID:      "",
+				ParameterNames:   names,
+				ParametersSHA256: "",
+				Status:           "failed",
+				ReasonCode:       rejection.CodeOperationChannelUnavailable,
+				ExitCode:         0,
+				DurationMs:       0,
+				AgentVersion:     buildinfo.Version,
+			}
+			if err := deps.Audit.Write(ev); err != nil {
+				fmt.Fprintf(deps.Stderr, "sealrun serve: audit_unavailable (operation aggregate %s could not be recorded)\n", kind)
+			}
+		},
+	})
+	opsExecutor, oerr := operations.NewExecutor(operations.Config{
+		Manager:      opsManager,
+		Store:        pre.store,
+		HelperClient: helperclient.NewClient(),
+		AuditWrite:   deps.Audit.Write,
+		AuditCheck:   adapter.auditCheck,
+		Enqueue: func(rec *jobstate.Record) error {
+			if adapter.transmitter == nil {
+				return nil
+			}
+			return adapter.transmitter.Enqueue(recordViewFromRecord(rec))
+		},
+		PolicyLoader: func() (*policy.Policy, error) { return policy.Load(policyPath) },
+		BootIDHash:   currentBootIDHash,
+		Stderr:       deps.Stderr,
+		Now:          deps.Now,
+	})
+	if oerr != nil {
+		return nil, oerr
+	}
+	opsExecutor.Recover()
+	activeOperations.Store(opsManager)
+	dispatcher := &operations.Dispatcher{
+		Service:    sensitiveExec,
+		Operations: opsExecutor,
+		Contracts:  catalogue.ProductionContracts(),
+	}
 	// Reloaded fresh once per batch by the poller (like
 	// policy), so local provisioning/revocation applies
 	// without a restart; rotation wiring substitutes the
@@ -1190,7 +1317,9 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 		GracePeriod:           deps.GracePeriod,
 		OperatorAnchorLoader:  anchorLoader,
 		OperatorReplay:        operatorReplay,
-		SensitiveNext:         sensitiveExec,
+		SensitiveNext:         dispatcher,
+		Operations:            opsManager,
+		OperationRedelivered:  opsExecutor.EnsureAdmissionResultQueued,
 		RevocationRevoked:     revocationRevokedFn,
 		SensitiveFresh: func() bool {
 			st := activeRevStore.Load()
@@ -1308,6 +1437,8 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 		BackoffRand: deps.BackoffRand,
 	})
 	loop.checksEngine = engine
+	loop.opsManager = opsManager
+	loop.opsExecutor = opsExecutor
 	activeChecksEngine.Store(engine)
 	return loop, nil
 }

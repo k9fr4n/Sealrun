@@ -1,0 +1,524 @@
+// The six phase-4B long-operation IPC values (issue #69):
+// additive request fields (operation_id, execute_at and the
+// schedule_reboot-only window_confirmed) and additive response
+// fields (operation_state, phase, percent), beside the merged
+// restart_service and apply_update shapes, which stay
+// byte-identical: neither carries any of the new fields. The
+// total helper operation enum is exactly eight values.
+package helperipc
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Long-operation enum values and their bound commands.
+const (
+	OperationStartService     = "start_service"
+	OperationStopService      = "stop_service"
+	OperationScheduleReboot   = "schedule_reboot"
+	OperationCancelReboot     = "cancel_reboot"
+	OperationTerminateProcess = "terminate_process"
+	OperationInstallUpdates   = "install_updates"
+
+	CommandServiceStart       = "service.start"
+	CommandServiceStop        = "service.stop"
+	CommandSystemReboot       = "system.reboot"
+	CommandSystemRebootCancel = "system.reboot_cancel"
+	CommandProcessTerminate   = "process.terminate"
+	CommandUpdatesInstall     = "updates.install"
+)
+
+// OperationCommands binds each new helper operation to its
+// command. The binding is exact in both directions.
+var OperationCommands = map[string]string{
+	OperationStartService:     CommandServiceStart,
+	OperationStopService:      CommandServiceStop,
+	OperationScheduleReboot:   CommandSystemReboot,
+	OperationCancelReboot:     CommandSystemRebootCancel,
+	OperationTerminateProcess: CommandProcessTerminate,
+	OperationInstallUpdates:   CommandUpdatesInstall,
+}
+
+// CommandForOperation returns the command bound to a new helper
+// operation.
+func CommandForOperation(operation string) (string, bool) {
+	cmd, ok := OperationCommands[operation]
+	return cmd, ok
+}
+
+// OperationForCommand returns the helper operation bound to a
+// new long-operation command.
+func OperationForCommand(command string) (string, bool) {
+	for op, cmd := range OperationCommands {
+		if cmd == command {
+			return op, true
+		}
+	}
+	return "", false
+}
+
+// IsOperationName reports whether operation is one of the six
+// new long-operation values (not restart_service/apply_update).
+func IsOperationName(operation string) bool {
+	_, ok := OperationCommands[operation]
+	return ok
+}
+
+// OperationRequest is one decoded long-operation IPC request.
+// OperatorAuthorisation is absent (nil) exactly for
+// cancel_reboot; Parameters is the strict parameter object
+// exactly as it appeared in the frame. WindowConfirmed is nil
+// when the field is absent.
+type OperationRequest struct {
+	Version               int64
+	RequestID             string
+	Operation             string
+	Parameters            json.RawMessage
+	JobID                 string
+	MachineID             string
+	CommandID             string
+	CatalogueVersion      uint64
+	ParametersSHA256      string
+	OperatorAuthorisation json.RawMessage
+	DeadlineAt            time.Time
+	DeadlineAtText        string
+	OperationID           string
+	ExecuteAt             time.Time
+	ExecuteAtText         string
+	WindowConfirmed       *bool
+}
+
+// Marshal serialises the request as one strict-JSON frame body
+// in the pinned field order: the eleven base fields in their
+// merged order, then operation_id, execute_at and (only when
+// set) window_confirmed. A nil OperatorAuthorisation is
+// omitted entirely (the cancel_reboot form), never null.
+func (r *OperationRequest) Marshal() ([]byte, error) {
+	wire := struct {
+		Version               int64           `json:"version"`
+		RequestID             string          `json:"request_id"`
+		Operation             string          `json:"operation"`
+		Parameters            json.RawMessage `json:"parameters"`
+		JobID                 string          `json:"job_id"`
+		MachineID             string          `json:"machine_id"`
+		CommandID             string          `json:"command_id"`
+		CatalogueVersion      uint64          `json:"catalogue_version"`
+		ParametersSHA256      string          `json:"parameters_sha256"`
+		OperatorAuthorisation json.RawMessage `json:"operator_authorisation,omitempty"`
+		DeadlineAt            string          `json:"deadline_at"`
+		OperationID           string          `json:"operation_id"`
+		ExecuteAt             string          `json:"execute_at"`
+		WindowConfirmed       *bool           `json:"window_confirmed,omitempty"`
+	}{
+		Version:               r.Version,
+		RequestID:             r.RequestID,
+		Operation:             r.Operation,
+		Parameters:            r.Parameters,
+		JobID:                 r.JobID,
+		MachineID:             r.MachineID,
+		CommandID:             r.CommandID,
+		CatalogueVersion:      r.CatalogueVersion,
+		ParametersSHA256:      r.ParametersSHA256,
+		OperatorAuthorisation: r.OperatorAuthorisation,
+		DeadlineAt:            r.DeadlineAt.UTC().Format(time.RFC3339),
+		OperationID:           r.OperationID,
+		ExecuteAt:             r.ExecuteAt.UTC().Format(time.RFC3339),
+		WindowConfirmed:       r.WindowConfirmed,
+	}
+	return json.Marshal(wire)
+}
+
+var operationRequestFields = map[string]bool{
+	"version":                true,
+	"request_id":             true,
+	"operation":              true,
+	"parameters":             true,
+	"job_id":                 true,
+	"machine_id":             true,
+	"command_id":             true,
+	"catalogue_version":      true,
+	"parameters_sha256":      true,
+	"operator_authorisation": true,
+	"deadline_at":            true,
+	"operation_id":           true,
+	"execute_at":             true,
+	"window_confirmed":       true,
+}
+
+// DecodeOperationRequest strictly decodes one long-operation
+// frame body: the pinned field set (operator_authorisation
+// required except on cancel_reboot, window_confirmed optional
+// and boolean when present), correct JSON types, plain integer
+// forms, a parameters object, an object operator authorisation
+// when present, and strictly-UTC deadline_at/execute_at.
+// Semantic rules are ValidateOperationSchema (pipeline step 3);
+// every decode failure is a helper_rejected refusal.
+func DecodeOperationRequest(frame []byte) (*OperationRequest, error) {
+	if err := scanJSON(frame); err != nil {
+		return nil, err
+	}
+	fields, ok := objectFields(frame, operationRequestFields)
+	if !ok {
+		return nil, fmt.Errorf("operation request fields are not pinned")
+	}
+	for _, name := range []string{
+		"version", "request_id", "operation", "parameters", "job_id",
+		"machine_id", "command_id", "catalogue_version",
+		"parameters_sha256", "deadline_at", "operation_id", "execute_at",
+	} {
+		if _, present := fields[name]; !present {
+			return nil, fmt.Errorf("operation request field %q is required", name)
+		}
+	}
+	str := func(name string) (string, bool) { return strictStringField(fields[name]) }
+	version, okV := strictInt64Field(fields["version"])
+	requestID, ok1 := str("request_id")
+	operation, ok2 := str("operation")
+	jobID, ok3 := str("job_id")
+	machineID, ok4 := str("machine_id")
+	commandID, ok5 := str("command_id")
+	digest, ok6 := str("parameters_sha256")
+	deadlineText, ok7 := str("deadline_at")
+	operationID, ok8 := str("operation_id")
+	executeText, ok9 := str("execute_at")
+	if !okV || !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || !ok7 || !ok8 || !ok9 {
+		return nil, fmt.Errorf("operation request field has wrong type or form")
+	}
+	catalogueVersion, ok := strictUint64Field(fields["catalogue_version"])
+	if !ok {
+		return nil, fmt.Errorf("catalogue_version is not a plain unsigned integer")
+	}
+	paramsRaw := fields["parameters"]
+	trimmed := bytes.TrimSpace(paramsRaw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, fmt.Errorf("parameters is not an object")
+	}
+	var operatorAuthorisation json.RawMessage
+	if raw, present := fields["operator_authorisation"]; present {
+		trimmedEnv := bytes.TrimSpace(raw)
+		if len(trimmedEnv) == 0 || trimmedEnv[0] != '{' {
+			return nil, fmt.Errorf("operator_authorisation is not an object")
+		}
+		operatorAuthorisation = append(json.RawMessage(nil), raw...)
+	} else if operation != OperationCancelReboot {
+		return nil, fmt.Errorf("operator_authorisation is required")
+	}
+	var windowConfirmed *bool
+	if raw, present := fields["window_confirmed"]; present {
+		switch strings.TrimSpace(string(raw)) {
+		case "true":
+			v := true
+			windowConfirmed = &v
+		case "false":
+			v := false
+			windowConfirmed = &v
+		default:
+			return nil, fmt.Errorf("window_confirmed is not a boolean")
+		}
+	}
+	deadlineAt, ok := parseStrictUTC(deadlineText)
+	if !ok {
+		return nil, fmt.Errorf("deadline_at is not RFC 3339 UTC")
+	}
+	executeAt, ok := parseStrictUTC(executeText)
+	if !ok {
+		return nil, fmt.Errorf("execute_at is not RFC 3339 UTC")
+	}
+	return &OperationRequest{
+		Version:               version,
+		RequestID:             requestID,
+		Operation:             operation,
+		Parameters:            append(json.RawMessage(nil), paramsRaw...),
+		JobID:                 jobID,
+		MachineID:             machineID,
+		CommandID:             commandID,
+		CatalogueVersion:      catalogueVersion,
+		ParametersSHA256:      digest,
+		OperatorAuthorisation: operatorAuthorisation,
+		DeadlineAt:            deadlineAt,
+		DeadlineAtText:        deadlineText,
+		OperationID:           operationID,
+		ExecuteAt:             executeAt,
+		ExecuteAtText:         executeText,
+		WindowConfirmed:       windowConfirmed,
+	}, nil
+}
+
+// ValidateOperationSchema reports whether the decoded request
+// satisfies the pinned step-3 schema rules needing no local
+// state: version 1, UUIDv4 identifiers (request, job, machine,
+// operation), the operation-to-command binding, window_confirmed
+// only on schedule_reboot, catalogue_version at least 1, a
+// 64-lowercase-hex presented digest, the cancel_reboot
+// authorisation absence, and the per-operation parameter
+// extraction rules (start/stop carry exactly a grammar-valid
+// service_name; cancel carries exactly a UUIDv4 operation_id;
+// the remaining operations carry any strict object, their
+// detailed schemas arriving with their owning issues and the
+// digest recomputed in the pipeline).
+func (r *OperationRequest) ValidateOperationSchema() bool {
+	if r == nil || r.Version != Version {
+		return false
+	}
+	if !IsUUIDv4(r.RequestID) || !IsUUIDv4(r.JobID) || !IsUUIDv4(r.MachineID) || !IsUUIDv4(r.OperationID) {
+		return false
+	}
+	bound, ok := OperationCommands[r.Operation]
+	if !ok || bound != r.CommandID {
+		return false
+	}
+	if r.WindowConfirmed != nil && r.Operation != OperationScheduleReboot {
+		return false
+	}
+	if r.CatalogueVersion < 1 || !IsLowerHex64(r.ParametersSHA256) {
+		return false
+	}
+	if r.ExecuteAt.IsZero() || r.DeadlineAt.IsZero() {
+		return false
+	}
+	switch r.Operation {
+	case OperationCancelReboot:
+		if len(r.OperatorAuthorisation) != 0 {
+			return false
+		}
+		target, ok := OperationIDParam(r.Parameters)
+		if !ok || !IsUUIDv4(target) {
+			return false
+		}
+	case OperationStartService, OperationStopService:
+		name, ok := OperationServiceName(r.Parameters)
+		if !ok || !ServiceNameValid(name) {
+			return false
+		}
+	}
+	return true
+}
+
+// OperationServiceName strictly extracts service_name from a
+// long-operation parameter object: exactly one string field.
+func OperationServiceName(raw json.RawMessage) (string, bool) {
+	fields, ok := strictParamsObject(raw, map[string]bool{"service_name": true})
+	if !ok || len(fields) != 1 {
+		return "", false
+	}
+	return strictStringField(fields["service_name"])
+}
+
+// OperationIDParam strictly extracts operation_id from a
+// cancel parameter object: exactly one string field.
+func OperationIDParam(raw json.RawMessage) (string, bool) {
+	fields, ok := strictParamsObject(raw, map[string]bool{"operation_id": true})
+	if !ok || len(fields) != 1 {
+		return "", false
+	}
+	return strictStringField(fields["operation_id"])
+}
+
+// OperationPID extracts a plain-integer pid field from a
+// process_terminate parameter object, if present. The owning
+// issue pins the full schema; this helper only supports the
+// helper-side per-process lock key.
+func OperationPID(raw json.RawMessage) (int64, bool) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return 0, false
+	}
+	field, present := obj["pid"]
+	if !present {
+		return 0, false
+	}
+	return strictInt64Field(field)
+}
+
+// OperationStartTime extracts an optional string start_time
+// field from a process_terminate parameter object.
+func OperationStartTime(raw json.RawMessage) (string, bool) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return "", false
+	}
+	field, present := obj["start_time"]
+	if !present {
+		return "", true
+	}
+	s, ok := strictStringField(field)
+	return s, ok
+}
+
+func strictParamsObject(raw json.RawMessage, allowed map[string]bool) (map[string]json.RawMessage, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, false
+	}
+	fields, ok := objectFields(raw, allowed)
+	if !ok {
+		return nil, false
+	}
+	return fields, true
+}
+
+// OperationResponse is one decoded long-operation response:
+// the six merged fields plus operation_state, phase and
+// percent. Percent is nil (JSON null) when the backend cannot
+// measure progress.
+type OperationResponse struct {
+	Version        int64
+	RequestID      string
+	Status         string
+	ReasonCode     string
+	AuditID        string
+	CompletedAt    time.Time
+	OperationState string
+	Phase          string
+	Percent        *int
+}
+
+// OperationResult is the client-side view of an
+// OperationResponse.
+type OperationResult struct {
+	Status         string
+	ReasonCode     string
+	AuditID        string
+	CompletedAt    time.Time
+	OperationState string
+	Phase          string
+	Percent        *int
+}
+
+// Marshal serialises the response as one frame body with
+// exactly the nine pinned fields.
+func (r *OperationResponse) Marshal() ([]byte, error) {
+	wire := struct {
+		Version        int64  `json:"version"`
+		RequestID      string `json:"request_id"`
+		Status         string `json:"status"`
+		ReasonCode     string `json:"reason_code"`
+		AuditID        string `json:"audit_id"`
+		CompletedAt    string `json:"completed_at"`
+		OperationState string `json:"operation_state"`
+		Phase          string `json:"phase"`
+		Percent        *int   `json:"percent"`
+	}{
+		Version:        r.Version,
+		RequestID:      r.RequestID,
+		Status:         r.Status,
+		ReasonCode:     r.ReasonCode,
+		AuditID:        r.AuditID,
+		CompletedAt:    r.CompletedAt.UTC().Format(time.RFC3339),
+		OperationState: r.OperationState,
+		Phase:          r.Phase,
+		Percent:        r.Percent,
+	}
+	return json.Marshal(wire)
+}
+
+var operationResponseFields = map[string]bool{
+	"version":         true,
+	"request_id":      true,
+	"status":          true,
+	"reason_code":     true,
+	"audit_id":        true,
+	"completed_at":    true,
+	"operation_state": true,
+	"phase":           true,
+	"percent":         true,
+}
+
+var operationStates = map[string]bool{
+	"admitted": true, "scheduled": true, "running": true,
+	"cancelling": true, "succeeded": true, "failed": true,
+	"cancelled": true, "outcome_unknown": true,
+}
+
+// DecodeOperationResponse strictly decodes one long-operation
+// response frame: exactly the nine pinned fields, the merged
+// response invariants (version 1, UUIDv4 ids, status enum,
+// reason empty exactly on ok and otherwise emittable,
+// strictly-UTC completed_at), an operation_state in the closed
+// eight-state vocabulary, a non-empty phase token, and percent
+// null or a plain integer 0..100.
+func DecodeOperationResponse(frame []byte) (*OperationResponse, error) {
+	if err := scanJSON(frame); err != nil {
+		return nil, err
+	}
+	fields, ok := objectFields(frame, operationResponseFields)
+	if !ok || len(fields) != len(operationResponseFields) {
+		return nil, fmt.Errorf("operation response must contain exactly the pinned fields")
+	}
+	version, okV := strictInt64Field(fields["version"])
+	requestID, ok1 := strictStringField(fields["request_id"])
+	status, ok2 := strictStringField(fields["status"])
+	reasonCode, ok3 := strictStringField(fields["reason_code"])
+	auditID, ok4 := strictStringField(fields["audit_id"])
+	completedText, ok5 := strictStringField(fields["completed_at"])
+	state, ok6 := strictStringField(fields["operation_state"])
+	phase, ok7 := strictStringField(fields["phase"])
+	if !okV || !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || !ok7 {
+		return nil, fmt.Errorf("operation response field has wrong type or form")
+	}
+	if version != Version {
+		return nil, fmt.Errorf("operation response version is not 1")
+	}
+	if !IsUUIDv4(requestID) || !IsUUIDv4(auditID) {
+		return nil, fmt.Errorf("operation response identifier is not UUIDv4")
+	}
+	switch status {
+	case StatusOK:
+		if reasonCode != "" {
+			return nil, fmt.Errorf("ok operation response carries a reason_code")
+		}
+	case StatusRejected, StatusFailed:
+		if !emittableReasonCodes[reasonCode] {
+			return nil, fmt.Errorf("operation response reason_code is not emittable")
+		}
+	default:
+		return nil, fmt.Errorf("operation response status is not pinned")
+	}
+	if !operationStates[state] {
+		return nil, fmt.Errorf("operation_state is not a pinned state")
+	}
+	if !isPhaseToken(phase) {
+		return nil, fmt.Errorf("phase is not a pinned token")
+	}
+	var percent *int
+	if raw := fields["percent"]; strings.TrimSpace(string(raw)) != "null" {
+		v, ok := strictInt64Field(raw)
+		if !ok || v < 0 || v > 100 {
+			return nil, fmt.Errorf("percent is not null or an integer 0..100")
+		}
+		iv := int(v)
+		percent = &iv
+	}
+	completedAt, ok := parseStrictUTC(completedText)
+	if !ok {
+		return nil, fmt.Errorf("completed_at is not RFC 3339 UTC")
+	}
+	return &OperationResponse{
+		Version:        version,
+		RequestID:      requestID,
+		Status:         status,
+		ReasonCode:     reasonCode,
+		AuditID:        auditID,
+		CompletedAt:    completedAt,
+		OperationState: state,
+		Phase:          phase,
+		Percent:        percent,
+	}, nil
+}
+
+func isPhaseToken(s string) bool {
+	if s == "" || len(s) > 32 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !('a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
+}

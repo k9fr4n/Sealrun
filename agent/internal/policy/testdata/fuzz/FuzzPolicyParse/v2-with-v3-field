@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("version: 2\nmode: operate\nallowed_commands: []\noperations:\n  max_concurrent: 1\n")

@@ -199,6 +199,7 @@ Request — exactly these fields, no others:
 | `agent_build_number` | monotonic release build counter encoded from `agent_version`, `0` for development builds (signed-update amendment F) |
 | `update_outcome` | last signed-update outcome: exactly one of `none`, `staged`, `held`, `installing`, `committed`, `rolled_back`, `failed`, `rejected` (amendment F) |
 | `sent_at` | RFC 3339 UTC, second precision (informational; the agent never adjusts its clock from the server) |
+| `operations` | phase 4B: exactly `{active, unacked_terminal}` bounded counters, present **only after** the server opt-in below; absent before opt-in so the request stays byte-identical to the pre-4B.1 shape |
 
 Nothing else is sent: no hostname, IPs, OS version, parameters,
 secrets or enrolment token. Only the coarse platform and
@@ -208,7 +209,7 @@ Response — exactly `protocol_version` and `server_time`
 (required), plus optional `next_heartbeat_seconds`,
 `catalogue_version`, `jobs_available`,
 `trust_bundle_versions`, `revocation_versions`,
-`update_hint`. Rules:
+`update_hint`, `events_v1`, `operations_v1`. Rules:
 
 - `protocol_version` must be `"1"`; anything else is a protocol
   violation. Unknown fields, duplicates, wrong types, nulls and
@@ -243,6 +244,20 @@ Response — exactly `protocol_version` and `server_time`
   high-water mark), and a fetched manifest with a different
   payload hash is rejected (see `docs/update.md`). A null or
   malformed hint rejects the whole response.
+
+- `operations_v1` (optional boolean, phase 4B amendment A): the
+  server opt-in for `POST /v1/operations`, an exact mirror of
+  `events_v1`. Present-and-true is opt-in; absent or false is
+  no opt-in; any other JSON type rejects the whole response.
+  Only after opt-in does the agent announce the `operations.v1`
+  capability, carry the `operations` counters, and deliver
+  signed update batches; withdrawal pauses delivery and blocks
+  new long admissions while admitted operations finish locally.
+  The server sends the field only to 4B.1-or-later agents (a
+  pre-4B.1 strict parser would reject the whole response). The
+  signal grants no authority. See
+  [`docs/long-operations.md`](long-operations.md) and the
+  protocol specification §8a.
 
 Status is memory-only: no status file, no inbound endpoint.
 Operators read transitions from stderr (below).

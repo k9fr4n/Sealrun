@@ -309,7 +309,7 @@ func isUUIDv4(s string) bool {
 }
 
 // isCommandID reports whether s matches
-// ^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$ and is at most 64 chars.
+// ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$ and is at most 64 chars.
 func isCommandID(s string) bool {
 	if len(s) == 0 || len(s) > 64 {
 		return false
@@ -327,7 +327,7 @@ func isCommandID(s string) bool {
 		}
 		for i := 1; i < len(segment); i++ {
 			c := segment[i]
-			if !('a' <= c && c <= 'z' || '0' <= c && c <= '9') {
+			if !('a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '_') {
 				return false
 			}
 		}

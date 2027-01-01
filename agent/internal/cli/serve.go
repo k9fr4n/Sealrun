@@ -161,6 +161,7 @@ func runServeBody(parentCtx context.Context, rest []string, stdout, stderr io.Wr
 		OnRevocationHints:  rotationRevocationHints,
 		OnUpdateHint:       rotationUpdateHint,
 		OnHeartbeatSuccess: rotationHeartbeatSuccess,
+		OnEventsV1:         rotationEventsOptIn,
 		SerialRevoked:      revocationSerialFn,
 		RevocationRevoked:  revocationRevokedFn,
 		// Startup succeeded inside Serve: report the service

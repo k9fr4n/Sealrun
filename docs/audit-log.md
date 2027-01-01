@@ -41,7 +41,7 @@ last four are the phase-3 chain fields.
 | 1 | `schema_version` | int | always `2` |
 | 2 | `ts` | string | completion time, UTC, `time.RFC3339Nano` format |
 | 3 | `job_id` | string | identical to the result envelope `job_id` (UUIDv4); `""` for enrolment, transport refusal, catalogue sync refusal, rotation, revocation and checkpoint entries |
-| 4 | `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` \| `result_transmission` \| `certificate_renewal` \| `identity_rotation` \| `trust_rotation_catalogue` \| `trust_rotation_job_signing` \| `trust_rotation_operator` \| `trust_rotation_update` \| `trust_rotation_ca` \| `revocation_catalogue` \| `revocation_job_signing` \| `revocation_operator` \| `revocation_update` \| `revocation_ca` \| `revocation_emergency` \| `update_offered` \| `update_rejected` \| `update_staged` \| `update_held` \| `update_installing` \| `update_committed` \| `update_rolled_back` \| `update_failed` \| `audit_checkpoint` |
+| 4 | `event` | string | `execution` \| `rejection` \| `enrolment_success` \| `enrolment_failure` \| `result_transmission` \| `certificate_renewal` \| `identity_rotation` \| `trust_rotation_catalogue` \| `trust_rotation_job_signing` \| `trust_rotation_operator` \| `trust_rotation_update` \| `trust_rotation_ca` \| `revocation_catalogue` \| `revocation_job_signing` \| `revocation_operator` \| `revocation_update` \| `revocation_ca` \| `revocation_emergency` \| `update_offered` \| `update_rejected` \| `update_staged` \| `update_held` \| `update_installing` \| `update_committed` \| `update_rolled_back` \| `update_failed` \| `audit_checkpoint` \| `check_lifecycle` |
 | 5 | `command_id` | string | command ID as requested, verbatim (JSON-escaped); `""` for enrolment/rotation/revocation entries; the checkpoint kind (`audit.checkpoint.genesis` \| `.migration` \| `.rotation` \| `.startup`) for checkpoint entries |
 | 6 | `catalogue_version` | uint64 | verified catalogue version, `0` if none verified (always `0` on rotation, revocation and checkpoint entries) |
 | 7 | `signer_key_id` | string | verified signer `keyid`, `""` if none; on `result_transmission` entries the **machine** key fingerprint; on checkpoint entries the checkpoint-signing machine identity fingerprint (`""` only for unsigned pre-enrolment checkpoints) |
@@ -301,6 +301,20 @@ a transmission entry fails transiently, transmission pauses
 and the missing entry is the documented honesty limit; a
 **chain-invalid** append instead stops admission and exits
 serve 3 (below) and the result is held, not transmitted.
+
+## Check lifecycle entries (issue #68)
+
+One further event value joins the closed agent enum with no
+schema-version bump: `check_lifecycle`. Entries are jobless
+(`job_id` empty); `command_id` carries a check id, or is empty
+for aggregate entries; the first `parameter_names` token is the
+kind — `opened`, `resolved`, `active_set_changed`, `queue_full`,
+`state_corrupt`, `queue_corrupt`, `batch_delivered`,
+`batch_rejected`, `ack_malformed`, `opt_in`, `opt_out`, or
+`collector_panic` — and later tokens carry summary codes and
+counts only. No target identifier, parameter value, or metric
+value is ever audited. There is no entry per evaluation and none
+per `updated` reminder. See `docs/local-checks-events.md`.
 
 ## Rotation entries (phase 3 types)
 

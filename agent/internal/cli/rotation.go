@@ -21,6 +21,7 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/audit"
 	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
 	"github.com/sealrun/sealrun-agent/agent/internal/catalogue"
+	"github.com/sealrun/sealrun-agent/agent/internal/checks"
 	"github.com/sealrun/sealrun-agent/agent/internal/identity"
 	"github.com/sealrun/sealrun-agent/agent/internal/jobs"
 	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
@@ -56,6 +57,9 @@ var (
 	// updateWatchdogTerminal: the helper-health watchdog
 	// deadline (amendment D) maps the serve exit to 1.
 	updateWatchdogTerminal atomic.Bool
+	// Local checks/events engine (issue #68), published by the
+	// managed factory for the heartbeat hooks below.
+	activeChecksEngine atomic.Pointer[checks.Engine]
 )
 
 // revocationRevokedFn is the shared role+key revocation
@@ -109,6 +113,7 @@ func clearRotationHooks() {
 	activeRevStore.Store(nil)
 	activeRevLoop.Store(nil)
 	activeUpdateCoord.Store(nil)
+	activeChecksEngine.Store(nil)
 	revocationTerminal.Store(false)
 	auditChainTerminal.Store(false)
 	updateWatchdogTerminal.Store(false)
@@ -123,6 +128,17 @@ func rotationUpdateHint(hint transport.UpdateHint) {
 func rotationHeartbeatSuccess() {
 	if c := activeUpdateCoord.Load(); c != nil {
 		(*c).OnHeartbeatSuccess()
+	}
+	// Issue #68 amended pin J: a successful heartbeat is the
+	// recorded successful exchange for server_contact_age.
+	if e := activeChecksEngine.Load(); e != nil {
+		(*e).RecordContactSuccess()
+	}
+}
+
+func rotationEventsOptIn(optIn bool) {
+	if e := activeChecksEngine.Load(); e != nil {
+		(*e).RecordOptIn(optIn)
 	}
 }
 

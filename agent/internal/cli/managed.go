@@ -29,7 +29,9 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/audit"
 	"github.com/sealrun/sealrun-agent/agent/internal/auditchain"
 	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
+	"github.com/sealrun/sealrun-agent/agent/internal/catalogue"
 	"github.com/sealrun/sealrun-agent/agent/internal/cataloguesync"
+	"github.com/sealrun/sealrun-agent/agent/internal/checks"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands"
 	"github.com/sealrun/sealrun-agent/agent/internal/config"
 	"github.com/sealrun/sealrun-agent/agent/internal/helperclient"
@@ -738,6 +740,8 @@ type managedLoop struct {
 	// Signed-update coordinator (amendment F/G), nil in test
 	// constructions that predate it.
 	updateCoord *update.Coordinator
+	// Local checks/events engine (issue #68), nil likewise.
+	checksEngine *checks.Engine
 
 	// fetchPaused is driven by the transmitter (queue full,
 	// authentication pause, invalid queue state, audit-append
@@ -822,6 +826,16 @@ func (l *managedLoop) OnTrustBundleHints(hints transport.TrustBundleVersions) {
 // hint only.
 func (l *managedLoop) OperatorAuthorisationAdvertised() bool {
 	return l.poller.OperatorAuthorisationAdvertised()
+}
+
+// ChecksEventsAdvertised reports the issue #68 server opt-in
+// recorded from heartbeat responses (amended pin A): transport
+// announces checks.v1/events.v1 exactly when this is true.
+func (l *managedLoop) ChecksEventsAdvertised() bool {
+	if l.checksEngine == nil {
+		return false
+	}
+	return l.checksEngine.ChecksEventsAdvertised()
 }
 
 // AgentBuildNumber supplies the signed-update build for the
@@ -965,6 +979,16 @@ func (l *managedLoop) Run(ctx context.Context) {
 			l.updateCoord.Run(ctx)
 		}()
 	}
+	// Issue #68: the local checks engine (evaluation plus
+	// signed-event delivery) beside the other loops.
+	var checksDone chan struct{}
+	if l.checksEngine != nil {
+		checksDone = make(chan struct{})
+		go func() {
+			defer close(checksDone)
+			l.checksEngine.Run(ctx)
+		}()
+	}
 	supervisorDone := make(chan struct{})
 	go func() {
 		defer close(supervisorDone)
@@ -992,6 +1016,9 @@ func (l *managedLoop) Run(ctx context.Context) {
 	}
 	if updateDone != nil {
 		<-updateDone
+	}
+	if checksDone != nil {
+		<-checksDone
 	}
 	<-pruneDone
 }
@@ -1247,5 +1274,40 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 	}
 	loop.transmitter = transmitter
 	adapter.transmitter = transmitter
+	// Issue #68: the local checks engine. It reads the accepted
+	// catalogue snapshot and the policy file per change, calls
+	// the merged collectors directly (no job pipeline), and
+	// delivers signed event batches only after the server
+	// opt-in. Collectors run unprivileged beside the jobs; the
+	// engine never contacts the helper.
+	checksSigner := func() (ed25519.PrivateKey, ed25519.PublicKey, error) {
+		priv, err := wiring.signerProvider()
+		if err != nil {
+			return nil, nil, err
+		}
+		pub, _, err := results.ValidateSigningKey(priv)
+		return priv, pub, err
+	}
+	engine := checks.NewEngine(checks.Config{
+		StateDir:  deps.StateDir,
+		MachineID: pre.machineID,
+		Collector: checks.NewProductionCollector(identityFingerprintProvider(deps.StateDir)),
+		Client:    deps.Client,
+		Signer:    checksSigner,
+		Catalogue: func() *catalogue.Catalogue {
+			snap := syncer.Current()
+			if snap == nil {
+				return nil
+			}
+			return snap.Catalogue
+		},
+		PolicyPath:  policyPath,
+		Audit:       deps.Audit,
+		Stderr:      deps.Stderr,
+		Now:         deps.Now,
+		BackoffRand: deps.BackoffRand,
+	})
+	loop.checksEngine = engine
+	activeChecksEngine.Store(engine)
 	return loop, nil
 }

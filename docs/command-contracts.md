@@ -69,6 +69,20 @@ anti-rollback rules are unchanged.
   command in format 1 is `catalogue_invalid`.
 - The declaration is checked again at job time against the running
   binary.
+- Format 2 may carry one additional top-level field, `checks`
+  (issue #68): 0 to 64 declarative local-check entries, each
+  exactly `id`, `type`, `enabled`, `severity`,
+  `interval_seconds`, `failure_threshold`, `recovery_threshold`
+  and `params` before defaults (the last five are optional and
+  default as pinned in [docs/local-checks-events.md](local-checks-events.md)).
+  Validation is strict and whole-catalogue: an unknown field at
+  any level, an unknown type, a duplicate `id`, an out-of-bounds
+  interval/threshold/parameter, a missing `service_name`, a
+  malformed certificate fingerprint, or a clear level on the
+  wrong side of its threshold rejects the entire catalogue as
+  `catalogue_invalid` and the previously accepted catalogue
+  remains in force. Format 1 catalogues and format 2 catalogues
+  without `checks` declare no checks.
 
 ## Policy `version` 2
 
@@ -99,8 +113,13 @@ checks:
 `checks.allowed_types` accepts `disk_free_percent`, `service_state`,
 `certificate_expiry`, `security_updates_pending_age`,
 `reboot_pending_age`, `memory_used_percent`, `cpu_used_percent`,
-`antivirus_state` and `server_contact_age`. The log sources and check
-types authorise nothing until their commands exist. Requesting a field
+`antivirus_state` and `server_contact_age`. The empty default is
+deliberate: no check runs on a default policy, however the catalogue
+is written. Enabling a type is a local administrator act (see
+[docs/local-checks-events.md](local-checks-events.md)); checks are
+not commands — they never consult `allowed_commands`, never consume
+the read-only rate budget, and are gated by type and by
+`data.max_sensitivity` instead. Requesting a field
 whose opt-in is off is refused (`policy_data_not_allowed`), never
 silently redacted.
 
@@ -119,8 +138,9 @@ After the unchanged steps 0 to 10:
 | 20b | rate limit, before the authorisation is reserved | `command_rate_limited` |
 | 21 | reserve and dispatch | existing codes |
 
-`event_invalid` and `event_queue_full` are registered but have no
-producer yet.
+`event_invalid` (server rejection of a signed event batch) and
+`event_queue_full` (local event-queue bound) are produced by the
+local checks engine only; no job can mint them.
 
 ## Heartbeat capabilities
 
@@ -145,6 +165,15 @@ policy do not change the list.
 Servers must ignore unknown capabilities. No hostname, address, OS
 string or policy content is sent. The server can tell which commands a
 build supports; this is accepted.
+
+Issue #68 amended pin A adds one server opt-in to the heartbeat
+exchange: the optional boolean response field `events_v1`. Only
+after a response signals `events_v1: true` does the agent announce
+`checks.v1` and `events.v1` and attempt `POST /v1/events`; before
+opt-in (and against a server that never opts in) the request is
+byte-identical to the pre-issue shape and nothing is sent. The
+field is a signal, never an authorisation: catalogue and policy
+gates for checks apply unchanged.
 
 ## Result data and pagination
 
@@ -1721,6 +1750,20 @@ plus the `process.list` catalogue and capability vectors,
 plus the `certificates.inventory` and `session.list`
 catalogue and capability vectors).
 
+## Local checks and signed outbound events
+
+Declarative local checks and the `POST /v1/events` delivery
+protocol are specified in
+[docs/local-checks-events.md](local-checks-events.md): the nine
+compiled check types and their exact parameters, the
+`checks.allowed_types` gate, the state machine, the fifteen-field
+event, DSSE batch caps (50 events, 256 KiB), the six-field
+acknowledgement partition, idempotence by event id plus payload
+hash, the persistent bounded queue (1000 events, 16 MiB), and the
+`events_v1` server opt-in (amended pin A above). Checks execute
+nothing, contact no helper, and emit enumerated codes and integer
+metrics only.
+
 ## Compatibility and rollout order
 
 **Upgrade agents first**, then publish format 2 catalogues or deploy
@@ -1733,5 +1776,6 @@ version 2 policies.
 | old agent, version 2 policy | `policy_invalid`, refuses everything |
 | new agent, old server | works if the server ignores unknown capabilities |
 | new server, old agent | no `command.*` capability: assume no support |
+| new agent, server without `events_v1` opt-in | checks evaluate locally; events queue under the cap rules; nothing is sent and the heartbeat shape is unchanged |
 
 Vectors are in [`spec/contracts/`](../spec/contracts/).

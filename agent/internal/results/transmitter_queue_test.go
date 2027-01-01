@@ -111,6 +111,17 @@ func TestQueueFullTransitionHysteresisAndPendingInRecord(t *testing.T) {
 		}
 		return true
 	})
+	// The acknowledgement is persisted before its success audit
+	// entry is appended (and fsynced), so poll for the audit too
+	// instead of reading the file exactly once.
+	waitForResultsCond(t, "pending job success audit", func() bool {
+		for _, ev := range transmissionEntries(readAuditEntries(t, env.auditPath), last) {
+			if ev.Status == "success" {
+				return true
+			}
+		}
+		return false
+	})
 	// The pending job carries two queue-full transition audits
 	// (the manual hysteresis resume above is a genuine second
 	// transition into full once pendings refill the queue) plus

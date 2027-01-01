@@ -22,9 +22,11 @@ type futureVectorRow struct {
 }
 
 // TestFutureContractsVectors executes the operations-vectors
-// registry rows against FutureContracts and proves the six
+// registry rows (issue #70: four rows are now production
+// entries, two remain future) and proves the two remaining
 // pinned entries validate as one set, stay out of the
-// production registry, and honour every invariant (burst 1
+// production registry, the four production rows match the
+// production registry, and every invariant holds (burst 1
 // sensitive, burst 5 operate, the single reboot_cancel
 // helper exception with no family).
 func TestFutureContractsVectors(t *testing.T) {
@@ -42,17 +44,23 @@ func TestFutureContractsVectors(t *testing.T) {
 		t.Fatalf("registry rows = %d, want 6", len(file.Registry))
 	}
 	future := FutureContracts()
-	if len(future) != 6 {
-		t.Fatalf("FutureContracts = %d, want 6", len(future))
+	if len(future) != 2 {
+		t.Fatalf("FutureContracts = %d, want 2 (process.terminate, updates.install)", len(future))
 	}
 	byID := map[string]Contract{}
 	for _, c := range future {
 		byID[c.ID] = c
 	}
 	for _, row := range file.Registry {
-		c, ok := byID[row.ID]
-		if !ok {
-			t.Fatalf("FutureContracts missing %s", row.ID)
+		c, inFuture := byID[row.ID]
+		if !inFuture {
+			// Production rows (issue #70): check against the
+			// production registry instead.
+			pc, present := ProductionContracts().Lookup(row.ID)
+			if !present {
+				t.Fatalf("registry row %s is in neither FutureContracts nor production", row.ID)
+			}
+			c = pc
 		}
 		family := ""
 		if row.OperationFamily != nil {
@@ -65,12 +73,14 @@ func TestFutureContractsVectors(t *testing.T) {
 			c.RateIntervalSeconds != row.RateIntervalSeconds || c.RateBurst != row.RateBurst {
 			t.Errorf("%s: contract %+v disagrees with vector row %+v", row.ID, c, row)
 		}
-		if _, present := ProductionContracts().Lookup(row.ID); present {
-			t.Errorf("%s must not be in the production registry in 4B.1", row.ID)
+		if inFuture {
+			if _, present := ProductionContracts().Lookup(row.ID); present {
+				t.Errorf("%s must not be in the production registry (still future)", row.ID)
+			}
 		}
 	}
 	if _, err := NewContracts(future...); err != nil {
-		t.Fatalf("six pinned entries must validate as a set: %v", err)
+		t.Fatalf("remaining pinned entries must validate as a set: %v", err)
 	}
 }
 
@@ -129,12 +139,24 @@ func TestContractBurstAndFamilyInvariants(t *testing.T) {
 	if _, err := NewContracts(c3); err == nil {
 		t.Fatal("reboot_cancel with a family must fail")
 	}
-	// Production invariants: service.restart burst 1, every
-	// other production command burst 5, no family anywhere.
+	// Production invariants (issue #70): sensitive burst 1,
+	// non-sensitive burst 5; only the three long-operation
+	// commands carry a family, reboot_cancel carries none.
 	for _, id := range ProductionContracts().IDs() {
 		contract, _ := ProductionContracts().Lookup(id)
-		if contract.OperationFamily != "" {
-			t.Errorf("%s: production contract must have no family in 4B.1", id)
+		switch id {
+		case "service.start", "service.stop":
+			if contract.OperationFamily != OperationFamilyServiceControl {
+				t.Errorf("%s: family = %q, want service_control", id, contract.OperationFamily)
+			}
+		case "system.reboot":
+			if contract.OperationFamily != OperationFamilySystemReboot {
+				t.Errorf("%s: family = %q, want system_reboot", id, contract.OperationFamily)
+			}
+		default:
+			if contract.OperationFamily != "" {
+				t.Errorf("%s: production contract must have no family", id)
+			}
 		}
 		want := 5
 		if contract.Risk == RiskSensitive {

@@ -1,5 +1,5 @@
 {
- "description": "Phase-4B long-operation contract vectors (issue #69): policy v3 grammar, maintenance-window evaluation, the six pinned future registry entries (inert unknowns until their owning issues), the widened command-ID grammar, and jobs pipeline rows for steps 20c-20f executed by name in agent/internal/jobs. Rejections in policy rows are policy_invalid.",
+ "description": "Phase-4B long-operation contract vectors (issues #69/#70): policy v3 grammar, maintenance-window evaluation, the six pinned registry entries (service.start, service.stop, system.reboot and system.reboot_cancel compiled in production since #70; process.terminate and updates.install still inert future entries), the widened command-ID grammar, and jobs pipeline rows for steps 20c-20f plus the #70 service-control rows executed by name in agent/internal/jobs. Rejections in policy rows are policy_invalid.",
  "policy": [
   {
    "name": "v3-full",
@@ -396,6 +396,18 @@
   {
    "name": "redelivery-differing",
    "code": "job_replay"
+  },
+  {
+   "name": "service-start-denylisted",
+   "code": "policy_sensitive_not_authorised"
+  },
+  {
+   "name": "reboot-cancel-bad-operation-id",
+   "code": "parameters_invalid"
+  },
+  {
+   "name": "service-restart-conflict",
+   "code": "operation_conflict"
   }
  ]
 }

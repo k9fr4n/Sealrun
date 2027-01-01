@@ -698,7 +698,7 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 	// opt-in). After the catalogue and policy-load gates, a
 	// standalone invocation refuses operation_channel_unavailable
 	// with no execution and no operation created.
-	if contract, known := r.contracts().Lookup(commandID); known && contract.OperationFamily != "" {
+	if contract, known := r.contracts().Lookup(commandID); known && (contract.OperationFamily != "" || commandID == catalogue.RebootCancelCommandID) {
 		return rejected(rejection.CodeOperationChannelUnavailable)
 	}
 	decision, authErr := pol.Authorize(catCmd)

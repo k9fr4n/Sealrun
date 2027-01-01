@@ -4,11 +4,13 @@
 // independent re-verification, idempotent status
 // re-presentation by operation_id lookup before any temporal
 // check, the cancel_reboot exception, helper-side locks and
-// the window_confirmed due-check. Production backends for the
-// new operations arrive with their owning issues: with no
-// backend installed a first registration is refused
-// helper_rejected after full verification, audited, with no
-// record created. The 30-day operation retention here is
+// the window_confirmed due-check. Production backends for
+// start_service, stop_service and schedule_reboot arrive
+// with issue #70 (backend_servicecontrol.go); with no
+// backend installed, or an availability refusal, a first
+// registration is refused helper_rejected after full
+// verification, audited, with no record created. The 30-day
+// operation retention here is
 // separate from the 3600-second replay/idempotency retention
 // in state.json.
 package helper
@@ -518,17 +520,22 @@ func (s *operationStore) persistLocked(records []*operationRecord) error {
 
 // --- backend seam (test-only in this issue) ---
 
-// operationBackendResult is one backend-seam outcome (test-only in this issue).
+// operationBackendResult is one backend-seam outcome.
 type operationBackendResult struct {
 	State      string
 	Phase      string
 	Percent    *int
 	ReasonCode string
+	// Detail is the per-command detail token (issue #70),
+	// adopted onto the terminal outcome when it is a valid
+	// token and dropped otherwise.
+	Detail string
 }
 
-// operationBackendFunc is the test-only backend seam. It is
-// settable only from helper package tests; the production
-// binary leaves it nil and every first registration fails
+// operationBackendFunc is the backend seam. Tests set it
+// directly on the Server; production wiring installs the
+// issue #70 dispatcher through Config. With no backend (or
+// an availability refusal) every first registration fails
 // closed helper_rejected with no record created.
 type operationBackendFunc func(ctx context.Context, rec operationRecord) (operationBackendResult, error)
 
@@ -585,6 +592,27 @@ func (s *Server) operationConflict(candidate *operationRecord) bool {
 	return active >= maxHelperConcurrentOperations
 }
 
+// serviceControlBusy reports whether a non-terminal
+// start_service/stop_service record for exactly this service
+// exists (issue #70 iteration 3, L6 restart serialisation).
+func (s *Server) serviceControlBusy(serviceName string) bool {
+	if s.opsStore == nil {
+		return false
+	}
+	for _, rec := range s.opsStore.list() {
+		if rec.terminal() {
+			continue
+		}
+		if rec.Operation != helperipc.OperationStartService && rec.Operation != helperipc.OperationStopService {
+			continue
+		}
+		if name, ok := helperipc.OperationServiceName(rec.Parameters); ok && name == serviceName {
+			return true
+		}
+	}
+	return false
+}
+
 // --- pipeline ---
 
 func (s *Server) respondOperation(conn net.Conn, resp *helperipc.OperationResponse, started time.Time) {
@@ -613,6 +641,20 @@ func (s *Server) refuseOperation(conn net.Conn, base AuditEntry, actx auditConte
 	}, started)
 }
 
+// backendAvailable reports whether a backend callable is
+// installed and does not refuse this operation through the
+// availability pre-check. A nil availability func (test
+// fakes) means available whenever a backend exists.
+func (s *Server) backendAvailable(operation string) bool {
+	if s.operationBackend == nil {
+		return false
+	}
+	if s.operationBackendAvailable == nil {
+		return true
+	}
+	return s.operationBackendAvailable(operation)
+}
+
 func operationResponseForRecord(requestID string, rec *operationRecord, auditID string, completedAt time.Time) *helperipc.OperationResponse {
 	resp := &helperipc.OperationResponse{
 		Version:        helperipc.Version,
@@ -633,7 +675,18 @@ func operationResponseForRecord(requestID string, rec *operationRecord, auditID 
 		}
 		resp.ReasonCode = code
 	}
+	if rec.Outcome != nil && rec.Outcome.Detail != nil {
+		resp.Detail = cloneHelperStr(rec.Outcome.Detail)
+	}
 	return resp
+}
+
+func cloneHelperStr(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	v := *s
+	return &v
 }
 
 func cloneHelperInt(p *int) *int {
@@ -723,6 +776,15 @@ func (s *Server) handleOperation(conn net.Conn, acc acceptedConn, frame []byte, 
 		s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
 		return
 	}
+	// Issue #70: the compiled critical-service denylist is
+	// checked after the allowlist and before any backend
+	// contact; it wins over both allowlists. It applies to
+	// start/stop only, never to restart_service.
+	if (req.Operation == helperipc.OperationStartService || req.Operation == helperipc.OperationStopService) &&
+		helperipc.ServiceDenied(serviceName) {
+		s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
+		return
+	}
 	recomputed, _, derr := operatorauth.ParametersDigest(req.Parameters)
 	if derr != nil {
 		s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
@@ -780,6 +842,23 @@ func (s *Server) handleOperation(conn net.Conn, acc acceptedConn, frame []byte, 
 		s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
 		return
 	}
+	// Issue #70 iteration 3 (M1): schedule_reboot execute_at
+	// must agree with the authorised delay: the agent computes
+	// execute_at = admission + delay, so at registration the
+	// helper accepts only [acceptAt+delay-30s,
+	// acceptAt+delay+5s]. Placed after full verification and
+	// the digest check but before replay reservation (like
+	// the conflict refusal above), so a refused mismatched
+	// execute_at does not burn the authorisation replay entry.
+	if req.Operation == helperipc.OperationScheduleReboot {
+		delay, _, paramsOK := helperipc.OperationRebootParams(req.Parameters)
+		earliest := acceptAt.Add(time.Duration(delay)*time.Second - 30*time.Second)
+		latest := acceptAt.Add(time.Duration(delay)*time.Second + 5*time.Second)
+		if !paramsOK || req.ExecuteAt.Before(earliest) || req.ExecuteAt.After(latest) {
+			s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
+			return
+		}
+	}
 
 	// Replay reservation before any backend contact.
 	frameSum := sha256.Sum256(frame)
@@ -816,9 +895,12 @@ func (s *Server) handleOperation(conn net.Conn, acc acceptedConn, frame []byte, 
 			s.markBroken(err)
 		}
 	}
-	if s.operationBackend == nil {
-		// No production backend in this issue: fail closed
-		// after full verification, audited, with no record.
+	if !s.backendAvailable(req.Operation) {
+		// No backend, or the installed backend refuses this
+		// operation (terminate_process/install_updates until
+		// their owning issues): fail closed after full
+		// verification, audited, with no record — exactly the
+		// nil-backend semantics.
 		finalise(helperipc.StatusRejected, rejection.CodeHelperRejected)
 		s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
 		return
@@ -933,6 +1015,9 @@ func applyBackendResult(rec *operationRecord, result operationBackendResult, now
 			}
 			outcome.ReasonCode = &code
 		}
+		if isPhaseTokenHelper(result.Detail) {
+			outcome.Detail = &result.Detail
+		}
 		out.Outcome = outcome
 	} else {
 		out.TerminalAt = nil
@@ -1000,7 +1085,7 @@ func (s *Server) handleRePresentation(conn net.Conn, base AuditEntry, actx audit
 			s.muWindowConfirm(rec.OperationID, acceptAt, executeAt)
 		}
 	}
-	updated := s.refreshOperation(base, actx, started, rec, now)
+	updated := s.refreshOperation(base, actx, started, rec, now, acceptAt)
 	auditID := newAuditEntryID()
 	s.respondOperation(conn, operationResponseForRecord(req.RequestID, updated, auditID, s.nowFn()), started)
 }
@@ -1024,20 +1109,54 @@ func (s *Server) windowConfirmedAt(operationID string, executeAt time.Time) bool
 	return !at.Before(executeAt.Add(-300*time.Second)) && !at.After(executeAt.Add(300*time.Second))
 }
 
+// recordAllowlistAllows re-checks the helper allowlist for a
+// recorded operation (issue #70 iteration 3, M2): execution-
+// time tightening takes effect at the next refresh that would
+// invoke a backend. A nil allowlist refuses, mirroring
+// registration.
+func (s *Server) recordAllowlistAllows(rec *operationRecord) bool {
+	if s.allowlist == nil {
+		return false
+	}
+	serviceName := ""
+	if rec.Operation == helperipc.OperationStartService || rec.Operation == helperipc.OperationStopService {
+		serviceName, _ = helperipc.OperationServiceName(rec.Parameters)
+	}
+	return s.allowlist.AllowsOperation(rec.Operation, serviceName, rec.MachineID, rec.CatalogueVersion)
+}
+
+// failRefreshAllowlist terminalises a refresh whose
+// execution-time allowlist re-check failed, through the same
+// persist+audit path as a backend transition.
+func (s *Server) failRefreshAllowlist(base AuditEntry, actx auditContext, started time.Time, rec *operationRecord, now time.Time) *operationRecord {
+	return s.persistBackendTransition(base, actx, started, rec, operationBackendResult{
+		State: "failed", Phase: "terminal",
+		ReasonCode: rejection.CodeHelperRejected, Detail: "os_authorisation_denied",
+	}, now)
+}
+
 // refreshOperation applies the schedule_reboot due-check and,
 // where a test backend exists, a backend refresh. Terminal
 // transitions persist and audit their outcome here. Without a
 // backend (production) a recorded state is returned unchanged
-// except the due-check failure below.
-func (s *Server) refreshOperation(base AuditEntry, actx auditContext, started time.Time, rec *operationRecord, now time.Time) *operationRecord {
+// except the due-check failure below. Before any backend
+// invocation the allowlist is re-checked (M2); backend calls
+// run under an acceptAt-based deadline (M3), mirroring
+// registration.
+func (s *Server) refreshOperation(base AuditEntry, actx auditContext, started time.Time, rec *operationRecord, now time.Time, acceptAt time.Time) *operationRecord {
 	if rec.terminal() {
 		return rec
 	}
+	refreshCtx, cancel := context.WithDeadline(context.Background(), acceptAt.Add(maxOperationWindow))
+	defer cancel()
 	if rec.Operation == helperipc.OperationScheduleReboot && rec.State == StateScheduledHelper {
 		executeAt, ok := parseStrictSecondsHelper(rec.ExecuteAt)
 		if ok && !now.Before(executeAt) {
-			if s.windowConfirmedAt(rec.OperationID, executeAt) && s.operationBackend != nil {
-				if result, err := s.operationBackend(context.Background(), *rec); err == nil && operationStates[result.State] {
+			if s.windowConfirmedAt(rec.OperationID, executeAt) && s.backendAvailable(rec.Operation) {
+				if !s.recordAllowlistAllows(rec) {
+					return s.failRefreshAllowlist(base, actx, started, rec, now)
+				}
+				if result, err := s.operationBackend(refreshCtx, *rec); err == nil && operationStates[result.State] {
 					return s.persistBackendTransition(base, actx, started, rec, result, now)
 				}
 				return rec
@@ -1049,7 +1168,8 @@ func (s *Server) refreshOperation(base AuditEntry, actx auditContext, started ti
 				nowStr := formatHelperSeconds(now)
 				failed.TerminalAt = &nowStr
 				code := rejection.CodeMaintenanceWindowClosed
-				failed.Outcome = &operationOutcome{Result: "failed", ReasonCode: &code}
+				windowDetail := "window_closed"
+				failed.Outcome = &operationOutcome{Result: "failed", ReasonCode: &code, Detail: &windowDetail}
 				failed.UpdatedAt = nowStr
 				if err := s.opsStore.update(failed); err != nil {
 					s.markBroken(err)
@@ -1066,8 +1186,11 @@ func (s *Server) refreshOperation(base AuditEntry, actx auditContext, started ti
 		}
 		return rec
 	}
-	if s.operationBackend != nil {
-		if result, err := s.operationBackend(context.Background(), *rec); err == nil && operationStates[result.State] {
+	if s.backendAvailable(rec.Operation) {
+		if !s.recordAllowlistAllows(rec) {
+			return s.failRefreshAllowlist(base, actx, started, rec, now)
+		}
+		if result, err := s.operationBackend(refreshCtx, *rec); err == nil && operationStates[result.State] {
 			return s.persistBackendTransition(base, actx, started, rec, result, now)
 		}
 	}
@@ -1137,7 +1260,8 @@ func (s *Server) handleCancelReboot(conn net.Conn, base AuditEntry, actx auditCo
 	cancelled.Phase = "terminal"
 	nowStr := formatHelperSeconds(now)
 	cancelled.TerminalAt = &nowStr
-	cancelled.Outcome = &operationOutcome{Result: "cancelled"}
+	cancelDetail := "cancelled"
+	cancelled.Outcome = &operationOutcome{Result: "cancelled", Detail: &cancelDetail}
 	cancelled.UpdatedAt = nowStr
 	if err := s.opsStore.update(cancelled); err != nil {
 		s.markBroken(err)

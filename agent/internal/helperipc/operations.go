@@ -1,10 +1,11 @@
 // The six phase-4B long-operation IPC values (issue #69):
 // additive request fields (operation_id, execute_at and the
 // schedule_reboot-only window_confirmed) and additive response
-// fields (operation_state, phase, percent), beside the merged
-// restart_service and apply_update shapes, which stay
-// byte-identical: neither carries any of the new fields. The
-// total helper operation enum is exactly eight values.
+// fields (operation_state, phase, percent, and detail added
+// by issue #70), beside the merged restart_service and
+// apply_update shapes, which stay byte-identical: neither
+// carries any of the new fields. The total helper operation
+// enum is exactly eight values.
 package helperipc
 
 import (
@@ -294,8 +295,39 @@ func (r *OperationRequest) ValidateOperationSchema() bool {
 		if !ok || !ServiceNameValid(name) {
 			return false
 		}
+	case OperationScheduleReboot:
+		if _, _, ok := OperationRebootParams(r.Parameters); !ok {
+			return false
+		}
 	}
 	return true
+}
+
+// OperationRebootParams strictly extracts the typed reboot
+// parameters: exactly delay_seconds (plain integer
+// 60..604800) and reason_code (one of maintenance, updates,
+// operator_request), both required. The agent materialises
+// the pinned defaults before hashing, so a legitimate flow
+// always carries both fields; anything else is refused at
+// schema validation helper-side.
+func OperationRebootParams(raw json.RawMessage) (delaySeconds int64, reasonCode string, ok bool) {
+	fields, strictOK := strictParamsObject(raw, map[string]bool{"delay_seconds": true, "reason_code": true})
+	if !strictOK || len(fields) != 2 {
+		return 0, "", false
+	}
+	delay, intOK := strictInt64Field(fields["delay_seconds"])
+	if !intOK || delay < 60 || delay > 604800 {
+		return 0, "", false
+	}
+	reason, strOK := strictStringField(fields["reason_code"])
+	if !strOK {
+		return 0, "", false
+	}
+	switch reason {
+	case "maintenance", "updates", "operator_request":
+		return delay, reason, true
+	}
+	return 0, "", false
 }
 
 // OperationServiceName strictly extracts service_name from a
@@ -362,9 +394,12 @@ func strictParamsObject(raw json.RawMessage, allowed map[string]bool) (map[strin
 }
 
 // OperationResponse is one decoded long-operation response:
-// the six merged fields plus operation_state, phase and
-// percent. Percent is nil (JSON null) when the backend cannot
-// measure progress.
+// the six merged fields plus operation_state, phase, percent
+// and the additive detail field (issue #70). Percent is nil
+// (JSON null) when the backend cannot measure progress;
+// Detail is nil (JSON null) when the backend carries no
+// per-command detail token. Detail is always present on the
+// wire (string token or null), mirroring the percent rule.
 type OperationResponse struct {
 	Version        int64
 	RequestID      string
@@ -375,6 +410,7 @@ type OperationResponse struct {
 	OperationState string
 	Phase          string
 	Percent        *int
+	Detail         *string
 }
 
 // OperationResult is the client-side view of an
@@ -387,21 +423,23 @@ type OperationResult struct {
 	OperationState string
 	Phase          string
 	Percent        *int
+	Detail         *string
 }
 
 // Marshal serialises the response as one frame body with
-// exactly the nine pinned fields.
+// exactly the ten pinned fields.
 func (r *OperationResponse) Marshal() ([]byte, error) {
 	wire := struct {
-		Version        int64  `json:"version"`
-		RequestID      string `json:"request_id"`
-		Status         string `json:"status"`
-		ReasonCode     string `json:"reason_code"`
-		AuditID        string `json:"audit_id"`
-		CompletedAt    string `json:"completed_at"`
-		OperationState string `json:"operation_state"`
-		Phase          string `json:"phase"`
-		Percent        *int   `json:"percent"`
+		Version        int64   `json:"version"`
+		RequestID      string  `json:"request_id"`
+		Status         string  `json:"status"`
+		ReasonCode     string  `json:"reason_code"`
+		AuditID        string  `json:"audit_id"`
+		CompletedAt    string  `json:"completed_at"`
+		OperationState string  `json:"operation_state"`
+		Phase          string  `json:"phase"`
+		Percent        *int    `json:"percent"`
+		Detail         *string `json:"detail"`
 	}{
 		Version:        r.Version,
 		RequestID:      r.RequestID,
@@ -412,6 +450,7 @@ func (r *OperationResponse) Marshal() ([]byte, error) {
 		OperationState: r.OperationState,
 		Phase:          r.Phase,
 		Percent:        r.Percent,
+		Detail:         r.Detail,
 	}
 	return json.Marshal(wire)
 }
@@ -426,6 +465,7 @@ var operationResponseFields = map[string]bool{
 	"operation_state": true,
 	"phase":           true,
 	"percent":         true,
+	"detail":          true,
 }
 
 var operationStates = map[string]bool{
@@ -435,12 +475,13 @@ var operationStates = map[string]bool{
 }
 
 // DecodeOperationResponse strictly decodes one long-operation
-// response frame: exactly the nine pinned fields, the merged
+// response frame: exactly the ten pinned fields, the merged
 // response invariants (version 1, UUIDv4 ids, status enum,
 // reason empty exactly on ok and otherwise emittable,
 // strictly-UTC completed_at), an operation_state in the closed
-// eight-state vocabulary, a non-empty phase token, and percent
-// null or a plain integer 0..100.
+// eight-state vocabulary, a non-empty phase token, percent
+// null or a plain integer 0..100, and detail null or a
+// lowercase detail token.
 func DecodeOperationResponse(frame []byte) (*OperationResponse, error) {
 	if err := scanJSON(frame); err != nil {
 		return nil, err
@@ -493,6 +534,15 @@ func DecodeOperationResponse(frame []byte) (*OperationResponse, error) {
 		iv := int(v)
 		percent = &iv
 	}
+	var detail *string
+	if raw := fields["detail"]; strings.TrimSpace(string(raw)) != "null" {
+		s, ok := strictStringField(raw)
+		if !ok || !isDetailTokenIPC(s) {
+			return nil, fmt.Errorf("detail is not null or a detail token")
+		}
+		sc := s
+		detail = &sc
+	}
 	completedAt, ok := parseStrictUTC(completedText)
 	if !ok {
 		return nil, fmt.Errorf("completed_at is not RFC 3339 UTC")
@@ -507,7 +557,21 @@ func DecodeOperationResponse(frame []byte) (*OperationResponse, error) {
 		OperationState: state,
 		Phase:          phase,
 		Percent:        percent,
+		Detail:         detail,
 	}, nil
+}
+
+func isDetailTokenIPC(s string) bool {
+	if s == "" || len(s) > 64 || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if !('a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 func isPhaseToken(s string) bool {

@@ -23,6 +23,8 @@ var (
 	scmProcControlService = advapi32.NewProc("ControlService")
 	scmProcStartService   = advapi32.NewProc("StartServiceW")
 	scmProcCloseHandle    = advapi32.NewProc("CloseServiceHandle")
+	scmProcQueryStatusEx  = advapi32.NewProc("QueryServiceStatusEx")
+	scmProcQueryConfig    = advapi32.NewProc("QueryServiceConfigW")
 )
 
 const scmControlStop = 1 // SERVICE_CONTROL_STOP
@@ -107,4 +109,47 @@ func (windowsSCMAPI) CloseHandle(handle uintptr) {
 	if handle != 0 {
 		_, _, _ = scmProcCloseHandle.Call(handle)
 	}
+}
+
+// QueryStatusEx reads SERVICE_STATUS_PROCESS_INFO
+// (SC_STATUS_PROCESS_INFO = 0): dwCurrentState is the
+// second DWORD and dwWin32ExitCode the fourth.
+func (windowsSCMAPI) QueryStatusEx(service uintptr) (uint32, uint32, uint32) {
+	var buf [64]byte
+	ret, _, callErr := scmProcQueryStatusEx.Call(service, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if ret == 0 {
+		return 0, 0, scmErrno(callErr)
+	}
+	state := uint32(buf[4]) | uint32(buf[5])<<8 | uint32(buf[6])<<16 | uint32(buf[7])<<24
+	win32Exit := uint32(buf[12]) | uint32(buf[13])<<8 | uint32(buf[14])<<16 | uint32(buf[15])<<24
+	return state, win32Exit, 0
+}
+
+// QueryConfigStartType reads dwStartType, the second DWORD
+// of QUERY_SERVICE_CONFIGW, sizing the buffer from the
+// first call's required-length report.
+func (windowsSCMAPI) QueryConfigStartType(service uintptr) (uint32, uint32) {
+	var buf [4096]byte
+	var needed uint32
+	ret, _, callErr := scmProcQueryConfig.Call(
+		service, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&needed)))
+	if ret == 0 {
+		code := scmErrno(callErr)
+		if code != 122 { // ERROR_INSUFFICIENT_BUFFER
+			return 0, code
+		}
+		if needed == 0 || needed > 1<<20 {
+			return 0, code
+		}
+		big := make([]byte, needed)
+		ret, _, callErr = scmProcQueryConfig.Call(
+			service, uintptr(unsafe.Pointer(&big[0])), uintptr(len(big)), uintptr(unsafe.Pointer(&needed)))
+		if ret == 0 {
+			return 0, scmErrno(callErr)
+		}
+		startType := uint32(big[4]) | uint32(big[5])<<8 | uint32(big[6])<<16 | uint32(big[7])<<24
+		return startType, 0
+	}
+	startType := uint32(buf[4]) | uint32(buf[5])<<8 | uint32(buf[6])<<16 | uint32(buf[7])<<24
+	return startType, 0
 }

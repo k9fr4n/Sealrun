@@ -96,10 +96,7 @@ func newExecutorFixture(t *testing.T) *executorFixture {
 	helper := &fakeHelper{}
 	fa := &fakeAudit{}
 	fx := &executorFixture{manager: manager, store: store, helper: helper, audit: fa, clock: clock, dir: dir}
-	contracts, err := catalogue.NewContracts(catalogue.FutureContracts()...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	contracts := allOperationContracts(t)
 	exec, err := NewExecutor(Config{
 		Manager:      manager,
 		Store:        store,
@@ -157,6 +154,31 @@ func makeVerifiedJob(t *testing.T, commandID, params string, n int, executeAt ti
 		EffectiveTimeout:       30 * time.Second,
 		ReceivedAt:             testNow,
 		OperationExecuteAt:     executeAt,
+	}
+}
+
+// allOperationContracts returns the production registry plus
+// the remaining future entries (issue #70: service.start/stop
+// and system.reboot moved into production).
+func allOperationContracts(t *testing.T) *catalogue.Contracts {
+	t.Helper()
+	entries := catalogue.FutureContracts()
+	for _, id := range catalogue.ProductionContracts().IDs() {
+		c, _ := catalogue.ProductionContracts().Lookup(id)
+		entries = append(entries, c)
+	}
+	contracts, err := catalogue.NewContracts(entries...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return contracts
+}
+
+func cancelJobOf(vs operatorauth.VerifiedSensitive) CancelJob {
+	return CancelJob{
+		JobID: vs.JobID, MachineID: vs.MachineID, CommandID: vs.CommandID,
+		CatalogueVersion: vs.CatalogueVersion, Parameters: vs.Parameters,
+		ParametersSHA256: vs.ParametersSHA256,
 	}
 }
 
@@ -420,6 +442,9 @@ func TestExecutorPollAllRebootWindowRemoved(t *testing.T) {
 	if rec.State != StateFailed || rec.Outcome == nil || *rec.Outcome.ReasonCode != rejection.CodeMaintenanceWindowClosed {
 		t.Fatalf("record = %s outcome %+v", rec.State, rec.Outcome)
 	}
+	if rec.Outcome.Detail == nil || *rec.Outcome.Detail != "window_closed" {
+		t.Fatalf("window-closed outcome detail = %+v, want window_closed", rec.Outcome)
+	}
 	if fx.helper.callCount() != callsBefore {
 		t.Fatal("window re-check must refuse before helper contact")
 	}
@@ -444,15 +469,21 @@ func TestExecutorCancelScheduledReboot(t *testing.T) {
 	opID := fx.helper.calls[0].OperationID
 	// Unknown operation -> operation_not_found.
 	cancelJob := makeVerifiedJob(t, "system.reboot_cancel", `{"operation_id":"`+opID+`"}`, 11, testNow)
-	if err := fx.exec.CancelScheduledReboot(context.Background(), seqUUID(999), cancelJob); rejection.CodeOf(err) != rejection.CodeOperationNotFound {
+	if _, err := fx.exec.CancelScheduledReboot(context.Background(), seqUUID(999), cancelJobOf(cancelJob)); rejection.CodeOf(err) != rejection.CodeOperationNotFound {
 		t.Fatalf("unknown cancel err = %v", err)
 	}
-	if err := fx.exec.CancelScheduledReboot(context.Background(), opID, cancelJob); err != nil {
+	if _, err := fx.exec.CancelScheduledReboot(context.Background(), opID, cancelJobOf(cancelJob)); err != nil {
 		t.Fatal(err)
 	}
 	rec, _ := fx.manager.Lookup(opID)
 	if rec.State != StateCancelled {
 		t.Fatalf("state = %s", rec.State)
+	}
+	if rec.Outcome == nil || rec.Outcome.Detail == nil || *rec.Outcome.Detail != "cancelled" {
+		t.Fatalf("cancelled outcome detail = %+v, want cancelled", rec.Outcome)
+	}
+	if rec.TerminalAt == nil {
+		t.Fatal("cancelled record must carry terminal_at (cancelled_at source)")
 	}
 	found := false
 	for _, ev := range fx.audit.snapshot() {
@@ -465,7 +496,7 @@ func TestExecutorCancelScheduledReboot(t *testing.T) {
 		t.Fatalf("cancelled audit missing: %+v", fx.audit.snapshot())
 	}
 	// Cancelling again: terminal now, not cancellable.
-	if err := fx.exec.CancelScheduledReboot(context.Background(), opID, cancelJob); rejection.CodeOf(err) != rejection.CodeOperationNotCancellable {
+	if _, err := fx.exec.CancelScheduledReboot(context.Background(), opID, cancelJobOf(cancelJob)); rejection.CodeOf(err) != rejection.CodeOperationNotCancellable {
 		t.Fatalf("second cancel err = %v", err)
 	}
 }
@@ -566,16 +597,7 @@ func (r *recordingNext) ReceiveSensitive(_ context.Context, job operatorauth.Ver
 }
 
 func TestDispatcherRouting(t *testing.T) {
-	future, err := catalogue.NewContracts(catalogue.FutureContracts()...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	restart, _ := catalogue.ProductionContracts().Lookup(catalogue.ServiceRestartCommandID)
-	both, err := catalogue.NewContracts(append(catalogue.FutureContracts(), restart)...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = future
+	both := allOperationContracts(t)
 	svc := &recordingNext{label: "svc"}
 	ops := &recordingNext{label: "ops"}
 	d := &Dispatcher{Service: svc, Operations: ops, Contracts: both}

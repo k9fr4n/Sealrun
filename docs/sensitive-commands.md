@@ -348,3 +348,38 @@ tarball, systemd, polkit)", "phase3: Windows service
 packaging (MSI, services and ACLs)" and "phase3: production
 security tests and hardening audit". Until that proof exists,
 the pull request for this issue uses `Refs`, never `Closes`.
+
+## Issue #70 addendum: shared allowlist, restart interaction, denylist asymmetry
+
+`service.start` and `service.stop` reuse the exact
+`sensitive_services` list above: there is no per-action
+service list. Allowlisting a service in local policy
+therefore exposes it to `service.restart`, `service.start`
+and `service.stop` alike — each still needs its own
+catalogue declaration, `allowed_commands` entry and fresh
+single-use operator authorisation, and the helper allowlist
+must separately list the operation and the exact service.
+Administrators must not allowlist a service "for restart
+alone" expecting start/stop to stay impossible.
+
+One deliberate interaction with the synchronous restart
+path: a `service.restart` job naming a service with a
+non-terminal `service_control` operation (a running
+start/stop admitted as a long operation) is refused
+`operation_conflict` at pipeline step 12, after the
+grammar and `sensitive_services` checks and before
+authorisation verification or reservation, so its
+authorisation is not consumed. The helper additionally
+serialises its backend calls per service.
+
+The compiled critical-service denylist (see
+[`docs/command-contracts.md`](command-contracts.md)) applies
+to `service.start`/`service.stop` only — agent-side at step
+12b after the allowlist check, and helper-side at
+registration after its allowlist check — and deliberately
+does **not** apply to `service.restart` in this issue.
+Applying it retroactively to restart is a behaviour change
+recorded as a follow-up decision; until that decision is
+taken, an administrator who allowlists a denylisted service
+in both lists can still restart it (with a fresh operator
+authorisation) but cannot start or stop it.

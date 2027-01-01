@@ -164,6 +164,18 @@ func (s *Server) handle(acc acceptedConn) {
 		return
 	}
 
+	// Issue #70 iteration 3 (L6): restart serialisation. A
+	// restart must never interleave with a non-terminal
+	// start/stop long operation on the same exact service:
+	// consult the operation store after the allowlist and
+	// before any authorisation reservation or backend contact.
+	// A missing/corrupt operation store refuses fail-closed,
+	// mirroring the long-operation pipeline's posture.
+	if s.opsStore == nil || s.opsStore.Corrupt() || s.serviceControlBusy(req.Parameters.ServiceName) {
+		s.refuse(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID, acceptAt)
+		return
+	}
+
 	// Steps 5-10: independent authorisation verification with
 	// the digest recomputed here from the typed parameters.
 	recomputed, err := helperipc.ParametersDigest(req.Parameters.ServiceName)

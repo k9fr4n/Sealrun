@@ -337,7 +337,11 @@ func (e *Executor) ReceiveOperation(ctx context.Context, job operatorauth.Verifi
 		if !IsReasonCode(code) {
 			code = rejection.CodeHelperRejected
 		}
-		e.finishFailed(ctx, job, started, rec, names, code, nil)
+		detail := ""
+		if result.Detail != nil {
+			detail = *result.Detail
+		}
+		e.finishFailedDetail(ctx, job, started, rec, names, code, detail, nil)
 		return nil
 	}
 	// Registration accepted.
@@ -416,6 +420,13 @@ func (e *Executor) buildRequest(job operatorauth.VerifiedSensitive, contract cat
 // terminate moves an operation to a terminal outcome and
 // audits it. It returns the updated record.
 func (e *Executor) terminate(operationID, toState, phase string, percent *int, reason string, names []string) (Record, error) {
+	return e.terminateDetail(operationID, toState, phase, percent, reason, "", names)
+}
+
+// terminateDetail is terminate with a per-command detail
+// token. An invalid token is dropped (null detail), matching
+// the helper-adoption rule.
+func (e *Executor) terminateDetail(operationID, toState, phase string, percent *int, reason string, detail string, names []string) (Record, error) {
 	var outcome *Outcome
 	if IsTerminalState(toState) {
 		outcome = &Outcome{Result: outcomeResultForState(toState)}
@@ -425,6 +436,9 @@ func (e *Executor) terminate(operationID, toState, phase string, percent *int, r
 				code = rejection.CodeExecutionFailed
 			}
 			outcome.ReasonCode = &code
+		}
+		if isDetailToken(detail) {
+			outcome.Detail = &detail
 		}
 	}
 	out, err := e.cfg.Manager.Transition(operationID, toState, phase, percent, outcome, e.now())
@@ -437,7 +451,11 @@ func (e *Executor) terminate(operationID, toState, phase string, percent *int, r
 }
 
 func (e *Executor) finishFailed(ctx context.Context, job operatorauth.VerifiedSensitive, started time.Time, rec Record, names []string, code string, percent *int) {
-	out, terr := e.terminate(rec.OperationID, StateFailed, "terminal", percent, code, names)
+	e.finishFailedDetail(ctx, job, started, rec, names, code, "", percent)
+}
+
+func (e *Executor) finishFailedDetail(ctx context.Context, job operatorauth.VerifiedSensitive, started time.Time, rec Record, names []string, code string, detail string, percent *int) {
+	out, terr := e.terminateDetail(rec.OperationID, StateFailed, "terminal", percent, code, detail, names)
 	if terr != nil {
 		base, ok := e.cfg.Manager.Lookup(rec.OperationID)
 		if ok {
@@ -529,6 +547,9 @@ var admissionMessages = map[string]string{
 	rejection.CodeOperationChannelUnavailable:  "operation updates channel is unavailable",
 	rejection.CodeJobStateInvalid:              "job state is invalid",
 	rejection.CodeOperatorAuthorisationExpired: "operator authorisation has expired",
+	rejection.CodeOperationNotFound:            "operation not found",
+	rejection.CodeOperationNotCancellable:      "operation is not cancellable",
+	rejection.CodeParametersInvalid:            "parameters do not match the declared schema",
 }
 
 func resultMessage(code string) string {
@@ -784,12 +805,12 @@ func (e *Executor) sweepCeiling(ctx context.Context, rec Record, presentation he
 			if phase == "" {
 				phase = rec.Phase
 			}
-			out, err := e.cfg.Manager.ApplyHelperState(rec.OperationID, result.OperationState, phase, result.Percent, result.ReasonCode, now)
+			out, err := e.cfg.Manager.ApplyHelperState(rec.OperationID, result.OperationState, phase, result.Percent, result.ReasonCode, detailOf(result), now)
 			if err != nil && IsTerminalState(result.OperationState) {
 				// e.g. percent regression on a terminal
 				// adoption: retry with the prior percent so
 				// terminal proof is not lost to progress shape.
-				out, err = e.cfg.Manager.ApplyHelperState(rec.OperationID, result.OperationState, phase, rec.Percent, result.ReasonCode, now)
+				out, err = e.cfg.Manager.ApplyHelperState(rec.OperationID, result.OperationState, phase, rec.Percent, result.ReasonCode, detailOf(result), now)
 			}
 			if err == nil && out.IsTerminal() {
 				e.auditTerminal(out, names, now)
@@ -798,7 +819,18 @@ func (e *Executor) sweepCeiling(ctx context.Context, rec Record, presentation he
 			}
 		}
 	}
+	if rec.Family == FamilySystemReboot {
+		_, _ = e.terminateDetail(rec.OperationID, StateOutcomeUnknown, "terminal", rec.Percent, rejection.CodeExecutionTimeout, "reboot_not_proven", names)
+		return
+	}
 	_, _ = e.terminate(rec.OperationID, StateOutcomeUnknown, "terminal", rec.Percent, rejection.CodeExecutionFailed, names)
+}
+
+func detailOf(result helperipc.OperationResult) string {
+	if result.Detail == nil {
+		return ""
+	}
+	return *result.Detail
 }
 
 // queryPresentation builds and sends one fresh re-presentation
@@ -826,7 +858,7 @@ func (e *Executor) pollPresentation(ctx context.Context, rec Record, presentatio
 			if e.cfg.PolicyLoader != nil {
 				pol, err := e.cfg.PolicyLoader()
 				if err == nil && pol != nil && !pol.MaintenanceWindowContains(executeAt) {
-					_, _ = e.terminate(rec.OperationID, StateFailed, "terminal", rec.Percent, rejection.CodeMaintenanceWindowClosed, parameterNamesOf(presentation.Parameters))
+					_, _ = e.terminateDetail(rec.OperationID, StateFailed, "terminal", rec.Percent, rejection.CodeMaintenanceWindowClosed, "window_closed", parameterNamesOf(presentation.Parameters))
 					return
 				}
 				if err == nil && pol != nil && pol.MaintenanceWindowContains(executeAt) && !now.After(executeAt.Add(300*time.Second)) {
@@ -855,7 +887,7 @@ func (e *Executor) pollPresentation(ctx context.Context, rec Record, presentatio
 	if phase == "" {
 		phase = rec.Phase
 	}
-	out, err := e.cfg.Manager.ApplyHelperState(rec.OperationID, result.OperationState, phase, result.Percent, result.ReasonCode, now)
+	out, err := e.cfg.Manager.ApplyHelperState(rec.OperationID, result.OperationState, phase, result.Percent, result.ReasonCode, detailOf(result), now)
 	if err != nil {
 		// Fail-closed adoption: a refused adoption (illegal
 		// transition, percent regression) keeps prior state.
@@ -946,6 +978,7 @@ func (e *Executor) Recover() {
 				Phase:      result.Phase,
 				Percent:    result.Percent,
 				ReasonCode: result.ReasonCode,
+				Detail:     detailOf(result),
 			}, true
 		},
 		Audit: func(rec Record) {
@@ -957,14 +990,32 @@ func (e *Executor) Recover() {
 
 // --- scheduled-reboot cancellation (agent-side mapping layer) ---
 
+// CancelJob is the minimal cancelling-job fact set the
+// cancel mapping needs (issue #70): the operate job carries
+// no operator authorisation, so nothing sensitive-shaped is
+// required beyond these fields.
+type CancelJob struct {
+	JobID            string
+	MachineID        string
+	CommandID        string
+	CatalogueVersion uint64
+	Parameters       json.RawMessage
+	ParametersSHA256 string
+}
+
 // CancelScheduledReboot maps a system.reboot_cancel job onto
 // the helper cancel_reboot presentation. It is the agent-side
 // layer the reboot command issue (4B.2) consumes; no generic
 // operation.cancel command exists. Unknown operations refuse
 // operation_not_found and non-scheduled operations
 // operation_not_cancellable (closed codes, mapped here — the
-// helper never emits them in 4B.1).
-func (e *Executor) CancelScheduledReboot(ctx context.Context, operationID string, cancellingJob operatorauth.VerifiedSensitive) error {
+// helper never emits them in 4B.1). A helper refusal (the
+// initiation race) maps to operation_not_cancellable; an
+// ambiguous transport outcome ends the operation
+// outcome_unknown/execution_failed and refuses
+// execution_failed. On success it returns the terminal
+// (cancelled) record, whose TerminalAt carries cancelled_at.
+func (e *Executor) CancelScheduledReboot(ctx context.Context, operationID string, cancellingJob CancelJob) (Record, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -975,18 +1026,18 @@ func (e *Executor) CancelScheduledReboot(ctx context.Context, operationID string
 	// so a concurrent PollAll adoption cannot be clobbered.
 	rec, ok := e.cfg.Manager.Lookup(operationID)
 	if !ok {
-		return rejection.New(rejection.CodeOperationNotFound, "operation not found")
+		return Record{}, rejection.New(rejection.CodeOperationNotFound, "operation not found")
 	}
 	if rec.State != StateScheduled || rec.Family != FamilySystemReboot {
-		return rejection.New(rejection.CodeOperationNotCancellable, "operation is not cancellable")
+		return Record{}, rejection.New(rejection.CodeOperationNotCancellable, "operation is not cancellable")
 	}
 	params, err := json.Marshal(map[string]string{"operation_id": operationID})
 	if err != nil {
-		return err
+		return Record{}, err
 	}
 	digest, _, err := operatorauth.ParametersDigest(params)
 	if err != nil {
-		return err
+		return Record{}, err
 	}
 	// Honest mapping (iteration 2, minor 4): a cancelling job
 	// whose parameters name a different operation (or none)
@@ -997,15 +1048,15 @@ func (e *Executor) CancelScheduledReboot(ctx context.Context, operationID string
 	// defence in depth at the mapping layer.
 	targetParam, ok := helperipc.OperationIDParam(cancellingJob.Parameters)
 	if !ok || targetParam != operationID {
-		return rejection.New(rejection.CodeOperationNotFound, "operation not found")
+		return Record{}, rejection.New(rejection.CodeOperationNotFound, "operation not found")
 	}
 	if cancellingJob.ParametersSHA256 != "" && cancellingJob.ParametersSHA256 != digest {
-		return rejection.New(rejection.CodeParametersInvalid, "parameters do not match the declared schema")
+		return Record{}, rejection.New(rejection.CodeParametersInvalid, "parameters do not match the declared schema")
 	}
 	executeAt, _ := parseStrictSeconds(rec.ExecuteAt)
 	requestID, err := e.cfg.NewUUID()
 	if err != nil {
-		return err
+		return Record{}, err
 	}
 	req := helperipc.OperationRequest{
 		Version:               helperipc.Version,
@@ -1032,29 +1083,28 @@ func (e *Executor) CancelScheduledReboot(ctx context.Context, operationID string
 			e.auditTerminal(out, nil, e.now())
 			e.cleanupPresentation(operationID)
 		}
-		return rejection.New(rejection.CodeExecutionFailed, "command execution failed")
+		return Record{}, rejection.New(rejection.CodeExecutionFailed, "command execution failed")
 	}
 	if result.Status != helperipc.StatusOK {
-		// The helper refused: the scheduled intention stands
-		// agent-side (no transition was taken).
-		code := result.ReasonCode
-		if !IsReasonCode(code) {
-			code = rejection.CodeHelperRejected
-		}
-		return rejection.New(code, "helper rejected the request")
+		// The helper refused (the initiation race): the
+		// scheduled intention stands agent-side (no transition
+		// was taken) and the job is refused
+		// operation_not_cancellable.
+		return Record{}, rejection.New(rejection.CodeOperationNotCancellable, "operation is not cancellable")
 	}
 	// Helper confirmed withdrawal before any effect:
 	// scheduled -> cancelling -> cancelled, audited as a
 	// cancellation carrying the cancelling job's facts.
 	if _, err := e.cfg.Manager.Transition(operationID, StateCancelling, "scheduled", rec.Percent, nil, e.now()); err != nil {
-		return err
+		return Record{}, err
 	}
 	// cancelling keeps the scheduled phase of the reboot
 	// family until terminal (the model has no cancelling
 	// phase; terminal carries phase terminal).
-	if _, err := e.cfg.Manager.Transition(operationID, StateCancelled, "terminal", rec.Percent,
-		&Outcome{Result: "cancelled"}, e.now()); err != nil {
-		return err
+	cancelledRec, err := e.cfg.Manager.Transition(operationID, StateCancelled, "terminal", rec.Percent,
+		&Outcome{Result: "cancelled", Detail: strPtr("cancelled")}, e.now())
+	if err != nil {
+		return Record{}, err
 	}
 	ev := e.baseEvent(cancellingJob.JobID, cancellingJob.CommandID, cancellingJob.CatalogueVersion,
 		parameterNamesOf(params), digest, e.now())
@@ -1065,7 +1115,7 @@ func (e *Executor) CancelScheduledReboot(ctx context.Context, operationID string
 		e.logLine("audit_unavailable (operation cancellation could not be recorded)")
 	}
 	e.cleanupPresentation(operationID)
-	return nil
+	return cancelledRec, nil
 }
 
 // Dispatcher routes verified sensitive jobs by operation

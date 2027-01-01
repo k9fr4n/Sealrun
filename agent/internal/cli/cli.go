@@ -38,10 +38,14 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/securityposture"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/serviceinventory"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/servicerestart"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands/servicestart"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands/servicestop"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/sessionlist"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/softwareinventory"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/storagevolumes"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/systeminfo"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands/systemreboot"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands/systemrebootcancel"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/systemresources"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/updatespending"
 	"github.com/sealrun/sealrun-agent/agent/internal/identity"
@@ -239,6 +243,18 @@ func registerCommands(stateDir string, reg *commands.Registry) error {
 		return err
 	}
 	if err := reg.Register(logsquery.New()); err != nil {
+		return err
+	}
+	if err := reg.Register(servicestart.New()); err != nil {
+		return err
+	}
+	if err := reg.Register(servicestop.New()); err != nil {
+		return err
+	}
+	if err := reg.Register(systemreboot.New()); err != nil {
+		return err
+	}
+	if err := reg.Register(systemrebootcancel.New()); err != nil {
 		return err
 	}
 	return reg.Register(servicerestart.New())

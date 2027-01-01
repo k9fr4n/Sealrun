@@ -94,6 +94,20 @@ func encodeDBusStrings(values ...string) []byte {
 	return body
 }
 
+// encodeDBusBool encodes one D-Bus boolean argument
+// (issue #70 logind Reboot): 4-aligned int32 0/1. The
+// signature is the caller's "b".
+func encodeDBusBool(value bool) []byte {
+	var body []byte
+	body = dbusPad(body, len(body), 4)
+	var buf [4]byte
+	if value {
+		binary.LittleEndian.PutUint32(buf[:], 1)
+	}
+	body = append(body, buf[:]...)
+	return body
+}
+
 // encodeDBusMessage builds one little-endian message.
 func encodeDBusMessage(typ byte, serial uint32, fields []dbusHeaderField, body []byte) []byte {
 	out := make([]byte, 0, 64+len(body))

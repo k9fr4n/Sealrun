@@ -1279,6 +1279,10 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 	if oerr != nil {
 		return nil, oerr
 	}
+	// Issue #70 iteration 2: the registry cancel entry stays
+	// inert/fail-closed (step-9 implemented check only);
+	// managed cancel execution goes through the poller-level
+	// OperateNext hook wired below, never the registry Execute.
 	opsExecutor.Recover()
 	activeOperations.Store(opsManager)
 	dispatcher := &operations.Dispatcher{
@@ -1318,6 +1322,7 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 		OperatorAnchorLoader:  anchorLoader,
 		OperatorReplay:        operatorReplay,
 		SensitiveNext:         dispatcher,
+		OperateNext:           opsExecutor,
 		Operations:            opsManager,
 		OperationRedelivered:  opsExecutor.EnsureAdmissionResultQueued,
 		RevocationRevoked:     revocationRevokedFn,

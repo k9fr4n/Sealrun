@@ -261,6 +261,36 @@ record created; the framework is proven against a test-only
 fake backend that ships in no binary. See
 [`docs/privileged-helper.md`](privileged-helper.md).
 
+### 4B.2 consumption (issue #70)
+
+`start_service`, `stop_service` and `schedule_reboot` now
+have production backends (shared service-control
+orchestration over platform drivers; presentation-driven
+reboot initiation at `execute_at` after the agent's window
+confirmation — the helper has no autonomous timer, and the
+due-check text above already describes that flow accurately).
+`terminate_process` and `install_updates` stay unavailable:
+the production dispatcher's availability pre-check refuses
+them exactly like the missing-backend path (`helper_rejected`,
+audited, no record) until 4B.3/4B.4. Responses gain one
+additive field, `detail` (string token or null, always
+present; the operation response now has exactly ten fields),
+carrying the per-command detail enumeration into the terminal
+outcome `{result, reason_code, detail}`. Service-control
+details are `already_running`, `already_stopped`, `started`,
+`stopped`, `service_not_found`, `service_masked`,
+`service_disabled`, `service_start_failed`,
+`service_stop_failed`, `os_authorisation_denied`,
+`service_state_timeout`; reboot details are `rebooted`,
+`cancelled`, `window_closed`, `os_authorisation_denied`,
+`initiation_failed`, `reboot_not_proven`. Boot-proof
+terminal outcomes carry their details agent-side (`rebooted`
+on proof, `reboot_not_proven` with `execution_timeout` past
+the proof window), and `system.reboot_cancel` gives
+`operation_not_found` / `operation_not_cancellable` their
+first command surface. Installed-system proof of the
+backends is deferred to 4C.2.
+
 ## Audit
 
 Three agent events follow the `check_lifecycle` precedent:

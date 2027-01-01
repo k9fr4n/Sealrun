@@ -145,12 +145,15 @@ Sealrun is early, and deliberately serious about being early. Phases
   and the production security test suites summarised in the table at
   the end of this README.
 
-Phase 4A has started: its contracts (compiled registry, catalogue
+Phase 4A has landed: its contracts (compiled registry, catalogue
 format 2, policy version 2, heartbeat capabilities, common result
-envelope and ceilings) are frozen, and the first inventory commands
-build on them.
+envelope and ceilings) are frozen, and the inventory commands
+build on them. Phase 4B is in progress: the long-operation
+contract (4B.1) has landed, and service start/stop plus
+scheduled reboot (4B.2) now consume it; installed-system proof
+of the new backends is deferred to phase 4C.2.
 
-Fourteen commands exist today:
+Eighteen commands exist today:
 
 | Command | Kind | What it does |
 |---|---|---|
@@ -168,6 +171,10 @@ Fourteen commands exist today:
 | `certificates.inventory` | Read-only | Lists certificates from the machine, trust and system stores (Linux: trust bundle and system directory, with the machine store reported not supported; Windows: the three LocalMachine stores) with fingerprint, subject, issuer, serial, validity window, extended-key-usage mapping and private-key presence, ordered soonest-expiring first and paginated. Sensitive-data classification: refused by default policies. The agent's own identity certificate is silently excluded and key material is never read; on Linux private-key presence is honestly reported unavailable. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 | `session.list` | Read-only | Lists signed-in sessions with kind, state and start time, plus total/active/locked/disconnected/remote counts (Linux: logind session files with a utmp fallback; Windows: Terminal Services enumeration). Sensitive-data classification: refused by default policies, and user identity needs a separate local policy opt-in on top of the request and is never read without it. No session is created, locked or ended, and source addresses and client names are never queried. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 | `logs.query` | Read-only | Returns one bounded, paginated page of log metadata (timestamp, level, event ID, provider) from enumerated OS sources only (Windows Event Log channels; Linux syslog/auth file tails), under a local source allowlist. Sensitive-data classification: refused by default policies, and message text needs a second local opt-in on top of the request — with no redaction promised or performed. The journal is not read in version 1 and unreadable sources degrade to honest partials, never elevation. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
+| `service.start` | Sensitive | Starts one named service as a long operation (per-service lock, 120-second backend deadline, no force-kill path), only when the signed catalogue declares it, local policy allowlists the exact service (shared with restart/stop) and it is not on the compiled critical-service denylist, a fresh single-use operator authorisation binds it, and the helper independently re-verifies it. Terminal detail says whether it started, was already running, was masked/disabled, was not found, was denied by the OS, timed out unproven, or failed to start. |
+| `service.stop` | Sensitive | Stops one named service as a long operation under the same four walls and denylist as `service.start`. A service that ignores stop ends terminal `outcome_unknown`, never killed. |
+| `system.reboot` | Sensitive | Schedules one machine reboot at admission time plus a bounded delay (60 seconds to 7 days, defaults materialised), only inside a local maintenance window, under the signed catalogue, policy delay ceiling, singleton lock and a fresh operator authorisation; the helper initiates only on the agent's window-confirmed re-presentation (stopping the agent vetoes it), and a changed boot identity proves the reboot after return. Default policy refuses it: no window exists until an administrator writes one. |
+| `system.reboot_cancel` | Operate | Cancels one scheduled reboot by operation identifier — the single operate command with helper access, because it only withdraws an already-authorised, not-yet-executed reboot. Unknown or non-scheduled operations are refused; cancellation racing initiation has exactly one winner on the helper. |
 
 Declarative local checks and signed outbound events (phase 4A):
 in managed mode the agent also evaluates catalogue-declared
@@ -410,6 +417,8 @@ names below are checked against the test tree by
 | Race detector over the pinned concurrency-sensitive packages; vulnerability and static gates at pinned versions with no new exclusions | CI test job race step and the `govulncheck` / `staticcheck` jobs | Linux CI for race; all four platform legs for the static gates | Proven in CI as configured |
 | Operator documentation complete and internally consistent | `TestPhase3DocsConsistency` | Both (source-level check) | Proven |
 | Long-operation contract (4B.1): operation state machine, admission steps 20c–24, policy v3 with maintenance windows, signed updates channel with strict acknowledgement, helper registration framework and crash recovery, proven end to end with fake long operations and a fake helper backend | `TestLongOperationPipelineVectors`, `TestPolicyV3Vectors`, `TestFutureContractsVectors` | Linux, Windows CI | Proven at contract level in CI; no business command ships in 4B.1 — installed-system proofs for service control, reboot return, process termination and update installation are deferred to 4B.2–4B.4 and phase 4C |
+| Service control (4B.2): `service.start`/`service.stop` admitted as long operations through catalogue, shared `sensitive_services`, compiled denylist and fresh authorisation, restart conflict before consumption (`operation_conflict`), prior-state outcome table with one control call normally (bounded honesty after a helper restart: a waiting-state record settled opposite may receive one further call within the deadline; dispatching-phase records never re-dispatch) and no force-kill path, helper-side denylist and allowlist re-verification | `TestServiceControlPipeline`, `TestServiceControlPriorStateTable`, `TestServiceDeniedTable`, `TestHelperServiceControlDenylistAndAllowlist` | Linux, Windows CI | Proven against fake systemd/SCM drivers in CI; starting and stopping installed services under real polkit/SCM grants is deferred to phase 4C.2 |
+| Scheduled reboot and cancellation (4B.2): window-gated admission with materialised delay defaults, presentation-driven initiation after agent window confirmation (agent-stop veto), boot-identity proof transitions, and `system.reboot_cancel` mapping (`operation_not_found`, `operation_not_cancellable`, `maintenance_window_closed`) with the initiation race serialised helper-side in both orders | `TestRebootPresentationDrivenInitiation`, `TestHelperRebootCancelRaceOrders`, `TestBootProofDetails`, `TestRebootCancelOutcomes`, `TestServiceControlPipeline` | Linux, Windows CI | Proven against fake initiators, drivers and clocks in CI; a real scheduled reboot, its cancellation and boot proof across a real reboot are deferred to phase 4C.2 |
 
 Deferred sibling criteria, mapped (by title; disposition
 follows the table above):

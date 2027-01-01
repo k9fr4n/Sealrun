@@ -202,14 +202,22 @@ if grep -qE '^(AmbientCapabilities|CapabilityBoundingSet)=\+' "$AGENT" "$HELPER"
     fail "units must not grant capabilities"
 fi
 
-# Polkit rule: byte-exact pinned grant (one action, one
-# subject user, verb restart, nothing else).
+# Polkit rule: byte-exact pinned grant (manage-units verbs
+# start/stop/restart plus logind reboot only, one subject
+# user, nothing else; issue #70).
 cat > "$WORKDIR/polkit-expected" <<'EOF'
 // /usr/share/polkit-1/rules.d/50-sealrun-helper.rules
 polkit.addRule(function(action, subject) {
-    if (action.id == "org.freedesktop.systemd1.manage-units" &&
-        subject.user == "sealrun-helper" &&
-        action.lookup("verb") == "restart") {
+    if (subject.user != "sealrun-helper") {
+        return;
+    }
+    if (action.id == "org.freedesktop.systemd1.manage-units") {
+        var verb = action.lookup("verb");
+        if (verb == "start" || verb == "stop" || verb == "restart") {
+            return polkit.Result.YES;
+        }
+    }
+    if (action.id == "org.freedesktop.login1.reboot") {
         return polkit.Result.YES;
     }
 });

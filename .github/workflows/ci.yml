@@ -445,6 +445,8 @@ jobs:
           fuzz_one agent/internal/helperipc FuzzHelperIPCRequestDecode
           fuzz_one agent/internal/helperipc FuzzHelperIPCResponseDecode
           fuzz_one agent/internal/helperipc FuzzOperationRequestDecode
+          fuzz_one agent/internal/helperipc FuzzOperationRebootParamsDecode
+          fuzz_one agent/internal/cli FuzzBootIDFormat
           fuzz_one agent/internal/operations FuzzOperationState
           fuzz_one agent/internal/operations FuzzUpdateQueue
           fuzz_one agent/internal/operations FuzzOperationAck

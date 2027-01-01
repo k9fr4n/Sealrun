@@ -351,26 +351,37 @@ override it deliberately and visibly):
 
 ```javascript
 polkit.addRule(function(action, subject) {
-    if (action.id == "org.freedesktop.systemd1.manage-units" &&
-        subject.user == "sealrun-helper" &&
-        action.lookup("verb") == "restart") {
+    if (subject.user != "sealrun-helper") {
+        return;
+    }
+    if (action.id == "org.freedesktop.systemd1.manage-units") {
+        var verb = action.lookup("verb");
+        if (verb == "start" || verb == "stop" || verb == "restart") {
+            return polkit.Result.YES;
+        }
+    }
+    if (action.id == "org.freedesktop.login1.reboot") {
         return polkit.Result.YES;
     }
 });
 ```
 
-One action, one subject user, one verb: `restart`, and
-nothing else. No `auth_admin` fallback, no grant for any
+Two actions, one subject user, verbs `start`/`stop`/
+`restart` on `manage-units` plus `org.freedesktop.login1.reboot`
+only (issue #70), and nothing else: never
+`reboot-multiple-sessions`, `power-off`, `halt`, `suspend` or
+`hibernate`. No `auth_admin` fallback, no grant for any
 other user or verb, no `.pkla` companion, no generated
 rules.
 
 **The residual, honestly:** polkit cannot read the local
 allowlist, so this grant is verb-level, not unit-level. A
 fully compromised helper process (but not a compromised
-configuration, which the helper cannot write) could restart
-*any* unit — disruptive, and journal-visible — though it
-still could not start, stop, mask, enable, or reconfigure
-anything, and it holds no network access. The unit-level
+configuration, which the helper cannot write) could start,
+stop or restart *any* unit and reboot the machine —
+disruptive, and journal-visible — though it still could not
+mask, enable, kill, or reconfigure anything, and it holds
+no network access. The unit-level
 decision remains where it belongs: the helper enforces its
 own allowlist and independently re-verifies the operator
 authorisation before any D-Bus call. Generating polkit
@@ -488,10 +499,13 @@ and Rocky Linux containers with the real accounts. Container
 CI is not a booted systemd system and does not claim proof
 for: units starting under PID 1 with the full hardening set
 applied, the helper under `PrivateNetwork=true` reaching
-the system bus, polkit live-granting `restart` and denying
-other verbs for the helper account, and a real allowlisted
-service restarted end to end through the installed packages.
-Those need a booted system and are deferred to the phase-3
-production security tests; until then this packaging work
+the system bus, polkit live-granting `start`/`stop`/`restart`
+plus logind reboot and denying every other verb/action for
+the helper account, and a real allowlisted service
+restarted, started and stopped end to end through the
+installed packages (including a real scheduled reboot and
+its cancellation). Those need a booted system and are
+deferred to the phase-4C installed-system proofs; until
+then this packaging work
 lands with a `Refs` relationship to its issue, not a closure
 claim.

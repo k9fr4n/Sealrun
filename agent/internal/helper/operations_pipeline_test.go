@@ -195,7 +195,7 @@ func TestHelperOperationCancelReboot(t *testing.T) {
 		return operationBackendResult{State: "scheduled", Phase: "scheduled"}, nil
 	}
 	srv, cfg, clock := startOpsServer(t, backend, []string{"schedule_reboot"})
-	params := `{"delay_seconds":3600}`
+	params := `{"delay_seconds":3600,"reason_code":"operator_request"}`
 	env := opAuthEnvelope(t, clock, "system.reboot", params, opUUID(4), testJobID, "op-nonce-4")
 	opID := opUUID(104)
 	executeAt := clock.At().Add(time.Hour)
@@ -240,7 +240,7 @@ func TestHelperOperationWindowConfirmedDueCheck(t *testing.T) {
 	}
 	register := func(t *testing.T, cfg Config, clock *fakeClock, opID string, n int) {
 		t.Helper()
-		params := `{"delay_seconds":600}`
+		params := `{"delay_seconds":600,"reason_code":"operator_request"}`
 		env := opAuthEnvelope(t, clock, "system.reboot", params, opUUID(n), testJobID, fmt.Sprintf("win-nonce-%d", n))
 		executeAt := clock.At().Add(600 * time.Second)
 		resp := roundTripOperation(t, cfg, opRequest(clock, helperipc.OperationScheduleReboot, "system.reboot", opID, testJobID, params, env, executeAt, nil, n))
@@ -252,7 +252,7 @@ func TestHelperOperationWindowConfirmedDueCheck(t *testing.T) {
 		_, cfg, clock := startOpsServer(t, makeBackend(), []string{"schedule_reboot"})
 		opID := opUUID(105)
 		register(t, cfg, clock, opID, 5)
-		params := `{"delay_seconds":600}`
+		params := `{"delay_seconds":600,"reason_code":"operator_request"}`
 		env := opAuthEnvelope(t, clock, "system.reboot", params, opUUID(5), testJobID, "win-nonce-5")
 		executeAt := clock.At().Add(600 * time.Second)
 		clock.Advance(660 * time.Second) // execute_at + 60s
@@ -266,7 +266,7 @@ func TestHelperOperationWindowConfirmedDueCheck(t *testing.T) {
 		_, cfg, clock := startOpsServer(t, makeBackend(), []string{"schedule_reboot"})
 		opID := opUUID(106)
 		register(t, cfg, clock, opID, 6)
-		params := `{"delay_seconds":600}`
+		params := `{"delay_seconds":600,"reason_code":"operator_request"}`
 		env := opAuthEnvelope(t, clock, "system.reboot", params, opUUID(6), testJobID, "win-nonce-6")
 		executeAt := clock.At().Add(600 * time.Second)
 		clock.Advance(600*time.Second + 301*time.Second)
@@ -468,7 +468,7 @@ func TestHelperOperationBindingMismatches(t *testing.T) {
 	}
 	// Cancel whose top-level operation_id differs from the
 	// parameter target is refused.
-	rebootParams := `{"delay_seconds":3600}`
+	rebootParams := `{"delay_seconds":3600,"reason_code":"operator_request"}`
 	renv := opAuthEnvelope(t, clock, "system.reboot", rebootParams, opUUID(32), testJobID, "bind-nonce-2")
 	ropID := opUUID(132)
 	rexec := clock.At().Add(time.Hour)

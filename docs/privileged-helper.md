@@ -514,9 +514,13 @@ behaviour unchanged.
 
 The phase-4B long-operation framework (enum, IPC fields,
 records, re-presentation, cancellation mechanics) has landed
-with test-only fake backends; the six production backends and
-their installed-system proofs arrive in 4B.2–4B.4/4C and are
-not claimed here. End-to-end `service.restart` through a server job and result
+with test-only fake backends. Since issue #70 the production
+dispatcher (§11) serves `start_service`, `stop_service` and
+`schedule_reboot` (plus `cancel_reboot` state handling) in
+the shipped binary; `terminate_process` and
+`install_updates` still fail closed with no record until
+4B.3/4B.4, and installed-system proofs for all backends
+remain with 4C.2 and are not claimed here. End-to-end `service.restart` through a server job and result
 reporting landed in #41 (proven against fakes; see
 [`docs/sensitive-commands.md`](sensitive-commands.md));
 installed service accounts, socket/pipe permissions, and the
@@ -538,3 +542,95 @@ the PR body (read-only-with-authorisation code, raw-parameter
 digest vs canonical digest, `deadline_unix_ms`, response
 `detail`, helper-loaded agent policy, grammar first char,
 real controllers in #41) — #40/#39 pins govern here.
+
+## 11. Production long-operation backends (issue #70)
+
+The production dispatcher installed through `Config`
+(`OperationBackend` / `OperationBackendAvailable`) routes
+by typed operation. `terminate_process` and
+`install_updates` are unavailable: an availability
+pre-check refuses their first registration exactly like a
+missing backend (`helper_rejected`, audited, no record),
+while test fakes that set `Server.operationBackend`
+directly keep the older nil-means-available semantics.
+
+- **`start_service` / `stop_service`** — shared
+  prior-state orchestration over a platform driver
+  (`Snapshot` / `Control` / `JobStatus`). Linux reads
+  `ActiveState`/`SubState`/`UnitFileState` (masked is a
+  typed failure for both actions) and calls exactly
+  `StartUnit`/`StopUnit` with the helper-appended
+  `.service` suffix and mode `replace` — never a restart
+  verb from these operations, never a kill. Windows opens
+  the SCM with `SC_MANAGER_CONNECT`, reads state through
+  `QueryServiceStatusEx` and the start type through
+  `QueryServiceConfig` (`SERVICE_DISABLED` fails a start
+  typed), and controls through per-action opens
+  (`SERVICE_START|SERVICE_QUERY_STATUS` /
+  `SERVICE_STOP|SERVICE_QUERY_STATUS`) with one
+  `StartService` (no arguments) or one
+  `SERVICE_CONTROL_STOP`. State mapping mirrors the 4A.4
+  inventory vocabulary on both platforms. Settlement is
+  polled across agent re-presentations (at most every
+  250 ms driver-side where a wait exists); the 120-second
+  backend deadline ends `outcome_unknown` — there is no
+  force-kill path. Exactly one control call is made per
+  operation; dispatch bookkeeping is in-memory, with a
+  deadline-bounded fallback after a helper restart.
+- **`schedule_reboot`** — registration records the typed
+  intention only. Initiation happens on the agent's
+  confirmed re-presentation at `execute_at` (no helper
+  timer): Linux calls logind `Manager.Reboot("b", false)`;
+  Windows enables `SeShutdownPrivilege` around
+  `InitiateSystemShutdownExW` (null machine/message,
+  timeout 0, no forced app close) with planned reason
+  flags mapped from `reason_code` (`maintenance` =
+  operating-system/reconfig, `updates` =
+  operating-system/hotfix, `operator_request` =
+  other/other, each planned), disabling the privilege and
+  closing the handle on every path. Note honestly: the MSI
+  `RequiredPrivileges` assignment may leave
+  `SeShutdownPrivilege` enabled in the helper token from
+  service start (the LocalSystem residual), while Sealrun
+  also adjusts it around the initiation call — the
+  privilege is machine-wide while enabled either way. A refresh of an
+  already-running record never re-initiates. An
+  unconfirmed re-presentation past `execute_at` + 300 s
+  ends the record `failed`/`maintenance_window_closed`
+  with detail `window_closed`. Stopping the agent vetoes
+  execution because confirmation can then never arrive —
+  the intended power balance. `schedule_reboot`
+  parameters are strictly re-extracted helper-side (both
+  `delay_seconds` 60..604800 and `reason_code` required;
+  the agent materialises defaults, so legitimate flow
+  always carries both).
+- **`cancel_reboot`** — unchanged mechanics: no operator
+  authorisation, no separate allowlist gate, only a
+  recorded `scheduled` reboot over the authenticated
+  agent peer, serialised with initiation on the helper's
+  one-request-at-a-time handling.
+
+Execution-time re-checks: first registrations re-verify
+signature, binding, digest, allowlists, locks and replay
+exactly as before, and now also the compiled
+critical-service denylist for start/stop (after the helper
+allowlist; `helper_rejected`, no backend call — the
+denylist does not apply to `restart_service`, see
+[`docs/sensitive-commands.md`](sensitive-commands.md)).
+Before any backend invocation on a refresh (due reboot
+initiation and every service-control refresh), the helper
+re-checks its allowlist for the recorded operation; a
+tightened allowlist terminalises the record `failed` /
+`helper_rejected` with detail `os_authorisation_denied`
+and the backend is never invoked. Reboot initiation
+otherwise re-checks the helper allowlist through
+the normal re-presentation path; the maintenance-window
+re-check at execution time is the agent's freshly reloaded
+policy (the helper never loads agent policy), conveyed by
+`window_confirmed`. Responses gain the additive `detail`
+field (always present, string token or null; exactly ten
+response fields) carrying the per-command detail
+enumeration into the terminal outcome. Helper audit intent
+is written before the control/initiation call and outcome
+after, with the validated service-name field as before;
+the cancel outcome carries no authorisation identifier.

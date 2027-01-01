@@ -257,6 +257,13 @@ type Deps struct {
 	// practice production registries implement no sensitive
 	// command, so step 9 refuses first). Tests supply a fake.
 	SensitiveNext operatorauth.NextStage
+	// OperateNext is the poller-level operate stage for the
+	// single operate-with-helper exception
+	// (system.reboot_cancel, issue #70 iteration 2): verified
+	// cancel jobs are handed to it instead of the Store/runner
+	// path so lookup refusals persist as rejected results.
+	// Nil means a verified cancel job defers, never executes.
+	OperateNext operations.OperateNext
 	// RevocationRevoked, when set, reports whether a role
 	// anchor key is revoked by signed list or emergency file
 	// (issue #45 amendment J). Nil keeps the merged
@@ -316,6 +323,7 @@ type Poller struct {
 	operatorAnchorLoader func() *operatorauth.AnchorStore
 	operatorReplay       *operatorauth.ReplayStore
 	sensitiveNext        operatorauth.NextStage
+	operateNext          operations.OperateNext
 	revocationRevoked    func(role, keyID string) bool
 	sensitiveFresh       func() bool
 	readOnlyFresh        func() bool
@@ -492,6 +500,7 @@ func NewPoller(deps Deps) (*Poller, error) {
 		operatorAnchorLoader: deps.OperatorAnchorLoader,
 		operatorReplay:       deps.OperatorReplay,
 		sensitiveNext:        deps.SensitiveNext,
+		operateNext:          deps.OperateNext,
 		revocationRevoked:    deps.RevocationRevoked,
 		sensitiveFresh:       deps.SensitiveFresh,
 		readOnlyFresh:        deps.ReadOnlyFresh,

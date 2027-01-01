@@ -104,7 +104,7 @@ forbidden.
 
 ## 3. Endpoints
 
-Exactly eleven endpoints exist in v1; there are no others.
+Exactly twelve endpoints exist in v1; there are no others.
 
 | Method | Path | Auth | Success | Purpose |
 |---|---|---|---|---|
@@ -119,6 +119,7 @@ Exactly eleven endpoints exist in v1; there are no others.
 | GET | `/v1/update/manifest.json` | mTLS | `200` | signed update manifest DSSE envelope; the server is courier only (signed update) |
 | GET | `/v1/update/{artefact_path}` | mTLS | `200` | one raw update artefact binary named by the verified manifest; streaming, exact size bound (signed update) |
 | POST | `/v1/events` | mTLS | `200` | signed local-check event batches with exact acknowledgement; attempted only after the `events_v1` heartbeat opt-in (issue #68) |
+| POST | `/v1/operations` | mTLS | `200` | signed long-operation update batches with exact acknowledgement; attempted only after the `operations_v1` heartbeat opt-in (phase 4B, §8a) |
 
 - **Polling only.** No WebSocket upgrade, no long-poll hold, no
   `Prefer: wait` semantics, and no field reserved for push.
@@ -333,6 +334,18 @@ Exactly these fields:
   byte-identical to the pre-issue shape. A non-boolean value rejects
   the whole response as a protocol violation. The signal grants no
   authority over catalogue, policy, or jobs.
+- `operations_v1` (optional boolean, phase 4B amendment A): the server
+  opt-in for signed long-operation updates, an exact mirror of
+  `events_v1`. `true` means the server implements `POST /v1/operations`;
+  absent or `false` means it does not. Only after `true` does the agent
+  announce `operations.v1`, carry the `operations` counters object
+  (`{active, unacked_terminal}`) in the heartbeat request, and deliver
+  update batches; before opt-in the request shape is byte-identical to
+  the pre-4B.1 shape. A non-boolean value rejects the whole response as
+  a protocol violation. The server sends this field only to
+  4B.1-or-later agents (a pre-4B.1 agent's strict parser would reject
+  the whole response). The signal grants no authority: capability and
+  opt-in authorise nothing (§8a).
 - `server_time` skew is recorded; the agent never steps its clock and
   never uses `server_time` for certificate or job-expiry decisions.
 
@@ -641,6 +654,56 @@ exactly:
   is `result_queue_full`); results are deleted locally only after a `200`
   acknowledgement (a `409` duplicate with the same hash is equivalent).
 
+## 8a. Long-operation updates (phase 4B)
+
+`POST /v1/operations` carries signed operation-update batches from the
+agent to the server over the existing mTLS transport (machine
+certificate). It is attempted only after the `operations_v1` heartbeat
+opt-in (§5); before opt-in nothing is sent, the heartbeat carries no
+`operations.v1` capability and no `operations` counters, and long
+admissions are refused `operation_channel_unavailable` — an operation
+whose outcome could never be reported is never started. Opt-in is
+never an authorisation.
+
+The body is one DSSE envelope (§6) with exactly one signature by the
+machine identity key, `payloadType` exactly
+`application/vnd.sealrun.operation-update.v1+json`, canonical standard
+base64 with padding, and `keyid` the lowercase hex SHA-256 of the raw
+machine public key. The decoded payload is strict JSON
+(`schemas/operation-update-payload.json`), exactly `protocol_version`
+(`"1"`), `batch_id` (UUIDv4), `machine_id` (UUIDv4), `sent_at`
+(RFC 3339 UTC) and `updates` (1..20 update objects in queue order).
+Each update is exactly `operation_id`, `job_id`, `command_id`,
+`family`, `seq`, `state`, `phase`, `percent` (null or integer 0..100),
+`execute_at`, `updated_at`, `cancellable` and `result` (null unless
+terminal; the outcome object shape is enforced by the agent's
+strict decoder and fuzz targets — the schema leaves `result`
+unconstrained like the §13 union fields, which the pinned
+keyword subset cannot express as a null-or-object union).
+Batch caps: at most 20 updates and at most 262144 bytes of
+serialised envelope body. A batch assigned on the agent persists its
+`batch_id`/`sent_at` before first transmission, so a retransmitted
+batch is byte-identical; the server-side idempotence key is
+`operation_id` + `seq` + payload hash.
+
+The acknowledgement is HTTP `200` with a strict JSON body of at most
+65536 bytes (`schemas/operation-ack.json`): exactly
+`protocol_version` (`"1"`), `machine_id`, `batch_id` and `results`,
+where `results` partitions the sent batch exactly — one entry per sent
+update, each exactly `{operation_id, seq, disposition}` with
+`disposition` in `accepted`/`duplicate`/`rejected`, and rejected
+entries carrying exactly one additional `reason` in `invalid`,
+`unknown_operation`, `sequence_conflict`. `accepted`/`duplicate`
+remove the update and advance the acknowledged sequence; `rejected`
+removes it permanently (a rejected terminal update likewise advances
+the sequence so retention is not blocked forever); a malformed
+acknowledgement (wrong batch or machine, missing/duplicated/unknown
+identifiers, unknown fields, oversized body, non-200 status) removes
+nothing and the batch is retried under backoff. A `404` is never
+delivery: it pauses delivery until opt-in is re-signalled. The queue,
+coalescence, reserve rule and undelivered-terminal marker are pinned
+in [`docs/long-operations.md`](../../docs/long-operations.md).
+
 ## 9. Common error body
 
 Error body (`schemas/error.json`), exactly:
@@ -665,14 +728,14 @@ never on message text.
   audited, and never falls back to public CAs, plaintext, or a different
   server.
 
-## 10. Reason-code registry (closed list, 51 codes)
+## 10. Reason-code registry (closed list, 57 codes)
 
 The 19 v0.1 codes are unchanged and never renamed. Phase 2 adds exactly
 the 14 codes marked (new) below. Phase 3 registers exactly the 13 codes
-marked (phase 3) below, and phase 4A exactly the 5 marked (phase 4A) —
-51 in total, no others; codes whose first
+marked (phase 3) below, and phase 4A exactly the 5 marked (phase 4A) and phase 4B exactly the 6 marked
+(phase 4B) below — 57 in total, no others; codes whose first
 producer is a later phase-3 sibling are registered now so no sibling
-invents a near-duplicate. Adding any code beyond the 51 requires a spec
+invents a near-duplicate. Adding any code beyond the 57 requires a spec
 PR first. **Producer** is `agent` (produced by the
 agent; never sent in an HTTP error body), `server` (sent in an HTTP error
 body), or `both`. Agent-produced codes may additionally appear as the
@@ -737,6 +800,12 @@ otherwise).
 | `command_rate_limited` | Managed job refused by the per-command or hourly read-only rate limit (phase 4A) | agent | — | no | rejection |
 | `event_invalid` | Server rejected a signed event as permanently unacceptable in the events acknowledgement (phase 4A; produced by the local checks engine) | agent | — | no | rejection |
 | `event_queue_full` | Bounded local event queue reached its cap; transitions are held as markers, never silently dropped (phase 4A; produced by the local checks engine) | agent | — | no | rejection |
+| `operation_conflict` | Long-operation admission refused because the concurrency cap is reached or the family lock is held (phase 4B) | agent | — | no | rejection |
+| `operation_channel_unavailable` | Long-operation admission refused because the operations updates channel is not opted in or cannot accept the admission under the reserve rule (phase 4B) | agent | — | no | rejection |
+| `maintenance_window_closed` | Operation execute_at or start is outside every local maintenance window, or the window was removed before execution (phase 4B) | agent | — | no | rejection |
+| `operation_not_found` | Cancellation names an unknown operation_id (phase 4B; produced by the 4B.1 operations mapping layer; the system.reboot_cancel command surface arrives in 4B.2) | agent | — | no | rejection |
+| `operation_not_cancellable` | Operation exists but is not in a cancellable state (phase 4B; produced by the 4B.1 operations mapping layer; the system.reboot_cancel command surface arrives in 4B.2) | agent | — | no | rejection |
+| `process_identity_mismatch` | Process identity at execution does not match the authorised identity (phase 4B; first produced by the process termination issue) | agent | — | no | rejection |
 
 Pinned wire mappings (the server-writable subset):
 
@@ -926,7 +995,7 @@ hash, expiry against the vector `now`, and for the operator-authorisation
 family the pinned anchor/binding/temporal rules), and rejects every
 `invalid` vector for the pinned reason category. It also audits the
 schema keyword subset and closure, the OpenAPI operation/ref surface, and
-the §10 registry table (exactly the 51 codes), and self-tests prove drift
+the §10 registry table (exactly the 57 codes), and self-tests prove drift
 detection (a non-subset schema keyword fails, an extra OpenAPI path
 fails, an unknown error code fails). No network, no wall-clock
 dependence, no `-short` skipping. If the keyword subset ever proves

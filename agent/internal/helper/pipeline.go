@@ -127,6 +127,13 @@ func (s *Server) handle(acc acceptedConn) {
 		s.handleApplyUpdate(conn, acc, frame, base, started, acceptAt)
 		return
 	}
+	// Long-operation branch (issue #69): the six typed
+	// operations present through the operation pipeline;
+	// restart_service and apply_update shapes are unchanged.
+	if op, perr := helperipc.PeekOperation(frame); perr == nil && helperipc.IsOperationName(op) {
+		s.handleOperation(conn, acc, frame, base, started, acceptAt)
+		return
+	}
 	req, err := helperipc.DecodeRequest(frame)
 	if err != nil {
 		fmt.Fprintf(s.stderr, "sealrun-helper: request decode failed: %v\n", err)

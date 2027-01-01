@@ -49,6 +49,7 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/catalogue"
 	"github.com/sealrun/sealrun-agent/agent/internal/cataloguesync"
 	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
+	"github.com/sealrun/sealrun-agent/agent/internal/operations"
 	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
 	"github.com/sealrun/sealrun-agent/agent/internal/policy"
 	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
@@ -132,7 +133,11 @@ type verdict struct {
 	jobKey   JobSigningKey // effective signing key that verified (steps 2-3)
 	// sensitive marks a verified sensitive job (steps 13-21
 	// passed); verifiedSensitive is its step-21 hand-over.
-	sensitive         bool
+	sensitive bool
+	// redelivered marks a step-20c proven-identical
+	// redelivery of an admitting long-operation job: counted
+	// accepted without any NextStage hand-over.
+	redelivered       bool
 	verifiedSensitive *operatorauth.VerifiedSensitive
 	opKeyID           string // operator key id for stderr, when known
 	// catVersion is the snapshot version for audit: set only
@@ -221,6 +226,15 @@ func (p *Poller) processBatch(ctx context.Context, envelopes [][]byte) batchOutc
 			continue
 		}
 		if v.sensitive {
+			if v.redelivered {
+				// Step 20c: the operation already exists and
+				// its admission result was re-enqueued by the
+				// redelivery hook; nothing is reserved,
+				// rated or dispatched again.
+				p.addAccepted()
+				p.addSensitiveAccepted()
+				continue
+			}
 			// Step 21 hand-over: the authorisation is already
 			// reserved and burned whatever happens next. With
 			// no next stage wired (production in this issue) or
@@ -759,6 +773,63 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		if p.revocationRevoked != nil {
 			opRevoked = func(keyID string) bool { return p.revocationRevoked("operator", keyID) }
 		}
+		contract, _ := p.contracts().Lookup(payload.CommandID)
+		isLong := contract.OperationFamily != ""
+		// Step 20c (phase 4B amendment B/I): a redelivered
+		// admitting job whose job_id matches a stored
+		// operation is verified binding-only (envelope,
+		// anchor, signature, payload, exact binding, static
+		// job-window containment) and returns the stored
+		// admission outcome BEFORE the replay check, the rate
+		// limit and the reservation. Step-19 temporal
+		// validity and the revocation-freshness gate are not
+		// re-applied on this proven-identical path: no
+		// authorisation is consumed and no helper is
+		// contacted. The same job_id with any differing
+		// binding field is job_replay.
+		if isLong && p.operations != nil {
+			if op, found := p.operations.LookupByJob(payload.JobID); found {
+				rb := binding
+				rb.CatalogueVersion = op.CatalogueVersion
+				bverified, bfailure := operatorauth.VerifyBindingOnlyWithRevocation(
+					payload.OperatorAuthorisation, bs.anchorsFor(p), rb, now, opRevoked)
+				if bfailure != nil {
+					code := bfailure.Code
+					if code == rejection.CodeOperatorAuthorisationMismatch {
+						code = rejection.CodeJobReplay
+					}
+					r := reject(code, 20)
+					r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+					r.detail = bfailure.Detail
+					r.opKeyID = bfailure.OperatorKeyID
+					return r
+				}
+				vp := bverified.Payload
+				if vp.AuthorisationID != op.AuthorisationID ||
+					vp.CommandID != op.CommandID ||
+					vp.ParametersSHA256 != op.ParametersSHA256 ||
+					vp.CatalogueVersion != op.CatalogueVersion {
+					r := reject(rejection.CodeJobReplay, 20)
+					r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+					r.opKeyID = bverified.KeyID
+					return r
+				}
+				if p.operationRedelivered != nil {
+					_ = p.operationRedelivered(context.Background(), payload.JobID)
+				}
+				v.step = 21
+				v.catVersion = snap.Version
+				v.sensitive = true
+				v.redelivered = true
+				v.opKeyID = bverified.KeyID
+				vs := p.verifiedSensitive(payload, env, snap, canonicalBytes, canonicalDigest, bverified, now, pol, catCmd)
+				if execAt, err := time.Parse(time.RFC3339, op.ExecuteAt); err == nil {
+					vs.OperationExecuteAt = execAt
+				}
+				v.verifiedSensitive = vs
+				return v
+			}
+		}
 		verified, failure := operatorauth.VerifyWithRevocation(
 			payload.OperatorAuthorisation, bs.anchorsFor(p), binding, now, opRevoked)
 		if failure != nil {
@@ -788,6 +859,30 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 			r.opKeyID = verified.KeyID
 			return r
 		}
+		// Phase-4B long-operation steps 20d-20f (fresh jobs
+		// only): channel/opt-in and capacity, maintenance
+		// window and policy ceilings, concurrency slot and
+		// family lock — all before reservation, so a remediable
+		// refusal never burns the single-use authorisation.
+		executeAt := now.UTC().Truncate(time.Second)
+		if isLong {
+			if logReject, code := p.longOperationGate(contract, payload, pol, now); logReject {
+				r := reject(code, 20)
+				r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+				r.opKeyID = verified.KeyID
+				return r
+			}
+			if contract.OperationFamily == catalogue.OperationFamilySystemReboot {
+				delay, ok := rebootDelaySeconds(payload.Parameters)
+				if !ok {
+					r := reject(rejection.CodeParametersInvalid, 20)
+					r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+					r.opKeyID = verified.KeyID
+					return r
+				}
+				executeAt = executeAt.Add(time.Duration(delay) * time.Second)
+			}
+		}
 		if failure := operatorauth.ReserveVerified(verified, p.operatorReplay, now); failure != nil {
 			r := reject(failure.Code, 14)
 			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
@@ -799,7 +894,11 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		v.catVersion = snap.Version
 		v.sensitive = true
 		v.opKeyID = verified.KeyID
-		v.verifiedSensitive = p.verifiedSensitive(payload, env, snap, canonicalBytes, canonicalDigest, verified, now, pol, catCmd)
+		vs := p.verifiedSensitive(payload, env, snap, canonicalBytes, canonicalDigest, verified, now, pol, catCmd)
+		if isLong {
+			vs.OperationExecuteAt = executeAt
+		}
+		v.verifiedSensitive = vs
 		return v
 	}
 	// Step 20b: rate limit.
@@ -926,4 +1025,117 @@ func platformSupported(goos string, cmd catalogue.Command) bool {
 func payloadSHA256Hex(payload []byte) string {
 	sum := sha256.Sum256(payload)
 	return hex.EncodeToString(sum[:])
+}
+
+// longOperationGate applies phase-4B steps 20d-20f for a fresh
+// long-operation job that already passed rate limiting
+// (step 20b): server opt-in and queue/state capacity (20d),
+// the maintenance-window rule and command-specific policy
+// ceilings (20e), and the concurrency slot plus family lock
+// (20f). It returns (true, code) on refusal with the pinned
+// code; every refusal here consumes no authorisation.
+func (p *Poller) longOperationGate(contract catalogue.Contract, payload *jobPayload, pol *policy.Policy, now time.Time) (bool, string) {
+	if p.operations == nil {
+		return true, rejection.CodeOperationChannelUnavailable
+	}
+	if p.operations.StateCorrupt() {
+		return true, rejection.CodeJobStateInvalid
+	}
+	if !p.operations.OptedIn() {
+		return true, rejection.CodeOperationChannelUnavailable
+	}
+	if err := p.operations.CanAdmit(); err != nil {
+		if err == operations.ErrStateCorrupt {
+			return true, rejection.CodeJobStateInvalid
+		}
+		return true, rejection.CodeOperationChannelUnavailable
+	}
+	// Step 20e: window rules. Computed again for the reboot
+	// execute_at (admission + delay) by the caller; the
+	// delay ceiling itself is checked there against the same
+	// execute_at. service_control and process_terminate
+	// require no window; their allowlists arrive with their
+	// owning issues and are not decided here.
+	switch contract.OperationFamily {
+	case catalogue.OperationFamilySystemReboot:
+		delay, ok := rebootDelaySeconds(payload.Parameters)
+		if !ok {
+			return true, rejection.CodeParametersInvalid
+		}
+		if delay > int64(pol.RebootMaxDelaySeconds()) {
+			return true, rejection.CodePolicySensitiveNotAuthorised
+		}
+		executeAt := now.UTC().Truncate(time.Second).Add(time.Duration(delay) * time.Second)
+		if !pol.MaintenanceWindowContains(executeAt) {
+			return true, rejection.CodeMaintenanceWindowClosed
+		}
+	case catalogue.OperationFamilyUpdatesInstall:
+		if !pol.MaintenanceWindowContains(now) {
+			return true, rejection.CodeMaintenanceWindowClosed
+		}
+	}
+	// Step 20f: concurrency slot and family lock.
+	if p.operations.ActiveCount() >= pol.OperationsMaxConcurrent() {
+		return true, rejection.CodeOperationConflict
+	}
+	if p.operations.LockHeld(operations.LockKeyFor(contract.OperationFamily, payload.Parameters)) {
+		return true, rejection.CodeOperationConflict
+	}
+	return false, ""
+}
+
+// rebootDelaySeconds extracts the effective delay_seconds
+// parameter of a system.reboot job: absent means 0, a present
+// value must be a plain non-negative integer. The catalogue
+// schema of the owning issue bounds the range further; a
+// larger-than-policy delay is the caller's policy refusal.
+func rebootDelaySeconds(raw json.RawMessage) (int64, bool) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return 0, false
+	}
+	field, present := obj["delay_seconds"]
+	if !present {
+		return 0, true
+	}
+	text := string(field)
+	neg := false
+	if len(text) > 0 && text[0] == '-' {
+		neg = true
+	}
+	v, ok := plainIntValue(text)
+	if !ok || (neg && v != 0) {
+		return 0, false
+	}
+	if neg {
+		v = 0
+	}
+	return v, true
+}
+
+func plainIntValue(text string) (int64, bool) {
+	if text == "" {
+		return 0, false
+	}
+	i := 0
+	if text[0] == '-' {
+		if len(text) == 1 {
+			return 0, false
+		}
+		i = 1
+	}
+	if text[i] < '0' || text[i] > '9' {
+		return 0, false
+	}
+	var v int64
+	for ; i < len(text); i++ {
+		if text[i] < '0' || text[i] > '9' {
+			return 0, false
+		}
+		v = v*10 + int64(text[i]-'0')
+		if v > 1<<62 {
+			return 0, false
+		}
+	}
+	return v, true
 }

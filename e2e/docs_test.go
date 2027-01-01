@@ -107,8 +107,8 @@ func TestPhase3DocsConsistency(t *testing.T) {
 	for _, m := range docsRegistryRowRe.FindAllStringSubmatch(spec, -1) {
 		registry[m[1]] = true
 	}
-	if len(registry) != 51 {
-		t.Fatalf("protocol registry parsed %d codes, want exactly 51", len(registry))
+	if len(registry) != 57 {
+		t.Fatalf("protocol registry parsed %d codes, want exactly 57", len(registry))
 	}
 
 	operatorDocs := []string{

@@ -100,6 +100,12 @@ type VerifiedSensitive struct {
 	PayloadSHA256          string // hex SHA-256 of exact job payload bytes
 	EffectiveTimeout       time.Duration
 	ReceivedAt             time.Time
+	// OperationExecuteAt is the long-operation execute_at
+	// computed by the jobs pipeline for operation-family
+	// commands (phase 4B step 20e): admission time for
+	// immediate operations, admission plus delay_seconds
+	// for a scheduled reboot. Zero for non-long commands.
+	OperationExecuteAt time.Time
 }
 
 // NextStage is the precisely defined sink for a verified,
@@ -119,7 +125,7 @@ type NextStage interface {
 // against provisioned operator anchors, and never parses payload
 // semantics before the signature verifies.
 func Verify(raw []byte, anchors *AnchorStore, binding Binding, now time.Time) (*Verified, *Failure) {
-	return verify(raw, anchors, binding, now, true, nil)
+	return verify(raw, anchors, binding, now, true, true, nil)
 }
 
 // VerifyWithRevocation is Verify with the amendment J
@@ -129,7 +135,26 @@ func Verify(raw []byte, anchors *AnchorStore, binding Binding, now time.Time) (*
 // is judged after the signature verifies and before every
 // later check. A nil checker keeps the bootstrap-flag rule.
 func VerifyWithRevocation(raw []byte, anchors *AnchorStore, binding Binding, now time.Time, revoked func(keyID string) bool) (*Verified, *Failure) {
-	return verify(raw, anchors, binding, now, true, revoked)
+	return verify(raw, anchors, binding, now, true, true, revoked)
+}
+
+// VerifyBindingOnlyWithRevocation is the phase-4B step-20c
+// redelivery verification: the shared steps 14-18 core with
+// anchor validity at now, the revocation checker and the
+// static job-window containment, but WITHOUT step-19 temporal
+// validity against the current clock and without the
+// revocation-freshness gate. It runs only on the
+// proven-identical redelivery path, where no authorisation is
+// consumed and no helper is contacted; every fresh job keeps
+// the full VerifyWithRevocation.
+func VerifyBindingOnlyWithRevocation(raw []byte, anchors *AnchorStore, binding Binding, now time.Time, revoked func(keyID string) bool) (*Verified, *Failure) {
+	return verify(raw, anchors, binding, now, true, false, revoked)
+}
+
+// VerifyBindingOnly is VerifyBindingOnlyWithRevocation with a
+// nil revocation checker (bootstrap-flag rule only).
+func VerifyBindingOnly(raw []byte, anchors *AnchorStore, binding Binding, now time.Time) (*Verified, *Failure) {
+	return verify(raw, anchors, binding, now, true, false, nil)
 }
 
 // HelperBinding carries the request-side values the privileged
@@ -165,7 +190,7 @@ func VerifyHelper(raw []byte, anchors *AnchorStore, binding HelperBinding, now t
 		ParametersSHA256:    binding.ParametersSHA256,
 		CatalogueVersion:    binding.CatalogueVersion,
 		JobCatalogueVersion: binding.CatalogueVersion,
-	}, now, false, nil)
+	}, now, false, true, nil)
 }
 
 // VerifyHelperWithRevocation is VerifyHelper with the
@@ -179,15 +204,42 @@ func VerifyHelperWithRevocation(raw []byte, anchors *AnchorStore, binding Helper
 		ParametersSHA256:    binding.ParametersSHA256,
 		CatalogueVersion:    binding.CatalogueVersion,
 		JobCatalogueVersion: binding.CatalogueVersion,
-	}, now, false, revoked)
+	}, now, false, true, revoked)
+}
+
+// VerifyHelperBindingOnlyWithRevocation is the helper-side
+// step-20c counterpart: VerifyHelper's core minus step-19
+// temporal validity, for idempotent status re-presentations
+// of an already-recorded operation (issue #69 amendment F).
+// The anchor window is still judged at now and the revocation
+// checker still applies; only the 900-second authorisation
+// lifetime is not re-applied, because a re-presentation
+// authorises no new effect.
+func VerifyHelperBindingOnlyWithRevocation(raw []byte, anchors *AnchorStore, binding HelperBinding, now time.Time, revoked func(keyID string) bool) (*Verified, *Failure) {
+	return verify(raw, anchors, Binding{
+		MachineID:           binding.MachineID,
+		JobID:               binding.JobID,
+		CommandID:           binding.CommandID,
+		ParametersSHA256:    binding.ParametersSHA256,
+		CatalogueVersion:    binding.CatalogueVersion,
+		JobCatalogueVersion: binding.CatalogueVersion,
+	}, now, false, false, revoked)
+}
+
+// VerifyHelperBindingOnly is
+// VerifyHelperBindingOnlyWithRevocation with a nil checker.
+func VerifyHelperBindingOnly(raw []byte, anchors *AnchorStore, binding HelperBinding, now time.Time) (*Verified, *Failure) {
+	return VerifyHelperBindingOnlyWithRevocation(raw, anchors, binding, now, nil)
 }
 
 // verify is the shared steps 14-19 core. enforceJobWindow adds
 // the agent-only containment check (payload issued_at not
 // earlier than job issued_at minus skew, expires_at not later
 // than job expires_at); the helper passes false because it has
-// no job window.
-func verify(raw []byte, anchors *AnchorStore, binding Binding, now time.Time, enforceJobWindow bool, revokedCheck func(keyID string) bool) (*Verified, *Failure) {
+// no job window. enforceTemporal adds step 19 (temporal
+// validity against now); the phase-4B binding-only paths pass
+// false (see VerifyBindingOnlyWithRevocation).
+func verify(raw []byte, anchors *AnchorStore, binding Binding, now time.Time, enforceJobWindow, enforceTemporal bool, revokedCheck func(keyID string) bool) (*Verified, *Failure) {
 	// Step 14: envelope strict decoding and caps.
 	env, ok := DecodeEnvelope(raw)
 	if !ok {
@@ -250,14 +302,16 @@ func verify(raw []byte, anchors *AnchorStore, binding Binding, now time.Time, en
 			payload.ExpiresAt.After(binding.JobExpiresAt)) {
 		return nil, fail(codeMismatch, "")
 	}
-	// Step 19: temporal validity against the local clock only,
-	// 120-second skew applied symmetrically. server_time is
-	// never consulted.
-	if now.After(payload.ExpiresAt.Add(ClockSkew)) {
-		return nil, fail(codeExpired, "authorisation expired")
-	}
-	if payload.IssuedAt.After(now.Add(ClockSkew)) {
-		return nil, fail(codeExpired, "authorisation not yet valid")
+	// Step 19 (skipped on the binding-only paths): temporal
+	// validity against the local clock only, 120-second skew
+	// applied symmetrically. server_time is never consulted.
+	if enforceTemporal {
+		if now.After(payload.ExpiresAt.Add(ClockSkew)) {
+			return nil, fail(codeExpired, "authorisation expired")
+		}
+		if payload.IssuedAt.After(now.Add(ClockSkew)) {
+			return nil, fail(codeExpired, "authorisation not yet valid")
+		}
 	}
 	return &Verified{Payload: payload, KeyID: env.KeyID}, nil
 }

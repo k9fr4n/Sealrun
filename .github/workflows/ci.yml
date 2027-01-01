@@ -68,7 +68,7 @@ jobs:
 
       - name: Race tests (pinned concurrency-sensitive packages)
         if: runner.os == 'Linux'
-        run: go test -race -count=1 ./agent/internal/renewal/ ./agent/internal/trustsync/ ./agent/internal/trustanchor/ ./agent/internal/transport/ ./agent/internal/cli/ ./agent/internal/revocation/... ./agent/internal/audit/ ./agent/internal/auditchain/ ./agent/internal/helper/... ./agent/internal/helperipc/ ./agent/internal/helperclient/ ./agent/internal/update/ ./agent/internal/updateverify/ ./agent/internal/jobs/ ./agent/internal/results/ ./agent/internal/cataloguesync/ ./agent/internal/servicerestart/ ./agent/internal/runner/ ./agent/internal/jobstate/ ./agent/internal/operatorauth/ ./agent/internal/ratelimit/ ./agent/internal/catalogue/ ./agent/internal/checks/ ./agent/internal/commands/...
+        run: go test -race -count=1 ./agent/internal/renewal/ ./agent/internal/trustsync/ ./agent/internal/trustanchor/ ./agent/internal/transport/ ./agent/internal/cli/ ./agent/internal/revocation/... ./agent/internal/audit/ ./agent/internal/auditchain/ ./agent/internal/helper/... ./agent/internal/helperipc/ ./agent/internal/helperclient/ ./agent/internal/update/ ./agent/internal/updateverify/ ./agent/internal/jobs/ ./agent/internal/results/ ./agent/internal/cataloguesync/ ./agent/internal/servicerestart/ ./agent/internal/runner/ ./agent/internal/jobstate/ ./agent/internal/operatorauth/ ./agent/internal/ratelimit/ ./agent/internal/catalogue/ ./agent/internal/checks/ ./agent/internal/commands/... ./agent/internal/operations/
 
       - name: Smoke test binary
         shell: bash
@@ -444,6 +444,11 @@ jobs:
           fuzz_one agent/internal/results FuzzResultAckDecode
           fuzz_one agent/internal/helperipc FuzzHelperIPCRequestDecode
           fuzz_one agent/internal/helperipc FuzzHelperIPCResponseDecode
+          fuzz_one agent/internal/helperipc FuzzOperationRequestDecode
+          fuzz_one agent/internal/operations FuzzOperationState
+          fuzz_one agent/internal/operations FuzzUpdateQueue
+          fuzz_one agent/internal/operations FuzzOperationAck
+          fuzz_one agent/internal/operations FuzzUpdateDecode
           fuzz_one agent/internal/config FuzzConfigStrictDecode
           fuzz_one agent/internal/auditchain FuzzAuditLineParse
           fuzz_one agent/internal/transport FuzzHeartbeatResponseDecode

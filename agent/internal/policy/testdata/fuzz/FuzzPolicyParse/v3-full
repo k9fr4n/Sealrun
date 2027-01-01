@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("version: 3\nmode: operate\nallowed_commands: [system.reboot]\noperations:\n  max_concurrent: 2\n  maintenance_windows:\n    - days: [mon, tue]\n      start: \"02:00\"\n      end: \"04:00\"\nsensitive_processes: [sshd]\nupdates:\n  allowed_categories: [security]\nreboot:\n  max_delay_seconds: 3600\nprocess:\n  allow_force: true\n")

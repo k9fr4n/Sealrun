@@ -32,10 +32,14 @@ const gatedSchema = `{"type":"object","properties":{"with_paths":{"type":"boolea
 func operateEnv(t *testing.T, risk, sensitivity, policyText string) *env {
 	t.Helper()
 	e := newEnv(t)
+	burst := 5
+	if risk == catalogue.RiskSensitive {
+		burst = 1
+	}
 	contracts, err := catalogue.NewContracts(catalogue.Contract{
 		ID: operateCommand, SchemaVersion: 1, Risk: risk,
 		DataSensitivity: sensitivity, Platforms: []string{"linux", "windows"},
-		TimeoutCapSeconds: 30, OutputCapBytes: 16384, RateIntervalSeconds: 60,
+		TimeoutCapSeconds: 30, OutputCapBytes: 16384, RateIntervalSeconds: 60, RateBurst: burst,
 		Parameters: catalogue.Schema{Type: "object", Required: []string{},
 			Properties: map[string]catalogue.Property{"with_paths": {Type: "boolean"}}},
 		GatedFields: []catalogue.GatedField{{Parameter: "with_paths", OptIn: "allow_mount_paths"}},
@@ -168,7 +172,7 @@ func TestRateLimitedSensitiveJobKeepsAuthorisation(t *testing.T) {
 	contracts, err := catalogue.NewContracts(catalogue.Contract{
 		ID: "test.write", SchemaVersion: 1, Risk: catalogue.RiskSensitive,
 		DataSensitivity: catalogue.SensitivityOperational, Platforms: []string{"linux", "windows"},
-		TimeoutCapSeconds: 30, OutputCapBytes: 16384, RateIntervalSeconds: 3600,
+		TimeoutCapSeconds: 30, OutputCapBytes: 16384, RateIntervalSeconds: 3600, RateBurst: 1,
 		Parameters: sensitiveWriteContractSchema(),
 	})
 	if err != nil {

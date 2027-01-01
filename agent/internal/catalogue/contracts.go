@@ -26,6 +26,25 @@ const (
 	SensitivitySensitiveData = "sensitive-data"
 )
 
+// Operation families (phase 4B): a non-empty family marks a long
+// operation admitted through the operation contract. The empty
+// value means no operation (the JSON null of the specification).
+const (
+	OperationFamilyServiceControl   = "service_control"
+	OperationFamilySystemReboot     = "system_reboot"
+	OperationFamilyProcessTerminate = "process_terminate"
+	OperationFamilyUpdatesInstall   = "updates_install"
+)
+
+// RebootCancelCommandID is the single operate command with a
+// helper operation (phase 4B pinned exception): it cancels an
+// already-authorised scheduled reboot and admits no operation
+// of its own.
+const (
+	RebootCancelCommandID       = "system.reboot_cancel"
+	RebootCancelHelperOperation = "cancel_reboot"
+)
+
 const (
 	maxSchemaVersion    = 999
 	minOutputCapBytes   = 1024
@@ -55,6 +74,22 @@ func isRisk(s string) bool {
 	return s == RiskReadOnly || s == RiskOperate || s == RiskSensitive
 }
 
+func isOperationFamily(s string) bool {
+	switch s {
+	case OperationFamilyServiceControl, OperationFamilySystemReboot,
+		OperationFamilyProcessTerminate, OperationFamilyUpdatesInstall:
+		return true
+	}
+	return false
+}
+
+// isRebootCancelException reports whether c is the single
+// pinned operate-with-helper exception (system.reboot_cancel).
+func isRebootCancelException(c Contract) bool {
+	return c.ID == RebootCancelCommandID && c.Risk == RiskOperate &&
+		c.HelperOperation == RebootCancelHelperOperation
+}
+
 // Contract is the compiled-in metadata of one command.
 type Contract struct {
 	ID                  string
@@ -66,8 +101,16 @@ type Contract struct {
 	TimeoutCapSeconds   int
 	OutputCapBytes      int
 	RateIntervalSeconds int
-	Parameters          Schema
-	GatedFields         []GatedField
+	// OperationFamily is "" (no operation) or one of the four
+	// closed long-operation families. RateBurst is the token
+	// bucket capacity for the command: exactly 1 for every
+	// sensitive command, exactly 5 for read-only and operate
+	// commands (phase 4B tightening; no catalogue, policy or
+	// job can raise it).
+	OperationFamily string
+	RateBurst       int
+	Parameters      Schema
+	GatedFields     []GatedField
 	// Defaults are the pinned values of omitted optional parameters.
 	// They are applied before hashing, so omitting a default and
 	// spelling it out are the same authorisation and audit hash.
@@ -116,14 +159,27 @@ func validateContract(c Contract) error {
 		return fmt.Errorf("invalid risk")
 	case SensitivityRank(c.DataSensitivity) == 0:
 		return fmt.Errorf("invalid data_sensitivity")
-	case c.HelperOperation != "" && c.Risk != RiskSensitive:
+	case c.HelperOperation != "" && c.Risk != RiskSensitive && !isRebootCancelException(c):
 		return fmt.Errorf("helper_operation requires risk sensitive")
+	case c.OperationFamily != "" && !isOperationFamily(c.OperationFamily):
+		return fmt.Errorf("invalid operation_family")
+	case c.OperationFamily != "" && (c.Risk != RiskSensitive || c.HelperOperation == ""):
+		return fmt.Errorf("operation_family requires risk sensitive with a helper operation")
+	case c.RateBurst < 1 || c.RateBurst > 5:
+		return fmt.Errorf("rate_burst out of bounds")
+	case c.Risk == RiskSensitive && c.RateBurst != 1:
+		return fmt.Errorf("rate_burst must be 1 for sensitive commands")
+	case c.Risk != RiskSensitive && c.RateBurst != 5:
+		return fmt.Errorf("rate_burst must be 5 for non-sensitive commands")
 	case c.TimeoutCapSeconds < 1 || c.TimeoutCapSeconds > maxDeclaredTimeout:
 		return fmt.Errorf("timeout cap out of bounds")
 	case c.OutputCapBytes < minOutputCapBytes || c.OutputCapBytes > maxOutputCapBytes:
 		return fmt.Errorf("output cap out of bounds")
 	case c.RateIntervalSeconds < 1 || c.RateIntervalSeconds > maxRateIntervalSecs:
 		return fmt.Errorf("rate interval out of bounds")
+	}
+	if isRebootCancelException(c) && c.OperationFamily != "" {
+		return fmt.Errorf("reboot cancel exception admits no operation")
 	}
 	if len(c.Platforms) == 0 {
 		return fmt.Errorf("platforms is empty")
@@ -338,6 +394,7 @@ func systemInfoContract() Contract {
 		TimeoutCapSeconds:   30,
 		OutputCapBytes:      16384,
 		RateIntervalSeconds: 10,
+		RateBurst:           5,
 		Parameters:          Schema{Type: "object", Properties: map[string]Property{}, Required: []string{}},
 	}
 }

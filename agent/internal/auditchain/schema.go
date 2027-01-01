@@ -149,6 +149,243 @@ func CheckLifecycleCommandIDValid(id string) bool {
 	return true
 }
 
+// OperationEvents are the long-operation agent audit event
+// values (phase 4B, issue #69 amendment E): exactly these
+// three, following the check_lifecycle precedent.
+var OperationEvents = []string{
+	"operation_admitted", "operation_terminal", "operation_cancelled",
+}
+
+// IsOperationEvent reports whether event is one of the three
+// long-operation audit event values.
+func IsOperationEvent(event string) bool {
+	switch event {
+	case "operation_admitted", "operation_terminal", "operation_cancelled":
+		return true
+	}
+	return false
+}
+
+// CommandIDValid reports whether id matches the widened
+// command-ID grammar ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$
+// (segments of a lowercase letter then lowercase letters,
+// digits or underscores, at least two segments), at most 128
+// characters.
+func CommandIDValid(id string) bool {
+	if id == "" || len(id) > 128 {
+		return false
+	}
+	segments := strings.Split(id, ".")
+	if len(segments) < 2 {
+		return false
+	}
+	for _, segment := range segments {
+		if segment == "" || segment[0] < 'a' || segment[0] > 'z' {
+			return false
+		}
+		for i := 1; i < len(segment); i++ {
+			c := segment[i]
+			if !('a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '_') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// OperationReasonCodes is the closed 57-code registry mirror
+// (19 v0.1 + 14 phase 2 + 13 phase 3 + 5 phase 4A + 6 phase
+// 4B), duplicated here because this leaf package imports no
+// rejection codes; keep in sync with agent/internal/rejection
+// and spec/protocol/README.md section 10, cross-tested by the
+// audit round-trip tests.
+var OperationReasonCodes = map[string]bool{
+	"catalogue_missing": true, "catalogue_invalid": true, "trust_store_invalid": true,
+	"catalogue_state_invalid": true, "catalogue_signature_invalid": true,
+	"catalogue_unknown_key": true, "catalogue_rollback": true,
+	"command_not_in_catalogue": true, "command_not_implemented": true,
+	"platform_not_supported": true, "policy_missing": true, "policy_invalid": true,
+	"policy_command_not_allowed": true, "policy_sensitive_not_authorised": true,
+	"parameters_invalid": true, "audit_unavailable": true, "execution_failed": true,
+	"execution_timeout": true, "output_too_large": true,
+	"config_missing": true, "config_invalid": true, "identity_missing": true,
+	"identity_invalid": true, "enrolment_rejected": true, "server_untrusted": true,
+	"job_invalid": true, "job_signature_invalid": true, "job_unknown_key": true,
+	"job_wrong_target": true, "job_expired": true, "job_replay": true,
+	"job_state_invalid": true, "result_queue_full": true,
+	"operator_authorisation_missing": true, "operator_authorisation_invalid": true,
+	"operator_authorisation_unknown_key": true, "operator_authorisation_expired": true,
+	"operator_authorisation_mismatch": true, "operator_authorisation_replayed": true,
+	"helper_unavailable": true, "helper_rejected": true, "trust_anchor_revoked": true,
+	"certificate_revoked": true, "update_invalid": true, "update_rollback": true,
+	"audit_chain_invalid": true, "policy_data_not_allowed": true,
+	"policy_operate_not_authorised": true, "command_rate_limited": true,
+	"event_invalid": true, "event_queue_full": true,
+	"operation_conflict": true, "operation_channel_unavailable": true,
+	"maintenance_window_closed": true, "operation_not_found": true,
+	"operation_not_cancellable": true, "process_identity_mismatch": true,
+}
+
+// OperationEventValid reports whether an agent entry carries
+// the exact phase-4B operation_* shape (amendment E): never on
+// a legacy (schema-version-1-chain) entry; status only from
+// the merged vocabulary per event; exit_code and duration_ms
+// 0; signer_key_id empty; job_id non-empty; command_id in the
+// widened grammar; catalogue_version at least 1; parameters a
+// 64-lowercase-hex digest; parameter_names sorted unique
+// property tokens (the empty list allowed).
+
+// OperationAggregateKinds are the closed kind tokens of the
+// jobless operation_terminal aggregate form (issue #69
+// iteration 2, major 1): counts-only aggregates following the
+// check_lifecycle precedent, never per-operation detail.
+var OperationAggregateKinds = map[string]bool{
+	"rejected_updates":      true,
+	"undelivered_terminals": true,
+	"update_dropped":        true,
+}
+
+// OperationAggregateValid reports whether an entry carries the
+// exact jobless aggregate form of operation_terminal: empty
+// job/command, catalogue_version 0, status failed, reason
+// operation_channel_unavailable, exit/duration 0, empty
+// signer and digest, and sorted unique parameter_names holding
+// exactly one aggregate kind token plus count_N /
+// reason_<enum>_N tokens only.
+func OperationAggregateValid(e *Entry) bool {
+	if e == nil || e.Str("event") != "operation_terminal" {
+		return false
+	}
+	if e.Str("job_id") != "" || e.Str("command_id") != "" || e.Uint("catalogue_version") != 0 {
+		return false
+	}
+	if e.Str("status") != "failed" || e.Str("reason_code") != "operation_channel_unavailable" {
+		return false
+	}
+	if e.Str("signer_key_id") != "" || e.Int("exit_code") != 0 || e.Int("duration_ms") != 0 {
+		return false
+	}
+	if e.Str("parameters_sha256") != "" {
+		return false
+	}
+	return OperationAggregateTokensValid(e.StrList("parameter_names"))
+}
+
+// OperationAggregateTokensValid reports whether names is a
+// sorted unique token list holding exactly one aggregate kind
+// token and otherwise count_<n> / reason_<enum>_<n> tokens.
+func OperationAggregateTokensValid(names []string) bool {
+	if len(names) == 0 || !sortedUniquePropertyTokens(names) {
+		return false
+	}
+	kinds := 0
+	for _, name := range names {
+		if OperationAggregateKinds[name] {
+			kinds++
+			continue
+		}
+		if !isAggregateCountToken(name) {
+			return false
+		}
+	}
+	return kinds == 1
+}
+
+func isAggregateCountToken(s string) bool {
+	allDigits := func(v string) bool {
+		if v == "" {
+			return false
+		}
+		for _, c := range v {
+			if c < '0' || c > '9' {
+				return false
+			}
+		}
+		return true
+	}
+	if rest, ok := strings.CutPrefix(s, "count_"); ok {
+		return allDigits(rest)
+	}
+	rest, ok := strings.CutPrefix(s, "reason_")
+	if !ok {
+		return false
+	}
+	// reason_<enum>_<digits>: a non-empty enum name then the
+	// final underscore-separated count.
+	i := strings.LastIndexByte(rest, '_')
+	if i <= 0 || !allDigits(rest[i+1:]) {
+		return false
+	}
+	return isPropertyToken(rest[:i])
+}
+
+func OperationEventValid(e *Entry, legacy bool) bool {
+	if e == nil || legacy {
+		return false
+	}
+	// The jobless aggregate form is the only operation event
+	// permitted an empty job_id/command_id.
+	if e.Str("event") == "operation_terminal" && e.Str("job_id") == "" {
+		return OperationAggregateValid(e)
+	}
+	if e.Str("job_id") == "" || !CommandIDValid(e.Str("command_id")) {
+		return false
+	}
+	if e.Uint("catalogue_version") < 1 {
+		return false
+	}
+	if e.Str("signer_key_id") != "" || e.Int("exit_code") != 0 || e.Int("duration_ms") != 0 {
+		return false
+	}
+	if !IsLowerHex64(e.Str("parameters_sha256")) {
+		return false
+	}
+	names := e.StrList("parameter_names")
+	if names == nil || !sortedUniquePropertyTokens(names) {
+		return false
+	}
+	switch e.Str("event") {
+	case "operation_admitted":
+		return e.Str("status") == "success" && e.Str("reason_code") == ""
+	case "operation_terminal":
+		switch e.Str("status") {
+		case "success":
+			return e.Str("reason_code") == ""
+		case "failed":
+			return OperationReasonCodes[e.Str("reason_code")]
+		}
+		return false
+	case "operation_cancelled":
+		return e.Str("status") == "success" && e.Str("reason_code") == ""
+	}
+	return false
+}
+
+func sortedUniquePropertyTokens(names []string) bool {
+	for i, name := range names {
+		if !isPropertyToken(name) {
+			return false
+		}
+		if i > 0 && names[i-1] >= name {
+			return false
+		}
+	}
+	return true
+}
+
+func isPropertyToken(s string) bool {
+	if s == "" || len(s) > 64 || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if !('a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
 // UpdateParameterNames is the exact parameter_names carriage
 // of every signed-update agent entry (amendment E).
 var UpdateParameterNames = []string{
@@ -319,6 +556,12 @@ func agentValidate(e *Entry, legacy bool) bool {
 		}
 		names := e.StrList("parameter_names")
 		if len(names) == 0 || !CheckLifecycleKindValid(names[0]) {
+			return false
+		}
+	case "operation_admitted", "operation_terminal", "operation_cancelled":
+		// Phase 4B (issue #69 amendment E), exact shape in
+		// OperationEventValid; legacy entries invalid.
+		if !OperationEventValid(e, legacy) {
 			return false
 		}
 	case "audit_checkpoint":

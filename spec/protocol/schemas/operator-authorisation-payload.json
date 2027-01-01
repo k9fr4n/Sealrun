@@ -6,7 +6,7 @@
     "authorisation_id": {"type": "string", "format": "uuid"},
     "machine_id": {"type": "string", "format": "uuid"},
     "job_id": {"type": "string", "format": "uuid"},
-    "command_id": {"type": "string", "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+$", "maxLength": 64},
+    "command_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$", "maxLength": 64},
     "parameters_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "catalogue_version": {"type": "integer", "minimum": 1},
     "issued_at": {"type": "string", "format": "date-time"},

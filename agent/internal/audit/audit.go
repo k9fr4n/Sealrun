@@ -107,6 +107,13 @@ const (
 	EventUpdateCommitted  = "update_committed"
 	EventUpdateRolledBack = "update_rolled_back"
 	EventUpdateFailed     = "update_failed"
+	// Long-operation events (phase 4B, issue #69 amendment
+	// E): exactly these three, writer-side mirror of the
+	// auditchain verifier. Status is drawn only from the
+	// merged vocabulary; never a cancelled status token.
+	EventOperationAdmitted  = "operation_admitted"
+	EventOperationTerminal  = "operation_terminal"
+	EventOperationCancelled = "operation_cancelled"
 )
 
 // ChainError is the auditchain verification failure type,
@@ -294,6 +301,94 @@ func UpdateCommandID(transition string, fromBuild, toBuild uint64, mode string) 
 	return auditchain.UpdateCommandID(transition, fromBuild, toBuild, mode)
 }
 
+// validateOperationEvent enforces the pinned phase-4B
+// operation_* carriage (amendment E) on the writer side,
+// mirroring the auditchain verifier (OperationEventValid):
+// admitted = success + empty reason; terminal = succeeded
+// (success, empty) or failed/outcome_unknown (failed, a
+// closed-57 reason code); cancelled = success + empty.
+// signer_key_id empty, exit_code and duration_ms 0,
+// catalogue_version at least 1, digest 64 lowercase hex,
+// sorted unique property tokens (empty allowed).
+func validateOperationEvent(ev Event) error {
+	// Jobless aggregate form (iteration 2, major 1): the only
+	// operation event permitted empty job_id/command_id, in
+	// the exact aggregate shape the auditchain verifier
+	// mirrors (OperationAggregateValid).
+	if ev.Event == EventOperationTerminal && ev.JobID == "" {
+		if ev.CommandID != "" || ev.CatalogueVersion != 0 || ev.Status != "failed" ||
+			ev.ReasonCode != "operation_channel_unavailable" || ev.SignerKeyID != "" ||
+			ev.ExitCode != 0 || ev.DurationMs != 0 || ev.ParametersSHA256 != "" ||
+			!auditchain.OperationAggregateTokensValid(ev.ParameterNames) {
+			return errors.New("audit: operation aggregate shape is invalid")
+		}
+		return nil
+	}
+	if ev.JobID == "" {
+		return errors.New("audit: job_id must not be empty for operation events")
+	}
+	if !auditchain.CommandIDValid(ev.CommandID) {
+		return errors.New("audit: command_id is outside the command grammar for operation events")
+	}
+	if ev.CatalogueVersion < 1 {
+		return errors.New("audit: catalogue_version must be at least 1 for operation events")
+	}
+	if ev.SignerKeyID != "" || ev.ExitCode != 0 || ev.DurationMs != 0 {
+		return errors.New("audit: signer_key_id, exit_code and duration_ms must be empty/0 for operation events")
+	}
+	if !auditchain.IsLowerHex64(ev.ParametersSHA256) {
+		return errors.New("audit: parameters_sha256 is invalid for operation events")
+	}
+	if ev.ParameterNames == nil {
+		return errors.New("audit: parameter_names must not be nil for operation events")
+	}
+	for i, name := range ev.ParameterNames {
+		if !isAuditPropertyToken(name) {
+			return errors.New("audit: parameter_names contains a non-token entry for operation events")
+		}
+		if i > 0 && ev.ParameterNames[i-1] >= name {
+			return errors.New("audit: parameter_names must be sorted and unique for operation events")
+		}
+	}
+	switch ev.Event {
+	case EventOperationAdmitted:
+		if ev.Status != "success" || ev.ReasonCode != "" {
+			return errors.New("audit: operation_admitted status or reason_code is invalid")
+		}
+	case EventOperationTerminal:
+		switch ev.Status {
+		case "success":
+			if ev.ReasonCode != "" {
+				return errors.New("audit: operation_terminal success carries a reason_code")
+			}
+		case "failed":
+			if !auditchain.OperationReasonCodes[ev.ReasonCode] {
+				return errors.New("audit: operation_terminal reason_code is outside the closed registry")
+			}
+		default:
+			return errors.New("audit: operation_terminal status is invalid")
+		}
+	case EventOperationCancelled:
+		if ev.Status != "success" || ev.ReasonCode != "" {
+			return errors.New("audit: operation_cancelled status or reason_code is invalid")
+		}
+	}
+	return nil
+}
+
+func isAuditPropertyToken(s string) bool {
+	if s == "" || len(s) > 64 || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if !('a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
 // validateEvent is the defence-in-depth check pinned for Write.
 func validateEvent(ev Event) error {
 	if ev.SchemaVersion != schemaVersion {
@@ -360,6 +455,10 @@ func validateEvent(ev Event) error {
 		EventUpdateHeld, EventUpdateInstalling, EventUpdateCommitted,
 		EventUpdateRolledBack, EventUpdateFailed:
 		if err := validateUpdateEvent(ev); err != nil {
+			return err
+		}
+	case EventOperationAdmitted, EventOperationTerminal, EventOperationCancelled:
+		if err := validateOperationEvent(ev); err != nil {
 			return err
 		}
 	case EventCheckLifecycle:

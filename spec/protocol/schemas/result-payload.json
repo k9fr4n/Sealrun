@@ -5,7 +5,7 @@
     "protocol_version": {"const": "1"},
     "job_id": {"type": "string", "format": "uuid"},
     "machine_id": {"type": "string", "format": "uuid"},
-    "command_id": {"type": "string", "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+$", "maxLength": 64},
+    "command_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$", "maxLength": 64},
     "catalogue_version": {"type": "integer", "minimum": 0},
     "status": {"enum": ["success", "failed", "timeout", "rejected"]},
     "exit_code": {"enum": [0, 1, 3]},

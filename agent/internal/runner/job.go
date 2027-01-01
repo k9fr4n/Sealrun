@@ -118,7 +118,7 @@ func (r *Runner) RunJob(ctx context.Context, req JobRequest) JobOutcome {
 		Data:         nil,
 		AgentVersion: r.agentVersion(),
 	}
-	params, paramNames, paramsHash := effectiveParams(catalogue.ProductionContracts().WithDefaults(req.CommandID, req.Parameters))
+	params, paramNames, paramsHash := effectiveParams(r.contracts().WithDefaults(req.CommandID, req.Parameters))
 
 	var verifiedVersion uint64
 	var verifiedSigner string
@@ -279,6 +279,12 @@ func (r *Runner) RunJob(ctx context.Context, req JobRequest) JobOutcome {
 			return rejected(rejection.CodePolicyInvalid)
 		}
 	}
+	// Phase 4B: long-operation commands never execute through
+	// the runner pipeline (the operations executor admits
+	// them in managed mode); refuse before any execution.
+	if contract, known := r.contracts().Lookup(req.CommandID); known && contract.OperationFamily != "" {
+		return rejected(rejection.CodeOperationChannelUnavailable)
+	}
 	if req.AuditSetLimits != nil {
 		polAudit := pol.AuditLimits()
 		if err := req.AuditSetLimits(audit.Config{MaxSizeBytes: polAudit.MaxSizeBytes, MaxFiles: polAudit.MaxFiles}); err != nil {
@@ -308,7 +314,7 @@ func (r *Runner) RunJob(ctx context.Context, req JobRequest) JobOutcome {
 	if err := catalogue.ValidateParameters(catCmd.Parameters, params); err != nil {
 		return rejected(rejection.CodeParametersInvalid)
 	}
-	if contract, _ := catalogue.ProductionContracts().Lookup(catCmd.ID); !pol.GatedFieldsAllowed(contract.GatedFields, params) {
+	if contract, _ := r.contracts().Lookup(catCmd.ID); !pol.GatedFieldsAllowed(contract.GatedFields, params) {
 		return rejected(rejection.CodePolicyDataNotAllowed)
 	}
 	// logs.query only: the effective source must be listed in

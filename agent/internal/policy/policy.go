@@ -101,6 +101,20 @@ type Policy struct {
 	logSources      []string
 	checkTypes      []string
 	readOnlyPerHour int
+
+	// Phase-4B (policy version 3) fields, after defaults. The
+	// defaults refuse reboot/updates/process termination until
+	// the local administrator deliberately opens each.
+	version                int
+	opsMaxConcurrent       int
+	maintenanceWindows     []MaintenanceWindow
+	sensitiveProcesses     []string
+	sensitiveProcessSet    map[string]struct{}
+	updatesCategories      []string
+	updatesAllowReboot     bool
+	updatesMaxPerOperation int
+	rebootMaxDelaySeconds  int
+	processAllowForce      bool
 }
 
 // Decision is the outcome of Authorize. ReasonCode is empty if and
@@ -141,6 +155,19 @@ const (
 	maxAuditMaxSizeBytes     = 1073741824 // 1 GiB
 	minAuditMaxFiles         = 1
 	maxAuditMaxFiles         = 50
+
+	// Policy version 3 bounds and defaults (issue #69).
+	defaultOpsMaxConcurrent       = 1
+	minOpsMaxConcurrent           = 1
+	maxOpsMaxConcurrent           = 4
+	maxMaintenanceWindows         = 14
+	maxSensitiveProcesses         = 64
+	defaultUpdatesMaxPerOperation = 50
+	minUpdatesMaxPerOperation     = 1
+	maxUpdatesMaxPerOperation     = 200
+	defaultRebootMaxDelaySeconds  = 604800
+	minRebootMaxDelaySeconds      = 60
+	maxRebootMaxDelaySeconds      = 604800
 )
 
 // Load reads, strictly validates and returns the policy at path. It
@@ -376,7 +403,7 @@ func validDescriptor(cmd catalogue.Command) bool {
 }
 
 // isCommandIDPattern reports whether s matches
-// ^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$.
+// ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$.
 func isCommandIDPattern(s string) bool {
 	if s == "" {
 		return false
@@ -394,7 +421,7 @@ func isCommandIDPattern(s string) bool {
 		}
 		for i := 1; i < len(segment); i++ {
 			c := segment[i]
-			if !('a' <= c && c <= 'z' || '0' <= c && c <= '9') {
+			if !('a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '_') {
 				return false
 			}
 		}
@@ -426,6 +453,38 @@ type rawPolicy struct {
 	Data              *rawData   `yaml:"data"`
 	Logs              *rawLogs   `yaml:"logs"`
 	Checks            *rawChecks `yaml:"checks"`
+
+	// Policy version 3 sections (issue #69).
+	Operations         *rawOperations `yaml:"operations"`
+	SensitiveProcesses *[]string      `yaml:"sensitive_processes"`
+	Updates            *rawUpdates    `yaml:"updates"`
+	Reboot             *rawReboot     `yaml:"reboot"`
+	Process            *rawProcess    `yaml:"process"`
+}
+
+type rawOperations struct {
+	MaxConcurrent      *int         `yaml:"max_concurrent"`
+	MaintenanceWindows *[]rawWindow `yaml:"maintenance_windows"`
+}
+
+type rawWindow struct {
+	Days  *[]string `yaml:"days"`
+	Start *string   `yaml:"start"`
+	End   *string   `yaml:"end"`
+}
+
+type rawUpdates struct {
+	AllowedCategories      *[]string `yaml:"allowed_categories"`
+	AllowReboot            *bool     `yaml:"allow_reboot"`
+	MaxUpdatesPerOperation *int      `yaml:"max_updates_per_operation"`
+}
+
+type rawReboot struct {
+	MaxDelaySeconds *int `yaml:"max_delay_seconds"`
+}
+
+type rawProcess struct {
+	AllowForce *bool `yaml:"allow_force"`
 }
 
 // structuralPass decodes the bytes into a YAML node tree and rejects
@@ -463,6 +522,8 @@ func structuralPass(data []byte) error {
 		return policyInvalid("top level must be a mapping")
 	}
 	version2Field := false
+	version3Field := false
+	versionText := ""
 	for i := 0; i < len(root.Content); i += 2 {
 		key := root.Content[i].Value
 		value := root.Content[i+1]
@@ -482,7 +543,33 @@ func structuralPass(data []byte) error {
 			if err := checkListMapping(value, "checks", "allowed_types"); err != nil {
 				return err
 			}
+		case "operations":
+			version3Field = true
+			if err := checkOperations(value); err != nil {
+				return err
+			}
+		case "sensitive_processes":
+			version3Field = true
+			if err := checkStringSequence(value, "sensitive_processes"); err != nil {
+				return err
+			}
+		case "updates":
+			version3Field = true
+			if err := checkUpdates(value); err != nil {
+				return err
+			}
+		case "reboot":
+			version3Field = true
+			if err := checkReboot(value); err != nil {
+				return err
+			}
+		case "process":
+			version3Field = true
+			if err := checkProcess(value); err != nil {
+				return err
+			}
 		case "version":
+			versionText = value.Value
 			if err := checkDecimalInt(value, "version must be a decimal integer"); err != nil {
 				return err
 			}
@@ -513,7 +600,85 @@ func structuralPass(data []byte) error {
 	if isVersion1(root) && (version2Field || hasKey(root, "limits", "max_read_only_jobs_per_hour")) {
 		return policyInvalid("field requires version 2")
 	}
+	if version3Field && versionText != "3" {
+		return policyInvalid("field requires version 3")
+	}
 	return nil
+}
+
+// checkOperations structurally validates the version 3
+// operations section: exactly max_concurrent (decimal integer)
+// and maintenance_windows (a list of exactly-days/start/end
+// window mappings with string-typed leaves).
+func checkOperations(node *yaml.Node) error {
+	return checkMapping(node, "operations", func(key string, value *yaml.Node) error {
+		switch key {
+		case "max_concurrent":
+			return checkDecimalInt(value, "max_concurrent must be a decimal integer")
+		case "maintenance_windows":
+			if value.Kind != yaml.SequenceNode || value.Tag != "!!seq" {
+				return policyInvalid("maintenance_windows must be a list")
+			}
+			for _, entry := range value.Content {
+				if err := checkWindow(entry); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		return policyInvalid("unknown field")
+	})
+}
+
+func checkWindow(node *yaml.Node) error {
+	return checkMapping(node, "maintenance_windows entry", func(key string, value *yaml.Node) error {
+		switch key {
+		case "days":
+			return checkStringSequence(value, "days")
+		case "start", "end":
+			return checkString(value, key+" must be a string")
+		}
+		return policyInvalid("unknown field")
+	})
+}
+
+func checkBoolField(node *yaml.Node, field string) error {
+	if node.Kind != yaml.ScalarNode || node.Tag != "!!bool" {
+		return policyInvalid(field + " must be a boolean")
+	}
+	return nil
+}
+
+func checkUpdates(node *yaml.Node) error {
+	return checkMapping(node, "updates", func(key string, value *yaml.Node) error {
+		switch key {
+		case "allowed_categories":
+			return checkStringSequence(value, "allowed_categories")
+		case "allow_reboot":
+			return checkBoolField(value, "allow_reboot")
+		case "max_updates_per_operation":
+			return checkDecimalInt(value, "max_updates_per_operation must be a decimal integer")
+		}
+		return policyInvalid("unknown field")
+	})
+}
+
+func checkReboot(node *yaml.Node) error {
+	return checkMapping(node, "reboot", func(key string, value *yaml.Node) error {
+		if key != "max_delay_seconds" {
+			return policyInvalid("unknown field")
+		}
+		return checkDecimalInt(value, "max_delay_seconds must be a decimal integer")
+	})
+}
+
+func checkProcess(node *yaml.Node) error {
+	return checkMapping(node, "process", func(key string, value *yaml.Node) error {
+		if key != "allow_force" {
+			return policyInvalid("unknown field")
+		}
+		return checkBoolField(value, "allow_force")
+	})
 }
 
 func isVersion1(root *yaml.Node) bool {
@@ -715,8 +880,8 @@ func validate(raw *rawPolicy) (*Policy, error) {
 	if raw.Version == nil {
 		return nil, policyInvalid("version is required")
 	}
-	if *raw.Version != 1 && *raw.Version != 2 {
-		return nil, policyInvalid("version must be 1 or 2")
+	if *raw.Version != 1 && *raw.Version != 2 && *raw.Version != 3 {
+		return nil, policyInvalid("version must be 1, 2 or 3")
 	}
 	if raw.Mode == nil {
 		return nil, policyInvalid("mode is required")
@@ -837,8 +1002,12 @@ func validate(raw *rawPolicy) (*Policy, error) {
 		sensitiveSet:      sensitiveSet,
 		limits:            limits,
 		auditLimits:       auditLimits,
+		version:           *raw.Version,
 	}
 	if err := policy.applyVersion2(raw); err != nil {
+		return nil, err
+	}
+	if err := policy.applyVersion3(raw); err != nil {
 		return nil, err
 	}
 	return policy, nil
@@ -1050,6 +1219,310 @@ func (p *Policy) applyVersion2(raw *rawPolicy) error {
 		p.checkTypes = types
 	}
 	return nil
+}
+
+// MaintenanceWindow is one weekly UTC maintenance window (policy
+// version 3): days is a non-empty subset of mon..sun, Start and
+// End are zero-padded HH:MM with End after Start on the same
+// day (no window crosses midnight).
+type MaintenanceWindow struct {
+	Days  []string `yaml:"days"`
+	Start string   `yaml:"start"`
+	End   string   `yaml:"end"`
+}
+
+// Contains reports whether instant t (converted to UTC) is inside
+// the window: the UTC weekday is in Days and the UTC time of day
+// satisfies Start <= time < End at second precision (start
+// inclusive, end exclusive).
+func (w MaintenanceWindow) Contains(t time.Time) bool {
+	utc := t.UTC()
+	day := [...]string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}[utc.Weekday()]
+	if !slices.Contains(w.Days, day) {
+		return false
+	}
+	clock := utc.Format("15:04")
+	return clock >= w.Start && clock < w.End
+}
+
+// MaintenanceWindowContains reports whether any configured
+// maintenance window contains t. A nil policy contains nothing.
+func (p *Policy) MaintenanceWindowContains(t time.Time) bool {
+	if p == nil {
+		return false
+	}
+	for _, w := range p.maintenanceWindows {
+		if w.Contains(t) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	weekdaySet        = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
+	updateCategorySet = []string{"security", "critical", "other"}
+)
+
+// validHHMM reports whether s matches ^([01][0-9]|2[0-3]):[0-5][0-9]$.
+func validHHMM(s string) bool {
+	if len(s) != 5 || s[2] != ':' {
+		return false
+	}
+	digit := func(c byte) bool { return '0' <= c && c <= '9' }
+	if !digit(s[0]) || !digit(s[1]) || !digit(s[3]) || !digit(s[4]) {
+		return false
+	}
+	hour := int(s[0]-'0')*10 + int(s[1]-'0')
+	minute := int(s[3]-'0')*10 + int(s[4]-'0')
+	return hour <= 23 && minute <= 59
+}
+
+// validSensitiveProcessName reports whether s matches
+// ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$.
+func validSensitiveProcessName(s string) bool {
+	if len(s) == 0 || len(s) > 64 {
+		return false
+	}
+	alpha := func(c byte) bool {
+		return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9'
+	}
+	if !alpha(s[0]) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if !alpha(c) && c != '.' && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *Policy) applyVersion3(raw *rawPolicy) error {
+	// Defaults for every version: the pinned refuse-by-default
+	// posture. Getters return these for version 1 and 2 files
+	// too, so consumers never special-case the file version.
+	p.opsMaxConcurrent = defaultOpsMaxConcurrent
+	p.maintenanceWindows = []MaintenanceWindow{}
+	p.sensitiveProcesses = []string{}
+	p.sensitiveProcessSet = map[string]struct{}{}
+	p.updatesCategories = []string{}
+	p.updatesAllowReboot = false
+	p.updatesMaxPerOperation = defaultUpdatesMaxPerOperation
+	p.rebootMaxDelaySeconds = defaultRebootMaxDelaySeconds
+	p.processAllowForce = false
+
+	hasV3 := raw.Operations != nil || raw.SensitiveProcesses != nil ||
+		raw.Updates != nil || raw.Reboot != nil || raw.Process != nil
+	if raw.Version == nil || *raw.Version != 3 {
+		if hasV3 {
+			return policyInvalid("field requires version 3")
+		}
+		return nil
+	}
+	if ops := raw.Operations; ops != nil {
+		if ops.MaxConcurrent != nil {
+			v := *ops.MaxConcurrent
+			if v < minOpsMaxConcurrent || v > maxOpsMaxConcurrent {
+				return policyInvalid("operations.max_concurrent is outside 1..4")
+			}
+			p.opsMaxConcurrent = v
+		}
+		if ops.MaintenanceWindows != nil {
+			windows, err := validateWindows(*ops.MaintenanceWindows)
+			if err != nil {
+				return err
+			}
+			p.maintenanceWindows = windows
+		}
+	}
+	if raw.SensitiveProcesses != nil {
+		names := *raw.SensitiveProcesses
+		if len(names) > maxSensitiveProcesses {
+			return policyInvalid("sensitive_processes exceeds 64 entries")
+		}
+		set := make(map[string]struct{}, len(names))
+		for _, name := range names {
+			if !validSensitiveProcessName(name) {
+				return policyInvalid("sensitive_processes contains a name outside the pinned grammar")
+			}
+			if _, dup := set[name]; dup {
+				return policyInvalid("duplicate entry in sensitive_processes")
+			}
+			set[name] = struct{}{}
+		}
+		p.sensitiveProcesses = slices.Clone(names)
+		p.sensitiveProcessSet = set
+	}
+	if upd := raw.Updates; upd != nil {
+		if upd.AllowedCategories != nil {
+			cats, err := closedList(*upd.AllowedCategories, updateCategorySet, "allowed_categories")
+			if err != nil {
+				return err
+			}
+			if len(cats) > 3 {
+				return policyInvalid("allowed_categories exceeds 3 entries")
+			}
+			p.updatesCategories = cats
+		}
+		if upd.AllowReboot != nil {
+			p.updatesAllowReboot = *upd.AllowReboot
+		}
+		if upd.MaxUpdatesPerOperation != nil {
+			v := *upd.MaxUpdatesPerOperation
+			if v < minUpdatesMaxPerOperation || v > maxUpdatesMaxPerOperation {
+				return policyInvalid("updates.max_updates_per_operation is outside 1..200")
+			}
+			p.updatesMaxPerOperation = v
+		}
+	}
+	if rb := raw.Reboot; rb != nil && rb.MaxDelaySeconds != nil {
+		v := *rb.MaxDelaySeconds
+		if v < minRebootMaxDelaySeconds || v > maxRebootMaxDelaySeconds {
+			return policyInvalid("reboot.max_delay_seconds is outside 60..604800")
+		}
+		p.rebootMaxDelaySeconds = v
+	}
+	if pr := raw.Process; pr != nil && pr.AllowForce != nil {
+		p.processAllowForce = *pr.AllowForce
+	}
+	return nil
+}
+
+func validateWindows(raw []rawWindow) ([]MaintenanceWindow, error) {
+	if len(raw) > maxMaintenanceWindows {
+		return nil, policyInvalid("maintenance_windows exceeds 14 entries")
+	}
+	out := make([]MaintenanceWindow, 0, len(raw))
+	seen := map[string]struct{}{}
+	for _, entry := range raw {
+		if entry.Days == nil || entry.Start == nil || entry.End == nil {
+			return nil, policyInvalid("maintenance window requires days, start and end")
+		}
+		days := *entry.Days
+		if len(days) == 0 || len(days) > 7 {
+			return nil, policyInvalid("maintenance window days is empty or oversized")
+		}
+		daySet := map[string]struct{}{}
+		for _, day := range days {
+			if !slices.Contains(weekdaySet, day) {
+				return nil, policyInvalid("maintenance window contains an unknown day")
+			}
+			if _, dup := daySet[day]; dup {
+				return nil, policyInvalid("duplicate day in maintenance window")
+			}
+			daySet[day] = struct{}{}
+		}
+		start, end := *entry.Start, *entry.End
+		if !validHHMM(start) || !validHHMM(end) {
+			return nil, policyInvalid("maintenance window start/end must be HH:MM")
+		}
+		if end <= start {
+			return nil, policyInvalid("maintenance window end must be after start")
+		}
+		sorted := slices.Clone(days)
+		slices.Sort(sorted)
+		key := strings.Join(sorted, ",") + "|" + start + "|" + end
+		if _, dup := seen[key]; dup {
+			return nil, policyInvalid("duplicate maintenance window")
+		}
+		seen[key] = struct{}{}
+		out = append(out, MaintenanceWindow{Days: slices.Clone(days), Start: start, End: end})
+	}
+	return out, nil
+}
+
+// Version returns the policy file version (1, 2 or 3), or 0 for a
+// nil policy.
+func (p *Policy) Version() int {
+	if p == nil {
+		return 0
+	}
+	return p.version
+}
+
+// OperationsMaxConcurrent returns operations.max_concurrent
+// (default 1 for every version).
+func (p *Policy) OperationsMaxConcurrent() int {
+	if p == nil {
+		return defaultOpsMaxConcurrent
+	}
+	return p.opsMaxConcurrent
+}
+
+// MaintenanceWindows returns a copy of the configured weekly UTC
+// maintenance windows (empty for versions without the section).
+func (p *Policy) MaintenanceWindows() []MaintenanceWindow {
+	if p == nil {
+		return nil
+	}
+	out := make([]MaintenanceWindow, len(p.maintenanceWindows))
+	for i, w := range p.maintenanceWindows {
+		out[i] = MaintenanceWindow{Days: slices.Clone(w.Days), Start: w.Start, End: w.End}
+	}
+	return out
+}
+
+// SensitiveProcesses returns a copy of sensitive_processes.
+func (p *Policy) SensitiveProcesses() []string {
+	if p == nil {
+		return nil
+	}
+	return slices.Clone(p.sensitiveProcesses)
+}
+
+// SensitiveProcessAllowed reports whether name is exactly listed
+// in sensitive_processes. A nil policy allows nothing.
+func (p *Policy) SensitiveProcessAllowed(name string) bool {
+	if p == nil {
+		return false
+	}
+	_, ok := p.sensitiveProcessSet[name]
+	return ok
+}
+
+// UpdatesAllowedCategories returns a copy of
+// updates.allowed_categories.
+func (p *Policy) UpdatesAllowedCategories() []string {
+	if p == nil {
+		return nil
+	}
+	return slices.Clone(p.updatesCategories)
+}
+
+// UpdatesAllowReboot returns updates.allow_reboot.
+func (p *Policy) UpdatesAllowReboot() bool {
+	if p == nil {
+		return false
+	}
+	return p.updatesAllowReboot
+}
+
+// UpdatesMaxPerOperation returns
+// updates.max_updates_per_operation (default 50).
+func (p *Policy) UpdatesMaxPerOperation() int {
+	if p == nil {
+		return defaultUpdatesMaxPerOperation
+	}
+	return p.updatesMaxPerOperation
+}
+
+// RebootMaxDelaySeconds returns reboot.max_delay_seconds
+// (default 604800).
+func (p *Policy) RebootMaxDelaySeconds() int {
+	if p == nil {
+		return defaultRebootMaxDelaySeconds
+	}
+	return p.rebootMaxDelaySeconds
+}
+
+// ProcessAllowForce returns process.allow_force.
+func (p *Policy) ProcessAllowForce() bool {
+	if p == nil {
+		return false
+	}
+	return p.processAllowForce
 }
 
 // EffectiveOutputCap returns the tightest of the policy limit, the

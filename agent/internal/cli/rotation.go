@@ -24,6 +24,7 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/checks"
 	"github.com/sealrun/sealrun-agent/agent/internal/identity"
 	"github.com/sealrun/sealrun-agent/agent/internal/jobs"
+	"github.com/sealrun/sealrun-agent/agent/internal/operations"
 	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
 	"github.com/sealrun/sealrun-agent/agent/internal/paths"
 	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
@@ -60,6 +61,9 @@ var (
 	// Local checks/events engine (issue #68), published by the
 	// managed factory for the heartbeat hooks below.
 	activeChecksEngine atomic.Pointer[checks.Engine]
+	// Long-operation manager (issue #69), published likewise
+	// for the operations_v1 heartbeat opt-in hook.
+	activeOperations atomic.Pointer[operations.Manager]
 )
 
 // revocationRevokedFn is the shared role+key revocation
@@ -114,6 +118,7 @@ func clearRotationHooks() {
 	activeRevLoop.Store(nil)
 	activeUpdateCoord.Store(nil)
 	activeChecksEngine.Store(nil)
+	activeOperations.Store(nil)
 	revocationTerminal.Store(false)
 	auditChainTerminal.Store(false)
 	updateWatchdogTerminal.Store(false)
@@ -139,6 +144,12 @@ func rotationHeartbeatSuccess() {
 func rotationEventsOptIn(optIn bool) {
 	if e := activeChecksEngine.Load(); e != nil {
 		(*e).RecordOptIn(optIn)
+	}
+}
+
+func rotationOperationsOptIn(optIn bool) {
+	if m := activeOperations.Load(); m != nil {
+		(*m).SetOptedIn(optIn)
 	}
 }
 

@@ -75,7 +75,7 @@ below; there are no others in v0.1.
 
 | Field | Type | Required | Default | Rule |
 |---|---|---|---|---|
-| `version` | integer | yes | — | exactly `1` |
+| `version` | integer | yes | — | exactly `1`, `2` or `3` |
 | `mode` | string | yes | — | exactly `read-only` or `operate` (lowercase) |
 | `allowed_commands` | list of strings | yes | — | may be empty (`[]`); see ID rules below |
 | `limits` | mapping | no | all defaults below | only the four fields below |
@@ -159,6 +159,59 @@ check, a type, or a wider parameter bound, and checks never
 consult `allowed_commands`. See
 [docs/local-checks-events.md](local-checks-events.md).
 
+### Version 3 additions: `operations:`, windows and family ceilings (phase 4B)
+
+A `version: 3` file may add the long-operation sections. Versions
+1 and 2 keep exactly their grammars — any version 3 field in a
+v1/v2 file is `policy_invalid` — and every version gets the same
+refuse-by-default values below when the sections are omitted.
+Deploy policy v3 only **after** upgrading agents to 4B.1: an
+older agent meeting a v3 file fails closed with `policy_invalid`
+and executes nothing under it.
+
+```yaml
+version: 3
+mode: operate
+allowed_commands: [system.reboot, updates.install, process.terminate]
+operations:
+  max_concurrent: 1                 # 1..4, default 1 (admitted+scheduled+running)
+  maintenance_windows:              # at most 14, default []
+    - days: [mon, tue]              # non-empty unique subset of mon..sun
+      start: "02:00"                # HH:MM, zero-padded, UTC by definition
+      end: "04:00"                  # after start, same day (no midnight crossing)
+sensitive_processes: []             # at most 64 exact names, default []
+updates:
+  allowed_categories: []            # subset of security|critical|other, default []
+  allow_reboot: false               # default false
+  max_updates_per_operation: 50     # 1..200, default 50
+reboot:
+  max_delay_seconds: 604800         # 60..604800, default 604800
+process:
+  allow_force: false                # default false
+```
+
+Rules (all `policy_invalid`, never clamped): window `start`/`end`
+match `HH:MM` exactly with `end` after `start`; duplicate windows
+(same day set, start and end) are invalid while overlapping
+windows union; `sensitive_processes` names match
+`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` exactly (no wildcard or path);
+categories are unique members of the closed set. Evaluation is
+pure UTC: an instant is inside when its UTC weekday is listed and
+`start <= time < end` (start inclusive, end exclusive).
+`system.reboot` needs its `execute_at` inside a window (re-checked
+at execution against then-current policy); `updates.install`
+needs to start inside one and may complete up to 120 minutes
+after it ends; the other families need no window. With the
+defaults above, `system.reboot` is refused
+(`maintenance_window_closed`, empty windows), `updates.install`
+is refused (no category, no window) and `process.terminate` is
+refused (empty `sensitive_processes`) even when catalogued and
+allowlisted: opening each capability is a deliberate local
+administrator act. Downgrading an agent below 4B.1 while
+operations are non-terminal is unsupported — drain them (or
+cancel a scheduled reboot) first. See
+[docs/long-operations.md](long-operations.md).
+
 ### Audit limits: the `audit:` section (#6)
 
 ```yaml
@@ -201,7 +254,7 @@ audit:                  # NEW in #6, optional
 ### `allowed_commands` entries
 
 Entries are **exact command IDs**, each matching
-`^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$` (the catalogue ID pattern) and
+`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$` (the catalogue ID pattern) and
 at most 128 characters. At most 256 entries are allowed, duplicates
 are invalid, and:
 

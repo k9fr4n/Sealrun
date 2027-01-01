@@ -1,0 +1,401 @@
+{
+ "description": "Phase-4B long-operation contract vectors (issue #69): policy v3 grammar, maintenance-window evaluation, the six pinned future registry entries (inert unknowns until their owning issues), the widened command-ID grammar, and jobs pipeline rows for steps 20c-20f executed by name in agent/internal/jobs. Rejections in policy rows are policy_invalid.",
+ "policy": [
+  {
+   "name": "v3-full",
+   "accept": true,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\noperations:\n  max_concurrent: 2\n  maintenance_windows:\n    - days: [mon, tue]\n      start: \"02:00\"\n      end: \"04:00\"\nsensitive_processes: [sshd]\nupdates:\n  allowed_categories: [security]\n  allow_reboot: true\n  max_updates_per_operation: 10\nreboot:\n  max_delay_seconds: 3600\nprocess:\n  allow_force: true\n"
+  },
+  {
+   "name": "v3-minimal-defaults",
+   "accept": true,
+   "yaml": "version: 3\nmode: read-only\nallowed_commands: []\n"
+  },
+  {
+   "name": "v2-with-v3-operations",
+   "accept": false,
+   "yaml": "version: 2\nmode: operate\nallowed_commands: []\noperations:\n  max_concurrent: 1\n"
+  },
+  {
+   "name": "v1-with-v3-reboot",
+   "accept": false,
+   "yaml": "version: 1\nmode: operate\nallowed_commands: []\nreboot:\n  max_delay_seconds: 3600\n"
+  },
+  {
+   "name": "v2-with-v3-window",
+   "accept": false,
+   "yaml": "version: 2\nmode: operate\nallowed_commands: []\noperations:\n  maintenance_windows:\n    - days: [mon]\n      start: \"02:00\"\n      end: \"04:00\"\n"
+  },
+  {
+   "name": "window-midnight-crossing",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\noperations:\n  maintenance_windows:\n    - days: [mon]\n      start: \"23:00\"\n      end: \"01:00\"\n"
+  },
+  {
+   "name": "window-24-00",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\noperations:\n  maintenance_windows:\n    - days: [mon]\n      start: \"24:00\"\n      end: \"24:30\"\n"
+  },
+  {
+   "name": "window-unpadded-hour",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\noperations:\n  maintenance_windows:\n    - days: [mon]\n      start: \"2:00\"\n      end: \"04:00\"\n"
+  },
+  {
+   "name": "window-duplicate",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\noperations:\n  maintenance_windows:\n    - days: [mon, tue]\n      start: \"02:00\"\n      end: \"04:00\"\n    - days: [tue, mon]\n      start: \"02:00\"\n      end: \"04:00\"\n"
+  },
+  {
+   "name": "window-empty-days",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\noperations:\n  maintenance_windows:\n    - days: []\n      start: \"02:00\"\n      end: \"04:00\"\n"
+  },
+  {
+   "name": "window-unknown-day",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\noperations:\n  maintenance_windows:\n    - days: [monday]\n      start: \"02:00\"\n      end: \"04:00\"\n"
+  },
+  {
+   "name": "window-fifteen",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\noperations:\n  maintenance_windows:\n  - days: [mon]\n    start: 00:00\n    end: 00:30\n  - days: [mon]\n    start: 01:00\n    end: 01:30\n  - days: [mon]\n    start: 02:00\n    end: 02:30\n  - days: [mon]\n    start: 03:00\n    end: 03:30\n  - days: [mon]\n    start: 04:00\n    end: 04:30\n  - days: [mon]\n    start: 05:00\n    end: 05:30\n  - days: [mon]\n    start: 06:00\n    end: 06:30\n  - days: [mon]\n    start: 07:00\n    end: 07:30\n  - days: [mon]\n    start: 08:00\n    end: 08:30\n  - days: [mon]\n    start: 09:00\n    end: 09:30\n  - days: [mon]\n    start: 10:00\n    end: 10:30\n  - days: [mon]\n    start: 11:00\n    end: 11:30\n  - days: [mon]\n    start: 12:00\n    end: 12:30\n  - days: [mon]\n    start: 13:00\n    end: 13:30\n  - days: [mon]\n    start: 14:00\n    end: 14:30\n"
+  },
+  {
+   "name": "window-end-equal-start",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\noperations:\n  maintenance_windows:\n    - days: [mon]\n      start: \"02:00\"\n      end: \"02:00\"\n"
+  },
+  {
+   "name": "sensitive-process-wildcard",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\nsensitive_processes: ['*']\n"
+  },
+  {
+   "name": "sensitive-process-path",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\nsensitive_processes: ['bin/sshd']\n"
+  },
+  {
+   "name": "sensitive-process-space",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\nsensitive_processes: ['my proc']\n"
+  },
+  {
+   "name": "sensitive-process-duplicate",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\nsensitive_processes: [sshd, sshd]\n"
+  },
+  {
+   "name": "sensitive-process-65",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\nsensitive_processes:\n  - proc0\n  - proc1\n  - proc2\n  - proc3\n  - proc4\n  - proc5\n  - proc6\n  - proc7\n  - proc8\n  - proc9\n  - proc10\n  - proc11\n  - proc12\n  - proc13\n  - proc14\n  - proc15\n  - proc16\n  - proc17\n  - proc18\n  - proc19\n  - proc20\n  - proc21\n  - proc22\n  - proc23\n  - proc24\n  - proc25\n  - proc26\n  - proc27\n  - proc28\n  - proc29\n  - proc30\n  - proc31\n  - proc32\n  - proc33\n  - proc34\n  - proc35\n  - proc36\n  - proc37\n  - proc38\n  - proc39\n  - proc40\n  - proc41\n  - proc42\n  - proc43\n  - proc44\n  - proc45\n  - proc46\n  - proc47\n  - proc48\n  - proc49\n  - proc50\n  - proc51\n  - proc52\n  - proc53\n  - proc54\n  - proc55\n  - proc56\n  - proc57\n  - proc58\n  - proc59\n  - proc60\n  - proc61\n  - proc62\n  - proc63\n  - proc64\n"
+  },
+  {
+   "name": "sensitive-process-valid",
+   "accept": true,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\nsensitive_processes: [sshd, my-app_1.bin]\n"
+  },
+  {
+   "name": "category-unknown",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\nupdates:\n  allowed_categories: [important]\n"
+  },
+  {
+   "name": "category-duplicate",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\nupdates:\n  allowed_categories: [security, security]\n"
+  },
+  {
+   "name": "max-concurrent-zero",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\noperations:\n  max_concurrent: 0\n"
+  },
+  {
+   "name": "max-concurrent-five",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\noperations:\n  max_concurrent: 5\n"
+  },
+  {
+   "name": "max-updates-zero",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\nupdates:\n  max_updates_per_operation: 0\n"
+  },
+  {
+   "name": "max-updates-201",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\nupdates:\n  max_updates_per_operation: 201\n"
+  },
+  {
+   "name": "max-delay-59",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\nreboot:\n  max_delay_seconds: 59\n"
+  },
+  {
+   "name": "max-delay-604801",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\nreboot:\n  max_delay_seconds: 604801\n"
+  },
+  {
+   "name": "allow-reboot-string",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\nupdates:\n  allow_reboot: \"true\"\n"
+  },
+  {
+   "name": "operations-unknown-field",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\noperations:\n  queue_size: 3\n"
+  },
+  {
+   "name": "window-unknown-field",
+   "accept": false,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.reboot, updates.install, process.terminate]\noperations:\n  maintenance_windows:\n    - days: [mon]\n      start: \"02:00\"\n      end: \"04:00\"\n      tz: UTC\n"
+  },
+  {
+   "name": "v3-with-v2-fields",
+   "accept": true,
+   "yaml": "version: 3\nmode: operate\nallowed_commands: [system.info]\ndata:\n  max_sensitivity: operational\nlimits:\n  max_read_only_jobs_per_hour: 60\nlogs:\n  allowed_sources: [system]\nchecks:\n  allowed_types: [service_state]\n"
+  }
+ ],
+ "windows": [
+  {
+   "name": "start-inclusive-end-exclusive",
+   "days": [
+    "mon"
+   ],
+   "start": "02:00",
+   "end": "04:00",
+   "instants": [
+    {
+     "t": "2026-12-28T01:59:59Z",
+     "inside": false
+    },
+    {
+     "t": "2026-12-28T02:00:00Z",
+     "inside": true
+    },
+    {
+     "t": "2026-12-28T03:59:59Z",
+     "inside": true
+    },
+    {
+     "t": "2026-12-28T04:00:00Z",
+     "inside": false
+    },
+    {
+     "t": "2026-12-29T02:30:00Z",
+     "inside": false
+    }
+   ]
+  },
+  {
+   "name": "weekday-union",
+   "days": [
+    "mon",
+    "wed",
+    "fri"
+   ],
+   "start": "09:00",
+   "end": "10:00",
+   "instants": [
+    {
+     "t": "2026-12-28T09:30:00Z",
+     "inside": true
+    },
+    {
+     "t": "2026-12-30T09:30:00Z",
+     "inside": true
+    },
+    {
+     "t": "2026-12-29T09:30:00Z",
+     "inside": false
+    },
+    {
+     "t": "2027-01-01T09:30:00Z",
+     "inside": true
+    }
+   ]
+  },
+  {
+   "name": "updates-grace-boundary",
+   "days": [
+    "tue"
+   ],
+   "start": "02:00",
+   "end": "04:00",
+   "grace_minutes": 120,
+   "instants": [
+    {
+     "t": "2026-12-29T03:00:00Z",
+     "inside": true
+    },
+    {
+     "t": "2026-12-29T06:00:00Z",
+     "inside": false
+    }
+   ],
+   "grace": [
+    {
+     "window_end": "2026-12-29T04:00:00Z",
+     "completed_at": "2026-12-29T06:00:00Z",
+     "allowed_after_start_inside": true
+    },
+    {
+     "window_end": "2026-12-29T04:00:00Z",
+     "completed_at": "2026-12-29T06:00:01Z",
+     "allowed_after_start_inside": false
+    }
+   ]
+  }
+ ],
+ "registry": [
+  {
+   "id": "service.start",
+   "schema_version": 1,
+   "risk": "sensitive",
+   "data_sensitivity": "operational",
+   "platforms": [
+    "linux",
+    "windows"
+   ],
+   "helper_operation": "start_service",
+   "operation_family": "service_control",
+   "timeout_seconds": 120,
+   "output_cap_bytes": 16384,
+   "rate_interval_seconds": 60,
+   "rate_burst": 1
+  },
+  {
+   "id": "service.stop",
+   "schema_version": 1,
+   "risk": "sensitive",
+   "data_sensitivity": "operational",
+   "platforms": [
+    "linux",
+    "windows"
+   ],
+   "helper_operation": "stop_service",
+   "operation_family": "service_control",
+   "timeout_seconds": 120,
+   "output_cap_bytes": 16384,
+   "rate_interval_seconds": 60,
+   "rate_burst": 1
+  },
+  {
+   "id": "system.reboot",
+   "schema_version": 1,
+   "risk": "sensitive",
+   "data_sensitivity": "operational",
+   "platforms": [
+    "linux",
+    "windows"
+   ],
+   "helper_operation": "schedule_reboot",
+   "operation_family": "system_reboot",
+   "timeout_seconds": 30,
+   "output_cap_bytes": 16384,
+   "rate_interval_seconds": 60,
+   "rate_burst": 1
+  },
+  {
+   "id": "system.reboot_cancel",
+   "schema_version": 1,
+   "risk": "operate",
+   "data_sensitivity": "operational",
+   "platforms": [
+    "linux",
+    "windows"
+   ],
+   "helper_operation": "cancel_reboot",
+   "operation_family": null,
+   "timeout_seconds": 30,
+   "output_cap_bytes": 16384,
+   "rate_interval_seconds": 10,
+   "rate_burst": 5
+  },
+  {
+   "id": "process.terminate",
+   "schema_version": 1,
+   "risk": "sensitive",
+   "data_sensitivity": "sensitive-data",
+   "platforms": [
+    "linux",
+    "windows"
+   ],
+   "helper_operation": "terminate_process",
+   "operation_family": "process_terminate",
+   "timeout_seconds": 60,
+   "output_cap_bytes": 16384,
+   "rate_interval_seconds": 30,
+   "rate_burst": 1
+  },
+  {
+   "id": "updates.install",
+   "schema_version": 1,
+   "risk": "sensitive",
+   "data_sensitivity": "operational",
+   "platforms": [
+    "linux",
+    "windows"
+   ],
+   "helper_operation": "install_updates",
+   "operation_family": "updates_install",
+   "timeout_seconds": 120,
+   "output_cap_bytes": 131072,
+   "rate_interval_seconds": 3600,
+   "rate_burst": 1
+  }
+ ],
+ "grammar": {
+  "valid": [
+   "system.info",
+   "system.reboot_cancel",
+   "service.restart",
+   "a.b_c.d4",
+   "x9.y_2",
+   "updates.install"
+  ],
+  "invalid": [
+   "system_info",
+   "System.info",
+   "system._info",
+   "system..info",
+   "info",
+   "a.b-c",
+   "a.1b",
+   ".a.b",
+   "a.b.",
+   "a.b_c d.e"
+  ]
+ },
+ "pipeline": [
+  {
+   "name": "fresh-no-optin",
+   "code": "operation_channel_unavailable"
+  },
+  {
+   "name": "fresh-window-closed",
+   "code": "maintenance_window_closed"
+  },
+  {
+   "name": "fresh-delay-over-policy",
+   "code": "policy_sensitive_not_authorised"
+  },
+  {
+   "name": "fresh-conflict",
+   "code": "operation_conflict"
+  },
+  {
+   "name": "fresh-rate-limited",
+   "code": "command_rate_limited"
+  },
+  {
+   "name": "redelivery-identical",
+   "code": ""
+  },
+  {
+   "name": "redelivery-differing",
+   "code": "job_replay"
+  }
+ ]
+}

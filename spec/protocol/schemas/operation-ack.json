@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "required": ["protocol_version", "machine_id", "batch_id", "results"],
+  "properties": {
+    "protocol_version": {"const": "1"},
+    "machine_id": {"type": "string", "format": "uuid"},
+    "batch_id": {"type": "string", "format": "uuid"},
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["operation_id", "seq", "disposition"],
+        "properties": {
+          "operation_id": {"type": "string", "format": "uuid"},
+          "seq": {"type": "integer", "minimum": 1},
+          "disposition": {"type": "string", "enum": ["accepted", "duplicate", "rejected"]},
+          "reason": {"type": "string", "enum": ["invalid", "unknown_operation", "sequence_conflict"]}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

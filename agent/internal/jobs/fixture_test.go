@@ -46,6 +46,7 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/systeminfo"
 	"github.com/sealrun/sealrun-agent/agent/internal/config"
 	"github.com/sealrun/sealrun-agent/agent/internal/identity"
+	"github.com/sealrun/sealrun-agent/agent/internal/operations"
 	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
 	"github.com/sealrun/sealrun-agent/agent/internal/paths"
 	"github.com/sealrun/sealrun-agent/agent/internal/transport"
@@ -601,6 +602,9 @@ type env struct {
 	revocationRevoked func(role, keyID string) bool
 	sensitiveFresh    func() bool
 	readOnlyFresh     func() bool
+	// Phase-4B long-operation wiring; nil keeps merged behaviour.
+	operations           *operations.Manager
+	operationRedelivered func(ctx context.Context, jobID string) error
 }
 
 const testNowText = "2026-12-29T10:05:00Z"
@@ -772,6 +776,8 @@ func (e *env) buildPollerClient(t *testing.T, client *transport.Client) *Poller 
 		RevocationRevoked:     e.revocationRevoked,
 		SensitiveFresh:        e.sensitiveFresh,
 		ReadOnlyFresh:         e.readOnlyFresh,
+		Operations:            e.operations,
+		OperationRedelivered:  e.operationRedelivered,
 	})
 	if err != nil {
 		t.Fatal(err)

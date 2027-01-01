@@ -51,6 +51,46 @@ compiled in and immutable.
 Risk is `read-only`, `operate` or `sensitive`. Data sensitivity is a
 separate axis: `public-machine` < `operational` < `sensitive-data`.
 
+Phase 4B adds two registry metadata fields. `operation_family`
+is null or one of `service_control`, `system_reboot`,
+`process_terminate`, `updates_install`; non-null implies
+`sensitive` risk and a helper operation, and marks a long
+operation admitted through the contract in
+[docs/long-operations.md](long-operations.md). `rate_burst` is
+the token-bucket capacity: **1 for every sensitive command**
+(including the existing `service.restart` — a deliberate 4B.1
+tightening of the phase-4A burst-5 rule, which cost only
+bounded collection work) and 5 for `read-only`/`operate`
+commands; no catalogue, policy or job can raise it. The single
+named exception to "`operate` implies no helper" is
+`system.reboot_cancel`: `operate` risk, helper
+`cancel_reboot`, family null, because it only reduces risk on
+an already-authorised scheduled reboot.
+
+Command-ID segments are `[a-z][a-z0-9_]*` (phase 4B amendment
+I): the pinned ID `system.reboot_cancel` is valid, no
+previously valid ID changes, and previously invalid underscore
+IDs become syntactically valid inert unknowns.
+
+Pinned future 4B entries (not compiled in 4B.1; timeouts are
+admission timeouts, never operation durations):
+
+| `id` | schema | risk | data | platforms | helper | family | admission timeout | output cap | rate interval | burst |
+|---|---:|---|---|---|---|---|---:|---:|---:|---:|
+| `service.start` | 1 | `sensitive` | `operational` | linux, windows | `start_service` | `service_control` | 120 s | 16 KiB | 60 s | 1 |
+| `service.stop` | 1 | `sensitive` | `operational` | linux, windows | `stop_service` | `service_control` | 120 s | 16 KiB | 60 s | 1 |
+| `system.reboot` | 1 | `sensitive` | `operational` | linux, windows | `schedule_reboot` | `system_reboot` | 30 s | 16 KiB | 60 s | 1 |
+| `system.reboot_cancel` | 1 | `operate` | `operational` | linux, windows | `cancel_reboot` | null | 30 s | 16 KiB | 10 s | 5 |
+| `process.terminate` | 1 | `sensitive` | `sensitive-data` | linux, windows | `terminate_process` | `process_terminate` | 60 s | 16 KiB | 30 s | 1 |
+| `updates.install` | 1 | `sensitive` | `operational` | linux, windows | `install_updates` | `updates_install` | 120 s | 128 KiB | 3600 s | 1 |
+
+Until their owning issues compile them, a catalogue declaring
+one declares an unknown command: inert, refused
+`command_not_implemented`, and no `command.<id>.v1` capability
+is announced. The catalogue carries no operation, window,
+concurrency or execution field; one declaring such a field is
+`catalogue_invalid`.
+
 ## Catalogue `format_version` 2
 
 Each command has exactly `id`, `schema_version`, `risk`,
@@ -135,8 +175,13 @@ After the unchanged steps 0 to 10:
 | 12 | parameters valid; defaults applied before hashing | `parameters_invalid` |
 | 12b | field opt-ins, gated-field data ceilings and exact allowlists | `policy_data_not_allowed`, `policy_sensitive_not_authorised` |
 | 13 to 20 | operator authorisation: required for `sensitive`, refused otherwise | existing codes |
-| 20b | rate limit, before the authorisation is reserved | `command_rate_limited` |
-| 21 | reserve and dispatch | existing codes |
+| 20b | rate limit (contract `rate_burst`: 1 sensitive, 5 otherwise), before the authorisation is reserved | `command_rate_limited` |
+| 20c | long-operation redelivery: binding-only verification returns the stored admission outcome before replay check, rate limit and reservation (temporal validity and revocation freshness not re-applied); differing binding is a replay | `job_replay` |
+| 20d | long-operation channel: server opt-in and queue/state reserve rule | `operation_channel_unavailable`, `job_state_invalid` (corrupt state) |
+| 20e | long-operation window and ceilings: reboot `execute_at` inside a window and within `reboot.max_delay_seconds`; updates start inside a window | `maintenance_window_closed`, `policy_sensitive_not_authorised` |
+| 20f | long-operation concurrency slot and family lock | `operation_conflict` |
+| 21 | reserve (atomic replay bundle) and dispatch | existing codes |
+| 22–24 | long operations: create the operation, persist intent, register with the helper, persist the admission result envelope | `job_state_invalid`, helper codes |
 
 `event_invalid` (server rejection of a signed event batch) and
 `event_queue_full` (local event-queue bound) are produced by the

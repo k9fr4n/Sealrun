@@ -674,7 +674,7 @@ func isCommandID(s string) bool {
 		}
 		for i := 1; i < len(part); i++ {
 			c := part[i]
-			if !('a' <= c && c <= 'z' || '0' <= c && c <= '9') {
+			if !('a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '_') {
 				return false
 			}
 		}

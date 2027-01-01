@@ -109,14 +109,15 @@ exactly these keys, all required:
 |---|---|---|
 | `id` | string | Grammar below; unique within the catalogue. |
 | `platforms` | array of strings | 1 to 3 entries, each one of `windows`, `linux`, `darwin`; no duplicates; order preserved as signed. A `darwin`-only command is a valid catalogue entry — refusing it on the running OS is the runner's job, not verification's. |
-| `risk` | string | Exactly `read-only` or `sensitive`. (The field is `risk`, not `mode:`.) |
+| `risk` | string | Exactly `read-only`, `operate` (format 2 only) or `sensitive`. (The field is `risk`, not `mode:`.) |
 | `max_timeout_seconds` | integer | `1` to `3600` inclusive. |
 | `parameters` | object | Parameter schema (§5). |
 
-Command ID grammar: `^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$`, total length
+Command ID grammar: `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`, total length
 at most 64 characters — at least two dot-separated segments, each
-starting with a lowercase letter. `system.info` is valid; `info`,
-`System.info`, `system_info`, `system..info`, `system.2fa` and
+starting with a lowercase letter. `system.info` and
+`system.reboot_cancel` are valid; `info`, `System.info`,
+`system_info`, `system..info`, `system.2fa`, `system._info` and
 `system.info.` are not. Duplicate IDs within one catalogue are
 rejected.
 

@@ -127,6 +127,9 @@ var unionRequestFields = map[string]bool{
 	"manifest_payload_sha256": true,
 	"from_build":              true,
 	"to_build":                true,
+	"operation_id":            true,
+	"execute_at":              true,
+	"window_confirmed":        true,
 }
 
 // DecodeApplyUpdateRequest strictly decodes one apply_update

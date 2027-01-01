@@ -90,7 +90,7 @@ all required (the `apply_update` shape follows below):
 |---|---|
 | `version` | integer `1`; anything else `helper_rejected` |
 | `request_id` | UUIDv4; the idempotency key; authorises nothing |
-| `operation` | enum with exactly two values: `restart_service`, `apply_update` |
+| `operation` | enum with exactly two values: `restart_service`, `apply_update` (phase 4B adds six more below; total exactly eight) |
 | `parameters` | exactly `{"service_name": string}` |
 | `job_id`, `machine_id` | UUIDv4; repeat the authorisation bindings |
 | `command_id` | exactly `service.restart` |
@@ -103,6 +103,36 @@ all required (the `apply_update` shape follows below):
 `^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,127}$`. `restart_service` maps
 only to `service.restart`; any other operation is
 `helper_rejected`. There is deliberately no `verified` field.
+
+**Long-operation requests (phase 4B, issue #69)** — the six new
+operations `start_service` (`service.start`), `stop_service`
+(`service.stop`), `schedule_reboot` (`system.reboot`),
+`cancel_reboot` (`system.reboot_cancel`), `terminate_process`
+(`process.terminate`) and `install_updates` (`updates.install`)
+carry the eleven base fields plus `operation_id` (UUIDv4, the
+agent operation) and `execute_at` (RFC 3339 UTC, at most seven
+days after acceptance), and `window_confirmed` (boolean, legal
+only on a `schedule_reboot` re-presentation asserting the agent
+re-checked local policy and the window still contains
+`execute_at`; forbidden on first registration and everywhere
+else). `operator_authorisation` is required and fully
+re-verified for five of them; for `cancel_reboot` it must be
+absent (a present authorisation is `helper_rejected`),
+`parameters` is exactly `{"operation_id": …}` and
+`parameters_sha256` its canonical digest. `start_service` /
+`stop_service` parameters are exactly `{"service_name": …}` in
+the pinned grammar; the other schemas arrive with their owning
+issues and the digest is always recomputed here from the typed
+parameters. The `restart_service` and `apply_update` shapes are
+byte-identical to phase 3: neither carries any new field, and
+each decoder rejects the other's fields. Responses for the six
+gain exactly `operation_state` (the eight-state vocabulary),
+`phase` and `percent` (null or 0..100); `status` reports the
+registration/query outcome and `operation_state` the lifecycle.
+A first registration in 4B.1 has no production backend: after
+full verification it is refused `helper_rejected`, audited,
+with no record created (the framework is proven against a
+test-only fake backend in the helper test suite only).
 
 **`apply_update` request (signed update, amendment C)** —
 exactly these 8 fields, all required, same framing and
@@ -244,8 +274,10 @@ behaviour); the helper takes no agent verdict as input.
 Allowlist (Linux `/etc/sealrun-helper/allowlist.json`,
 Windows `%ProgramData%\Sealrun\helper\allowlist.json`):
 strict JSON with exactly `version` (1), `machine_id`
-(UUIDv4), `allowed_operations` (subset of the two-value enum,
-no duplicates), `allowed_services`
+(UUIDv4), `allowed_operations` (subset of the eight-value enum
+`restart_service`, `apply_update` and the six phase-4B
+operations, no duplicates; listing a 4B operation authorises
+nothing until its backend ships), `allowed_services`
 (exact grammar names; wildcard/regex/prefix/duplicate entries
 fail startup validation), optional `catalogue_version`
 (≥1; exact match when present, `restart_service` only), and
@@ -284,6 +316,37 @@ helper emergency file, or a malformed/rolled-back mirror,
 refuses sensitive work fail-closed. The helper judges the
 revoked set only — freshness is the agent's pre-dispatch
 gate. See [`docs/revocation.md`](revocation.md).
+
+**Operation records (phase 4B)** live in a dedicated
+`operations-state.json` (schema 1, at most 64 records and
+4 MiB, atomic fsync writes) beside `state.json` — never inside
+it, whose strict decoder would reject new fields. Each record
+holds exactly `operation_id`, `operation`, `command_id`,
+`job_id`, `machine_id`, `catalogue_version`,
+`parameters_sha256`, the typed `parameters` (the one place raw
+target values persist, inside the helper boundary),
+`authorisation_id` (null only for a cancel record),
+`execute_at`, `state`, `phase`, `percent`, `registered_at`,
+`updated_at`, `terminal_at` and `outcome`. Terminal records
+purge after 30 days; non-terminal records never purge. Absence
+means an empty store (created on first registration); corruption
+refuses registrations and re-presentations with
+`helper_rejected`, leaves the file untouched, and does not fail
+startup. This retention is separate from the 3600-second replay
+retention in `state.json` below. Re-presentations look the
+record up by `operation_id` **before** any temporal check and
+return its recorded state on an exact binding match (fresh
+`request_id`/`deadline_at` each time; binding-only
+verification, no re-execution); any differing field is
+`helper_rejected` and audited. A `schedule_reboot` record
+executes only after a `window_confirmed` re-presentation inside
+`execute_at` ±300s; unconfirmed past `execute_at` + 300s it ends
+`failed`/`maintenance_window_closed` without rebooting.
+Registration enforces the family locks again helper-side and at
+most four concurrent non-terminal operations; `cancel_reboot`
+is not separately allowlist-gated and only ever cancels a
+recorded `scheduled` reboot over the authenticated agent peer.
+See [`docs/long-operations.md`](long-operations.md).
 
 State: one JSON file (Linux `/var/lib/sealrun-helper/state.json`,
 Windows `%ProgramData%\Sealrun\helper\state\state.json`):
@@ -449,7 +512,11 @@ behaviour unchanged.
 
 ## 10. Deferred (explicitly not claimed)
 
-End-to-end `service.restart` through a server job and result
+The phase-4B long-operation framework (enum, IPC fields,
+records, re-presentation, cancellation mechanics) has landed
+with test-only fake backends; the six production backends and
+their installed-system proofs arrive in 4B.2–4B.4/4C and are
+not claimed here. End-to-end `service.restart` through a server job and result
 reporting landed in #41 (proven against fakes; see
 [`docs/sensitive-commands.md`](sensitive-commands.md));
 installed service accounts, socket/pipe permissions, and the

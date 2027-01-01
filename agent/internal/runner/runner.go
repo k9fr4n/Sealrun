@@ -99,6 +99,12 @@ type Config struct {
 	// bundles included). Nil keeps the bootstrap-directory
 	// loader exactly as merged (standalone mode).
 	TrustStoreFunc func() (*catalogue.TrustStore, error)
+	// Contracts overrides the compiled command contracts
+	// (test seam); nil uses the production set. A contract
+	// with an operation family is a long command: standalone
+	// execution refuses it operation_channel_unavailable,
+	// because admission requires the managed updates channel.
+	Contracts *catalogue.Contracts
 }
 
 // ResultError is the envelope error object, present only when the status
@@ -157,6 +163,12 @@ var fixedMessages = map[string]string{
 	rejection.CodeJobStateInvalid:              "job state is invalid",
 	rejection.CodeTrustAnchorRevoked:           "signer key is revoked",
 	rejection.CodeCertificateRevoked:           "certificate is revoked",
+	rejection.CodeOperationConflict:            "operation conflicts with an active operation",
+	rejection.CodeOperationChannelUnavailable:  "operation updates channel is unavailable",
+	rejection.CodeMaintenanceWindowClosed:      "maintenance window is closed",
+	rejection.CodeOperationNotFound:            "operation not found",
+	rejection.CodeOperationNotCancellable:      "operation is not cancellable",
+	rejection.CodeProcessIdentityMismatch:      "process identity does not match",
 }
 
 // auditWriter is the seam between the runner and the audit log.
@@ -190,6 +202,14 @@ type Runner struct {
 // New constructs a runner from cfg.
 func New(cfg Config) *Runner {
 	return &Runner{cfg: cfg}
+}
+
+// contracts returns the effective command contracts.
+func (r *Runner) contracts() *catalogue.Contracts {
+	if r.cfg.Contracts != nil {
+		return r.cfg.Contracts
+	}
+	return catalogue.ProductionContracts()
 }
 
 // loadTrustStore resolves the catalogue trust store for one
@@ -452,7 +472,7 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 		ctx = context.Background()
 	}
 	res, started, rawStarted, randFailed := r.baseResult()
-	params, paramNames, paramsHash := effectiveParams(catalogue.ProductionContracts().WithDefaults(commandID, r.cfg.Params))
+	params, paramNames, paramsHash := effectiveParams(r.contracts().WithDefaults(commandID, r.cfg.Params))
 
 	// verified catalogue facts, logged only once cryptographically
 	// verified (rollback exception handled at stage 2).
@@ -673,6 +693,14 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 	if err := auditLog.SetLimits(audit.Config{MaxSizeBytes: polAudit.MaxSizeBytes, MaxFiles: polAudit.MaxFiles}); err != nil {
 		return auditUnavailablePreExecution()
 	}
+	// Phase 4B: long-operation commands are managed-mode only
+	// (admission requires the updates channel and server
+	// opt-in). After the catalogue and policy-load gates, a
+	// standalone invocation refuses operation_channel_unavailable
+	// with no execution and no operation created.
+	if contract, known := r.contracts().Lookup(commandID); known && contract.OperationFamily != "" {
+		return rejected(rejection.CodeOperationChannelUnavailable)
+	}
 	decision, authErr := pol.Authorize(catCmd)
 	if authErr != nil {
 		code := rejection.CodeOf(authErr)
@@ -699,7 +727,7 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 	if err := catalogue.ValidateParameters(catCmd.Parameters, params); err != nil {
 		return rejected(rejection.CodeParametersInvalid)
 	}
-	if contract, _ := catalogue.ProductionContracts().Lookup(catCmd.ID); !pol.GatedFieldsAllowed(contract.GatedFields, params) {
+	if contract, _ := r.contracts().Lookup(catCmd.ID); !pol.GatedFieldsAllowed(contract.GatedFields, params) {
 		return rejected(rejection.CodePolicyDataNotAllowed)
 	}
 	// logs.query only: the effective source must be listed in

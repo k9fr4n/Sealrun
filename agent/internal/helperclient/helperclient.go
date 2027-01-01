@@ -256,6 +256,73 @@ func (c *Client) ApplyUpdate(ctx context.Context, req helperipc.ApplyUpdateReque
 	}, nil
 }
 
+// RegisterOperation sends exactly one framed long-operation
+// request (first registration or idempotent status
+// re-presentation) and reads exactly one framed operation
+// response. It never retries: after an ambiguous outcome the
+// caller records outcome_unknown and never re-emits.
+func (c *Client) RegisterOperation(ctx context.Context, req helperipc.OperationRequest) (helperipc.OperationResult, error) {
+	if c == nil {
+		return helperipc.OperationResult{}, unavailable("client is nil")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if !req.ValidateOperationSchema() {
+		return helperipc.OperationResult{}, unavailable("operation request is not well-formed: refusing to send")
+	}
+	if err := c.checkEndpointShape(); err != nil {
+		return helperipc.OperationResult{}, err
+	}
+	conn, err := c.dial()
+	if err != nil {
+		return helperipc.OperationResult{}, unavailable("cannot connect to helper endpoint")
+	}
+	defer func() { _ = conn.Close() }()
+
+	payload, err := req.Marshal()
+	if err != nil {
+		return helperipc.OperationResult{}, unavailable("cannot encode request")
+	}
+	if err := writeFrameCtx(ctx, conn, payload, c.ioTimeoutOrDefault()); err != nil {
+		return helperipc.OperationResult{}, unavailable("cannot send request frame")
+	}
+	frame, err := readFrameCtx(ctx, conn, c.responseWaitOperation(req))
+	if err != nil {
+		return helperipc.OperationResult{}, unavailable("no usable response frame")
+	}
+	resp, err := helperipc.DecodeOperationResponse(frame)
+	if err != nil {
+		return helperipc.OperationResult{}, unavailable("malformed response frame")
+	}
+	if resp.RequestID != req.RequestID {
+		return helperipc.OperationResult{}, unavailable("response request_id mismatch")
+	}
+	return helperipc.OperationResult{
+		Status:         resp.Status,
+		ReasonCode:     resp.ReasonCode,
+		AuditID:        resp.AuditID,
+		CompletedAt:    resp.CompletedAt,
+		OperationState: resp.OperationState,
+		Phase:          resp.Phase,
+		Percent:        resp.Percent,
+	}, nil
+}
+
+func (c *Client) responseWaitOperation(req helperipc.OperationRequest) time.Duration {
+	if c.ioTimeout > 0 {
+		return c.ioTimeout
+	}
+	wait := time.Until(req.DeadlineAt) + defaultIOTimeout
+	if wait < time.Second {
+		wait = time.Second
+	}
+	if wait > maxCallWindow {
+		wait = maxCallWindow
+	}
+	return wait
+}
+
 func (c *Client) responseWaitApply(req helperipc.ApplyUpdateRequest) time.Duration {
 	if c.ioTimeout > 0 {
 		return c.ioTimeout

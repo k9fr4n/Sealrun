@@ -48,7 +48,16 @@
     },
     "agent_build_number": {"type": "integer", "minimum": 0, "maximum": 999999999},
     "update_outcome": {"type": "string", "enum": ["none", "staged", "held", "installing", "committed", "rolled_back", "failed", "rejected"]},
-    "sent_at": {"type": "string", "format": "date-time"}
+    "sent_at": {"type": "string", "format": "date-time"},
+    "operations": {
+      "type": "object",
+      "required": ["active", "unacked_terminal"],
+      "properties": {
+        "active": {"type": "integer", "minimum": 0, "maximum": 64},
+        "unacked_terminal": {"type": "integer", "minimum": 0, "maximum": 64}
+      },
+      "additionalProperties": false
+    }
   },
   "additionalProperties": false
 }

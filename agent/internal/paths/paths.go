@@ -79,8 +79,12 @@ const (
 	HelperAllowlistFileName = "allowlist.json"
 	HelperAnchorsFileName   = "operator-trust.json"
 	HelperStateFileName     = "state.json"
-	HelperAuditFileName     = "audit.log"
-	HelperSocketFileName    = "helper.sock"
+	// HelperOperationsStateFileName is the helper operations
+	// store file (issue #69) beside state.json in the helper
+	// state directory; the agent has no access to either.
+	HelperOperationsStateFileName = "operations-state.json"
+	HelperAuditFileName           = "audit.log"
+	HelperSocketFileName          = "helper.sock"
 
 	// Revocation file names (phase 3, issue #45 amendments C/D/K).
 	// The agent emergency copy lives beside the other agent

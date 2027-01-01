@@ -339,6 +339,22 @@ supply a fake that records verified jobs. The production poller also
 loads anchors/replay store at managed-loop construction and reports
 load failures on stderr without stopping read-only operation.
 
+**Phase-4B binding-only paths (issue #69 amendments B/F/I).**
+Two replays of an already-verified binding skip step 19, and
+only step 19 (plus, agent-side, the revocation-freshness gate):
+the step-20c redelivery of an admitting long-operation job
+(envelope, anchor validity at now, signature, payload, exact
+binding and static job-window containment are verified; no
+authorisation is consumed and no helper is contacted — every
+fresh job keeps the full steps 14–21 unchanged), and the
+helper's idempotent status re-presentation of a recorded
+operation (lookup by `operation_id` before any temporal check;
+authorisation expiry never blocks a status query that
+authorises no new effect, and never assists a first
+registration). The command-ID grammar widened with them:
+segments are `[a-z][a-z0-9_]*`, so `system.reboot_cancel`
+binds like any other command ID.
+
 Known sibling inconsistency (disclosed, not fixed here): issue #41's
 text says a read-only job carrying an authorisation is `job_invalid`,
 while #39 pins `operator_authorisation_mismatch` (step 13). This issue

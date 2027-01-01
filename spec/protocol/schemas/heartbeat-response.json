@@ -40,7 +40,8 @@
       },
       "additionalProperties": false
     },
-    "events_v1": {"type": "boolean"}
+    "events_v1": {"type": "boolean"},
+    "operations_v1": {"type": "boolean"}
   },
   "additionalProperties": false
 }

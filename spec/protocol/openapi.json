@@ -94,6 +94,60 @@
         }
       }
     },
+    "/v1/operations": {
+      "post": {
+        "operationId": "submitOperationUpdates",
+        "summary": "Long-operation update batch (idempotent by operation_id, seq and payload hash)",
+        "description": "The body is one DSSE envelope signed with the machine identity key, payloadType application/vnd.sealrun.operation-update.v1+json; its payload validates against the OperationUpdatePayload component schema after base64 decoding. Delivery happens only after the operations_v1 heartbeat opt-in.",
+        "security": [
+          {
+            "machineCertificate": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/dsse-envelope.json"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Batch partitioned into accepted, duplicate and rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/operation-ack.json"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed batch or envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/error.json"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Server fault (a 404 pauses delivery until opt-in is re-signalled)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas/error.json"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/renew": {
       "post": {
         "operationId": "renew",
@@ -201,7 +255,8 @@
       "IdentityRotationProof": {"$ref": "./schemas/identity-rotation-proof.json"},
       "TrustBundlePayload": {"$ref": "./schemas/trust-bundle-payload.json"},
       "RevocationListPayload": {"$ref": "./schemas/revocation-list-payload.json"},
-      "RevocationsResponse": {"$ref": "./schemas/revocations-response.json"}
+      "RevocationsResponse": {"$ref": "./schemas/revocations-response.json"},
+      "OperationUpdatePayload": {"$ref": "./schemas/operation-update-payload.json"}
     }
   }
 }

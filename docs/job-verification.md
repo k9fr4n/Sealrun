@@ -141,7 +141,7 @@ non-integer number forms all reject:
 | `protocol_version` | string | exactly `"1"` |
 | `job_id` | string | UUIDv4, lowercase hyphenated |
 | `machine_id` | string | UUIDv4; must equal this machine (step 5) |
-| `command_id` | string | `^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$`, at most 64 chars |
+| `command_id` | string | `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`, at most 64 chars |
 | `parameters` | object | object form only here; schema-checked at step 12, never before signature verification |
 | `issued_at` / `expires_at` | string | RFC 3339 UTC ending `Z`; expires after issued, lifetime at most 3600 s (3600 exactly is valid, 3601 is `job_invalid`) |
 | `nonce` | string | 64 lowercase hex chars |
@@ -181,7 +181,10 @@ do not run.
 | 12 | Parameters satisfy the catalogue schema (`catalogue.ValidateParameters`); canonical digest for sensitive commands | `parameters_invalid` |
 | 13 | Operator-authorisation presence (phase 3): sensitive absent / read-only present | `operator_authorisation_missing` / `operator_authorisation_mismatch` |
 | 14–21 | Operator authorisation verification and reservation (phase 3, see [`docs/operator-authorisation.md`](operator-authorisation.md)) | `operator_authorisation_*` / `trust_anchor_revoked` / `job_state_invalid` |
-| 13 | Hand the verified read-only job to the `Store`; verified sensitive jobs to the next stage (step 21) | store outcomes, not a rejection |
+| 20b | Rate limit with the contract burst (1 for sensitive commands since phase 4B, 5 otherwise), before reservation | `command_rate_limited` |
+| 20c | Long-operation redelivery of an admitting job: binding-only verification (no step-19 temporal re-check, no revocation-freshness gate) returns the stored admission outcome with no second reservation, rate token or operation; differing binding refuses | `job_replay` |
+| 20d–20f | Long-operation gates before reservation: updates-channel opt-in/capacity, maintenance window and policy ceilings, concurrency slot and family lock | `operation_channel_unavailable` / `job_state_invalid`, `maintenance_window_closed` / `policy_sensitive_not_authorised`, `operation_conflict` |
+| 22–24 | Long-operation creation, dispatch intention, helper registration and the admission result envelope | `job_state_invalid`, helper codes |
 
 Ordering rationale: signature before payload semantics (a
 tampered job is `job_signature_invalid` even if the tampering

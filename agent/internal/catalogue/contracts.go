@@ -315,7 +315,7 @@ func clonePointer[T any](p *T) *T {
 
 var productionContracts = mustContracts(systemInfoContract(), serviceRestartContract(),
 	systemResourcesContract(), storageVolumesContract(), networkInterfacesContract(),
-	serviceListContract(), serviceStatusContract(), processListContract(), softwareInventoryContract(), updatesPendingContract(), securityPostureContract())
+	serviceListContract(), serviceStatusContract(), processListContract(), softwareInventoryContract(), updatesPendingContract(), securityPostureContract(), certificatesInventoryContract(), sessionListContract())
 
 // ProductionContracts returns the commands compiled into the agent.
 func ProductionContracts() *Contracts { return productionContracts }

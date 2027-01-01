@@ -3154,6 +3154,616 @@
   }
  ,
   {
+   "name": "format2-certificates-inventory",
+   "accept": true,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "certificates.inventory",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 131072,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "store": {
+         "type": "string",
+         "enum": [
+          "machine",
+          "trust",
+          "system",
+          "all"
+         ]
+        },
+        "expiring_within_days": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 3650
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        },
+        "cursor": {
+         "type": "string",
+         "max_length": 512
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-certificates-inventory-widening-output",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "certificates.inventory",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 131073,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "store": {
+         "type": "string",
+         "enum": [
+          "machine",
+          "trust",
+          "system",
+          "all"
+         ]
+        },
+        "expiring_within_days": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 3650
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        },
+        "cursor": {
+         "type": "string",
+         "max_length": 512
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-certificates-inventory-widening-timeout",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "certificates.inventory",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 31,
+      "max_output_bytes": 131072,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "store": {
+         "type": "string",
+         "enum": [
+          "machine",
+          "trust",
+          "system",
+          "all"
+         ]
+        },
+        "expiring_within_days": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 3650
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        },
+        "cursor": {
+         "type": "string",
+         "max_length": 512
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-certificates-inventory-widening-sensitivity",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "certificates.inventory",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "operational",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 131072,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "store": {
+         "type": "string",
+         "enum": [
+          "machine",
+          "trust",
+          "system",
+          "all"
+         ]
+        },
+        "expiring_within_days": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 3650
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        },
+        "cursor": {
+         "type": "string",
+         "max_length": 512
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-certificates-inventory-widening-risk",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "certificates.inventory",
+      "schema_version": 1,
+      "risk": "operate",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 131072,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "store": {
+         "type": "string",
+         "enum": [
+          "machine",
+          "trust",
+          "system",
+          "all"
+         ]
+        },
+        "expiring_within_days": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 3650
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        },
+        "cursor": {
+         "type": "string",
+         "max_length": 512
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-certificates-inventory-widening-schema",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "certificates.inventory",
+      "schema_version": 2,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "max_output_bytes": 131072,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "store": {
+         "type": "string",
+         "enum": [
+          "machine",
+          "trust",
+          "system",
+          "all"
+         ]
+        },
+        "expiring_within_days": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 3650
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        },
+        "cursor": {
+         "type": "string",
+         "max_length": 512
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format1-certificates-inventory",
+   "accept": false,
+   "payload": {
+    "format_version": 1,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "certificates.inventory",
+      "risk": "read-only",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 30,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "store": {
+         "type": "string",
+         "enum": [
+          "machine",
+          "trust",
+          "system",
+          "all"
+         ]
+        },
+        "expiring_within_days": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 3650
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        },
+        "cursor": {
+         "type": "string",
+         "max_length": 512
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-session-list",
+   "accept": true,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "session.list",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 10,
+      "max_output_bytes": 32768,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_identity": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-session-list-widening-output",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "session.list",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 10,
+      "max_output_bytes": 32769,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_identity": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-session-list-widening-timeout",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "session.list",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 11,
+      "max_output_bytes": 32768,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_identity": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-session-list-widening-sensitivity",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "session.list",
+      "schema_version": 1,
+      "risk": "read-only",
+      "data_sensitivity": "operational",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 10,
+      "max_output_bytes": 32768,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_identity": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-session-list-widening-risk",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "session.list",
+      "schema_version": 1,
+      "risk": "operate",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 10,
+      "max_output_bytes": 32768,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_identity": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format2-session-list-widening-schema",
+   "accept": false,
+   "payload": {
+    "format_version": 2,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "session.list",
+      "schema_version": 2,
+      "risk": "read-only",
+      "data_sensitivity": "sensitive-data",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 10,
+      "max_output_bytes": 32768,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_identity": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
+   "name": "format1-session-list",
+   "accept": false,
+   "payload": {
+    "format_version": 1,
+    "version": 8,
+    "issued_at": "2026-12-30T09:00:00Z",
+    "commands": [
+     {
+      "id": "session.list",
+      "risk": "read-only",
+      "platforms": [
+       "linux",
+       "windows"
+      ],
+      "max_timeout_seconds": 10,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "include_identity": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "additional_properties": false
+      }
+     }
+    ]
+   }
+  }
+ ,
+  {
    "name": "format1-security-posture",
    "accept": false,
    "payload": {

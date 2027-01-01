@@ -150,7 +150,7 @@ format 2, policy version 2, heartbeat capabilities, common result
 envelope and ceilings) are frozen, and the first inventory commands
 build on them.
 
-Eleven commands exist today:
+Thirteen commands exist today:
 
 | Command | Kind | What it does |
 |---|---|---|
@@ -165,6 +165,8 @@ Eleven commands exist today:
 | `software.inventory` | Read-only | Lists machine-wide registered software (both Windows registry views; installed dpkg packages on Linux) deduplicated and paginated. Sensitive-data classification: refused by default policies, install paths need a separate local opt-in, and RPM databases are reported unavailable rather than read without a standard-library reader. No uninstall commands, product codes, subkey names or maintainer addresses are read. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 | `updates.pending` | Read-only | Reports updates the machine already knows are pending (offline Windows Update search; apt candidates strictly newer than dpkg-installed versions by Debian comparison), with category/severity, cache age and reboot state. Operational classification with no gated fields; dnf is honestly unavailable (no standard-library rpmdb reader) and apt pending means cache-state pending, not installability. Nothing is refreshed, downloaded or installed. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 | `security.posture` | Read-only | Reports seven protection checks (firewall, realtime, antivirus, disk encryption, Secure Boot, TPM, pending reboot) plus a local administrator count, each mapped only from stated native evidence with `unknown` preferred over false certainty. Sensitive-data classification: refused by default policies; product strings are suppressible per job. No rule, name, key or identifier is ever read into the result. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
+| `certificates.inventory` | Read-only | Lists certificates from the machine, trust and system stores (Linux: trust bundle and system directory, with the machine store reported not supported; Windows: the three LocalMachine stores) with fingerprint, subject, issuer, serial, validity window, extended-key-usage mapping and private-key presence, ordered soonest-expiring first and paginated. Sensitive-data classification: refused by default policies. The agent's own identity certificate is silently excluded and key material is never read; on Linux private-key presence is honestly reported unavailable. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
+| `session.list` | Read-only | Lists signed-in sessions with kind, state and start time, plus total/active/locked/disconnected/remote counts (Linux: logind session files with a utmp fallback; Windows: Terminal Services enumeration). Sensitive-data classification: refused by default policies, and user identity needs a separate local policy opt-in on top of the request and is never read without it. No session is created, locked or ended, and source addresses and client names are never queried. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 
 Packaging exists for both platforms: Linux `.deb`, `.rpm` and
 tarball artefacts (amd64/arm64) with systemd units and a narrow
@@ -336,6 +338,7 @@ process never restarts a service itself.
 - [`docs/operator-authorisation.md`](docs/operator-authorisation.md) — operator authorisations: DSSE format, binding to machine/job/parameters, replay store and the closed reason-code registry.
 - [`docs/privileged-helper.md`](docs/privileged-helper.md) — the `sealrun-helper` binary, typed IPC, peer authentication and independent re-verification.
 - [`docs/sensitive-commands.md`](docs/sensitive-commands.md) — `service.restart` end to end: the four cumulative conditions, both allowlists and crash semantics.
+- [`docs/certificates-sessions.md`](docs/certificates-sessions.md) — `certificates.inventory` and `session.list`: store/session evidence, identity exclusion and opt-in, mappings and bounds.
 - [`docs/linux-packaging.md`](docs/linux-packaging.md) — `.deb` / `.rpm` / tarball packaging, systemd units, accounts, permissions and the polkit rule.
 - [`docs/windows-packaging.md`](docs/windows-packaging.md) — unsigned MSI packaging, services, ACLs and upgrade/uninstall semantics.
 - [`docs/key-rotation.md`](docs/key-rotation.md) — certificate renewal and trust-anchor rotation.

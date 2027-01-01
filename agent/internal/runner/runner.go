@@ -44,6 +44,7 @@ import (
 	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
 	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
 	"github.com/k9fr4n/sealrun/agent/internal/commands"
+	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
 	"github.com/k9fr4n/sealrun/agent/internal/identity"
 	"github.com/k9fr4n/sealrun/agent/internal/paths"
 	"github.com/k9fr4n/sealrun/agent/internal/policy"
@@ -714,6 +715,10 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 	sem := r.semaphore(limits.MaxParallelJobs)
 	execCtx, cancel := context.WithTimeout(ctx, effective)
 	defer cancel()
+	// Carry the effective output ceiling (the same value
+	// the Stage 10 check applies) so a command can budget
+	// its result to a tighter catalogue/policy cap.
+	execCtx = datacontract.WithOutputCap(execCtx, pol.EffectiveOutputCap(catCmd))
 	select {
 	case sem <- struct{}{}:
 		defer func() { <-sem }()

@@ -69,6 +69,16 @@ func TestAgentBinaryPurity(t *testing.T) {
 		"BeginInstall",
 		"AcceptEula",
 		"CopyFromCache",
+		// Key-access and session-token entry points are
+		// forbidden in every agent package: certificates
+		// are inventoried by metadata and a size-only
+		// property probe, sessions by enumeration only.
+		"CryptAcquireCertificatePrivateKey",
+		"NCryptExportKey",
+		"PFXExport",
+		"WTSQueryUserToken",
+		"CertExportCertificate",
+		"CryptExportKey",
 	}
 	// Read-only inventory tokens are allowed only inside the
 	// serviceinventory package: the pinned system-bus socket,
@@ -83,6 +93,8 @@ func TestAgentBinaryPurity(t *testing.T) {
 		"oleaut32",
 		"netapi32.dll",
 		"tbs.dll",
+		"crypt32.dll",
+		"wtsapi32.dll",
 	}
 	for len(queue) > 0 {
 		path := queue[0]
@@ -169,6 +181,15 @@ func TestAgentBinaryPurity(t *testing.T) {
 					tokenText == "netapi32.dll" || tokenText == "tbs.dll") && rel == "agent/internal/commands/securityposture" {
 					continue
 				}
+				// The certificates and session inventories
+				// bind their store/session libraries for
+				// read-only queries only.
+				if tokenText == "crypt32.dll" && rel == "agent/internal/commands/certificatesinventory" {
+					continue
+				}
+				if tokenText == "wtsapi32.dll" && rel == "agent/internal/commands/sessionlist" {
+					continue
+				}
 				if rel != "agent/internal/commands/serviceinventory" {
 					t.Errorf("%s/%s contains read-only inventory token %q outside the serviceinventory package", rel, name, tokenText)
 				}
@@ -184,7 +205,9 @@ func TestAgentBinaryPurity(t *testing.T) {
 		purityModulePrefix + "agent/internal/commands/processlist",
 		purityModulePrefix + "agent/internal/commands/serviceinventory",
 		purityModulePrefix + "agent/internal/commands/softwareinventory",
+		purityModulePrefix + "agent/internal/commands/certificatesinventory",
 		purityModulePrefix + "agent/internal/commands/securityposture",
+		purityModulePrefix + "agent/internal/commands/sessionlist",
 		purityModulePrefix + "agent/internal/commands/updatespending",
 		purityModulePrefix + "agent/internal/servicerestart",
 		purityModulePrefix + "agent/internal/helperclient",

@@ -440,7 +440,7 @@ func TestManagedLoopTransmitsAcknowledgedResult(t *testing.T) {
 		Stderr:    env.stderr,
 	}
 	counting := env.fake
-	register := func(reg *commands.Registry) error {
+	register := func(_ string, reg *commands.Registry) error {
 		return reg.Register(counting)
 	}
 	built, err := buildManagedLoop(deps, pre, register)

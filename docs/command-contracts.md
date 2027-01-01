@@ -4,11 +4,14 @@ The contracts every phase 4A command consumes. The binary implements
 `system.info`, `service.restart`, and the inventory commands
 `system.resources`, `storage.volumes`, `network.interfaces`,
 `service.list`, `service.status`, `process.list`,
-`software.inventory`, `updates.pending` and
-`security.posture`; no
+`software.inventory`, `updates.pending`, `security.posture`,
+`certificates.inventory` and
+`session.list`; no
 `operate` command exists outside test code. The
 [security posture](security-posture.md) command documents
-its per-platform evidence in its own page.
+its per-platform evidence in its own page, as do the
+[certificates and sessions](certificates-sessions.md)
+commands.
 
 ## Three independent gates
 
@@ -37,8 +40,10 @@ and authorises nothing.
 | `software.inventory` | 1 | `read-only` | `sensitive-data` | none | 60 s | 256 KiB | 300 s |
 | `updates.pending` | 1 | `read-only` | `operational` | none | 60 s | 256 KiB | 300 s |
 | `security.posture` | 1 | `read-only` | `sensitive-data` | none | 30 s | 64 KiB | 300 s |
+| `certificates.inventory` | 1 | `read-only` | `sensitive-data` | none | 30 s | 128 KiB | 300 s |
+| `session.list` | 1 | `read-only` | `sensitive-data` | none | 10 s | 32 KiB | 30 s |
 
-All eleven run on Linux and Windows. Dispatch of `service.restart` stays
+All thirteen run on Linux and Windows. Dispatch of `service.restart` stays
 additionally bounded by the helper IPC deadline. The registry is
 compiled in and immutable.
 
@@ -125,9 +130,11 @@ existing capabilities are kept, plus `platform.linux` or
 on the running platform — including `command.system.resources.v1`,
 `command.storage.volumes.v1`, `command.network.interfaces.v1`,
 `command.service.list.v1`, `command.service.status.v1`,
-`command.process.list.v1`, `command.software.inventory.v1`
-and `command.updates.pending.v1` and
-`command.security.posture.v1` on
+`command.process.list.v1`, `command.software.inventory.v1`,
+`command.updates.pending.v1`,
+`command.security.posture.v1`,
+`command.certificates.inventory.v1` and
+`command.session.list.v1` on
 both platforms. The software capability claims no RPM
 coverage and the updates capability claims no dnf
 coverage; coverage is reported per result through the
@@ -1245,6 +1252,52 @@ administrator count from `/etc/passwd` plus
 counting. No rule, key, name, SID, UID, PCR or exclusion
 value is ever returned, logged or audited.
 
+### `certificates.inventory` and `session.list`
+
+Two sensitive-data inventories with no pagination on
+`session.list` and cursor pagination on
+`certificates.inventory`; full per-platform evidence,
+mappings and bounds are documented in
+[`docs/certificates-sessions.md`](certificates-sessions.md).
+Both are refused under the default `operational` ceiling
+before anything is collected, and by a version 1 policy.
+
+`certificates.inventory` parameters are exactly `store`
+(`machine` default, `trust`, `system`, `all`),
+`expiring_within_days` (optional, presence-aware, 0..3650;
+`0` means expired or expiring now only, boundary inclusive),
+`limit` (1..500, default 100) and `cursor` (at most 512
+characters, bound to store and expiry filter and validated
+before any store is read; `null` is `parameters_invalid`).
+Items carry exactly the nine pinned fields with
+fingerprint ordering (`not_after`, fingerprint, store rank),
+and the machine's own active identity certificate is silently
+excluded before filtering, counting and pagination — a
+resolution failure there fails closed with `items: null`
+rather than emitting an unexcluded list.
+
+`session.list` has exactly one parameter,
+`include_identity` (boolean, default `false`), gated by the
+`allow_session_identity` policy opt-in: a request without the
+opt-in refuses the whole job at the gated-field step before
+any session evidence is read, and identity is never read when
+not requested. The result is the envelope plus `summary`
+(`total`, `active`, `locked`, `disconnected`, `remote`) and
+`items` of exactly five fields, capped at 500 in start-time
+order with the summary counted over the full pre-cap set.
+The marshalled result is byte-budgeted to the effective
+output ceiling (the tightest of policy, catalogue and the
+32768-byte registry cap) by dropping tail items with a
+`truncated` entry — preserving the order prefix and the
+full-set summary — and is wholesale `output_too_large`
+only when even the empty result exceeds the ceiling.
+Timeout behaviour mirrors `security.posture`: an internal
+deadline with render reserve and collected evidence
+preserved as a partial; a source-known zero-read result
+renders the all-null partial while the parent deadline is
+live, and wholesale `execution_timeout` happens only on
+parent expiry. The merged audit schema is unchanged.
+
 ### Platform sources and matrix
 
 | Topic | Linux | Windows |
@@ -1265,6 +1318,8 @@ value is ever returned, logged or audited.
 | Service enumeration (`service.list` / `service.status`) | System bus `/run/dbus/system_bus_socket` (AUTH EXTERNAL, Hello), standard-library D-Bus wire client with a 16 MiB message cap enforced before allocation. List calls `Manager.ListUnits` + `Manager.ListUnitFiles` joined on the bare `.service` name (descriptions parsed and discarded); status calls `Manager.GetUnit` then `Properties.Get` for `ActiveState`, `SubState`, `UnitFileState`, `MainPID`, `ExecMainStatus`, `ActiveEnterTimestamp`, `InactiveEnterTimestamp` only. No other method is ever called | SCM opened with `SC_MANAGER_CONNECT \| SC_MANAGER_ENUMERATE_SERVICE` only; `EnumServicesStatusEx` restricted to `SERVICE_WIN32` + `SERVICE_STATE_ALL` with a buffer grown under a 4 MiB ceiling (buffer treated as untrusted: counts and pointers bounds-checked, display names validated for position and discarded). Each service is opened with `SERVICE_QUERY_STATUS \| SERVICE_QUERY_CONFIG` only, read via `QueryServiceStatusEx` + `QueryServiceConfig` plus a best-effort `QueryServiceConfig2` delayed-auto-start query; handles closed on every path, deadline checked between services. No start/stop/configure access is ever requested |
 | Service coverage limits | `.service` units only; at most 10000 collected entries | `SERVICE_WIN32` only (no drivers in schema 1); at most 10000 collected entries; `state_since` always `null`/`not_supported` |
 | Security posture (`security.posture`) | Bounded reads of enumerated files only: `/etc/ufw/ufw.conf` (firewalld has no file evidence — D‑Bus only — and kernel module presence is not consulted), `/proc/mounts` + `/etc/crypttab`, the SecureBoot efivariable under `/sys/firmware/efi/efivars`, `/sys/class/tpm/*/device/tpm_version`, `/var/run/reboot-required` + `/run/reboot-required`, and `/etc/passwd` + `/etc/group` for the UID‑0/sudo/wheel count (names discarded after counting). Realtime is `not_applicable`; antivirus is `unknown`/`not_supported` — absence is never proof of absence | Firewall policy COM (`HNetCfg.FwPolicy2`, current profiles only), Security Center product-list COM (antivirus: state + signature status; no version property and only a display-string state timestamp, so version/age stay null; realtime from the same products), BitLocker always `unknown` (no non-WMI stdlib route), Secure Boot from `GetFirmwareType` + the `UEFISecureBootEnabled` registry DWORD, TPM from `Tbsi_GetDeviceInfo`, reboot from the three enumerated registry checks, Administrators count from `NetLocalGroupGetMembers` (group resolved by well-known SID) with names/SIDs discarded in memory. All COM on one locked thread with deterministic release |
+| Certificates (`certificates.inventory`) | `trust`: first existing of `/etc/ssl/certs/ca-certificates.crt`, `/etc/pki/tls/certs/ca-bundle.crt` (PEM `CERTIFICATE` blocks only; other blocks ignored and never retained, malformed certificate blocks invalid-and-skipped, a bundle with no certificate blocks is invalid evidence). `system`: the bundle's paired directory (else first existing readable candidate directory), regular `.pem`/`.crt` files only with symlink containment inside the resolved directory, each file PEM-or-DER. `machine` is `not_supported` (`items: null` alone; an entry alongside the other stores under `all`). Bounds: bundle 8 MiB/10000 blocks, 2000 files, 1 MiB per file, 32 MiB total, 256 KiB per DER; `private_key_present` is `null`/`not_supported` whenever any item is returned. The agent's active identity certificate is silently excluded in every store; the previous generation is not | LocalMachine stores `MY` (machine), `ROOT` (trust) and `CA` (system) opened read-only through CryptoAPI; DER copied under the 256 KiB bound with contexts freed. Key presence is a size-only property probe using the errno captured from the probe call itself (present → `true`, documented not-found → `false`, access denied → `null` with `permission_denied`, any other error → `null` with `source_unavailable`); no key is opened, used or exported and no provider/container name is read. Store-open failures degrade per store (`permission_denied` for access denied) |
+| Sessions (`session.list`) | Logind state files under `/run/systemd/sessions` when that directory exists (empty or unreadable included — never a utmp fallback then); only `UID`, `TYPE`, `CLASS`, `STATE`, `ACTIVE`, `SEAT`, `TTY`, `REMOTE`, `REALTIME` consumed, start time from `REALTIME` microseconds only, identity by UID through `/etc/passwd` only when opted in (the `USER` value is never used). Absent directory: utmp fallback `/var/run/utmp` then `/run/utmp` (384-byte `USER_PROCESS` records; user field never decoded into a retained value, host content never emitted), else all-null `not_supported`. Bounds: 10000 files, 64 KiB per file, 8192 bytes per line, 4 MiB utmp, 1 MiB passwd | Terminal Services level-0 enumeration plus per-session queries for logon time (always), client protocol type (kind), session-info-ex lock flags (lock state; unreadable is `unknown`, never assumed unlocked) and — only under the `allow_session_identity` double opt-in — user/domain names. Session name never emitted; client address/name and program classes never queried; every buffer freed. Enumeration failure is all-null (`permission_denied` for access denied) |
 | Pending updates (`updates.pending`) | `/var/lib/dpkg/status` (installed `Package`/`Version`/`Architecture` retained) compared in-process against `/var/lib/apt/lists/*_Packages[.gz]` candidates (JSON-free bounded streaming, gzip via stdlib, ≤64 files / ≤16 MiB compressed each / ≤64 MiB expanded total, symlink-contained, security pockets by `-security` suite segment) with full Debian version comparison; `cache_updated_at` is the newest mtime among lists files parsed to completion. dnf is claim-none: stat-only evidence (`/var/cache/dnf`, `/var/lib/rpm`) selects `source: "dnf"` with `items: null`/`source_unavailable` because the rpmdb formats have no stdlib reader. Reboot marker stat'ed at `/var/run/reboot-required` and `/run/reboot-required` | Windows Update Agent COM in-proc session (`Microsoft.Update.Session`), searcher put **offline** (`Online=false`) before the fixed `(IsInstalled=0 and IsHidden=0)` search; per update only identity (`guid:revision`), title (when requested), MSRC severity, category IDs/names, last-deployment-change time and installation reboot behavior are read, every object released on one locked thread. No download/install/EULA/hide/refresh call exists. Reboot state from the three enumerated `KEY_READ` registry checks (CBS `RebootPending`, WindowsUpdate `RebootRequired`, `PendingFileRenameOperations`). No last-search-time accessor exists, so `cache_updated_at` is `null` with an entry |
 | Software enumeration (`software.inventory`) | `/var/lib/dpkg/status` only, streamed read-only under a 64 MiB cap; only `Package`/`Status`/`Version`/`Architecture` retained (case-insensitive names), only `install ok installed` reported; malformed paragraphs skipped with resync at the next blank line; at most 20000 items. RPM database directories are stat'ed for existence only (`/var/lib/rpm`, `/usr/lib/sysimage/rpm`) and never read — no stdlib BDB/SQLite reader exists, so RPM reports `source_unavailable` per the pinned rule | `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall` in the 64-bit and 32-bit views (`KEY_READ` + view flag only; 386 builds read the native view once), at most 10000 subkeys per view; queries only `DisplayName`, `Publisher`, `DisplayVersion`, `InstallDate`, `SystemComponent` (+ `InstallLocation` only when paths are requested and opted in) under an 8192-byte retained cap; architecture derived from the view and the agent binary architecture. No other key or value is ever queried; subkey names order the walk and are never emitted |
 | Process enumeration (`process.list`) | Numeric `/proc` entries; per process `stat` (identity, state, CPU ticks, start ticks) + `status` (`VmRSS`, `VmSize`, effective `Uid`) only, plus `cmdline` (8192-byte cap) only when requested and opted in; `/proc/stat` `btime` once; `/etc/passwd` (4 MiB, once) only when owners are requested and opted in. Tick-derived fields degrade `not_supported` (no pure-stdlib tick rate; see the command section) | Toolhelp32 snapshot (`TH32CS_SNAPPROCESS`, pid/parent/base name), then per process `PROCESS_QUERY_LIMITED_INFORMATION` only: `GetProcessTimes`, `GetProcessMemoryInfo` (working set), native VM-counters query (virtual size), token + `LookupAccountSid` only when owners are requested and opted in, native command-line query class (8192-byte cap; `not_supported` where unavailable) only when requested and opted in. No broader access mask, no target-memory read, no privilege |
@@ -1548,6 +1603,60 @@ data:
   max_sensitivity: sensitive-data   # required: the default operational refuses this command
 ```
 
+```json
+{
+  "id": "certificates.inventory",
+  "schema_version": 1,
+  "risk": "read-only",
+  "data_sensitivity": "sensitive-data",
+  "platforms": ["linux", "windows"],
+  "max_timeout_seconds": 30,
+  "max_output_bytes": 131072,
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "store": {"type": "string", "enum": ["machine", "trust", "system", "all"]},
+      "expiring_within_days": {"type": "integer", "minimum": 0, "maximum": 3650},
+      "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+      "cursor": {"type": "string", "max_length": 512}
+    },
+    "required": [],
+    "additional_properties": false
+  }
+}
+```
+
+```json
+{
+  "id": "session.list",
+  "schema_version": 1,
+  "risk": "read-only",
+  "data_sensitivity": "sensitive-data",
+  "platforms": ["linux", "windows"],
+  "max_timeout_seconds": 10,
+  "max_output_bytes": 32768,
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "include_identity": {"type": "boolean"}
+    },
+    "required": [],
+    "additional_properties": false
+  }
+}
+```
+
+```yaml
+version: 2
+mode: read-only
+allowed_commands:
+  - certificates.inventory
+  - session.list
+data:
+  max_sensitivity: sensitive-data   # required: the default operational refuses these commands
+  allow_session_identity: false     # set true only if session.list identity is wanted
+```
+
 A catalogue may only tighten these declarations (smaller timeout or
 output cap, fewer platforms); anything wider is `catalogue_invalid`.
 Conformance vectors are in
@@ -1555,7 +1664,9 @@ Conformance vectors are in
 `volumes-vectors.json`, `interfaces-vectors.json`, plus the
 catalogue, policy, pipeline and capability vectors — including the
 `service.list` / `service.status` catalogue and capability vectors,
-plus the `process.list` catalogue and capability vectors).
+plus the `process.list` catalogue and capability vectors,
+plus the `certificates.inventory` and `session.list`
+catalogue and capability vectors).
 
 ## Compatibility and rollout order
 

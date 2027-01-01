@@ -664,6 +664,19 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 		return r
 	}
+	// logs.query only: the effective source must be an exact
+	// member of logs.allowed_sources, decided before any log
+	// source is touched. This gate and the gated-field check
+	// above refuse with the same code, so their relative order
+	// is not observable.
+	if payload.CommandID == catalogue.LogsQueryCommandID {
+		source, ok := logsQuerySource(payload.Parameters)
+		if !ok || !pol.LogSourceAllowed(source) {
+			r := reject(rejection.CodePolicyDataNotAllowed, 12)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
+		}
+	}
 	// service.restart only, after schema validation and the
 	// canonical digest, before any authorisation presence
 	// check: the local veto still precedes operator
@@ -877,6 +890,25 @@ func serviceRestartName(raw json.RawMessage) (string, bool) {
 		return "", false
 	}
 	return name, true
+}
+
+// logsQuerySource extracts the effective source from a
+// schema-validated, defaults-applied logs.query parameter
+// object. Any extraction failure fails closed at the caller.
+func logsQuerySource(raw json.RawMessage) (string, bool) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return "", false
+	}
+	field, present := obj["source"]
+	if !present {
+		return "", false
+	}
+	var source string
+	if err := json.Unmarshal(field, &source); err != nil {
+		return "", false
+	}
+	return source, true
 }
 
 func platformSupported(goos string, cmd catalogue.Command) bool {

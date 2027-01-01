@@ -702,6 +702,11 @@ func (r *Runner) Run(ctx context.Context, commandID string) Result {
 	if contract, _ := catalogue.ProductionContracts().Lookup(catCmd.ID); !pol.GatedFieldsAllowed(contract.GatedFields, params) {
 		return rejected(rejection.CodePolicyDataNotAllowed)
 	}
+	// logs.query only: the effective source must be listed in
+	// logs.allowed_sources before any log source is touched.
+	if catCmd.ID == catalogue.LogsQueryCommandID && !logsSourceAllowed(pol, params) {
+		return rejected(rejection.CodePolicyDataNotAllowed)
+	}
 
 	// Stage 8: effective timeout (min of catalogue and policy maxima,
 	// from the policy package — never recomputed here). The context is

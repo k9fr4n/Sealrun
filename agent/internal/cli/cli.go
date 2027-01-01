@@ -32,6 +32,7 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/certificatesinventory"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands/logsquery"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/networkinterfaces"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/processlist"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/securityposture"
@@ -235,6 +236,9 @@ func registerCommands(stateDir string, reg *commands.Registry) error {
 		return err
 	}
 	if err := reg.Register(sessionlist.New()); err != nil {
+		return err
+	}
+	if err := reg.Register(logsquery.New()); err != nil {
 		return err
 	}
 	return reg.Register(servicerestart.New())

@@ -95,6 +95,7 @@ func TestAgentBinaryPurity(t *testing.T) {
 		"tbs.dll",
 		"crypt32.dll",
 		"wtsapi32.dll",
+		"wevtapi.dll",
 	}
 	for len(queue) > 0 {
 		path := queue[0]
@@ -190,6 +191,11 @@ func TestAgentBinaryPurity(t *testing.T) {
 				if tokenText == "wtsapi32.dll" && rel == "agent/internal/commands/sessionlist" {
 					continue
 				}
+				// The log query binds the Event Log library
+				// for read-only queries only.
+				if tokenText == "wevtapi.dll" && rel == "agent/internal/commands/logsquery" {
+					continue
+				}
 				if rel != "agent/internal/commands/serviceinventory" {
 					t.Errorf("%s/%s contains read-only inventory token %q outside the serviceinventory package", rel, name, tokenText)
 				}
@@ -208,6 +214,7 @@ func TestAgentBinaryPurity(t *testing.T) {
 		purityModulePrefix + "agent/internal/commands/certificatesinventory",
 		purityModulePrefix + "agent/internal/commands/securityposture",
 		purityModulePrefix + "agent/internal/commands/sessionlist",
+		purityModulePrefix + "agent/internal/commands/logsquery",
 		purityModulePrefix + "agent/internal/commands/updatespending",
 		purityModulePrefix + "agent/internal/servicerestart",
 		purityModulePrefix + "agent/internal/helperclient",

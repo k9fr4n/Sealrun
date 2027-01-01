@@ -44,7 +44,7 @@ func decodeCommands(t *testing.T, format int, commands ...map[string]any) (*Cata
 
 func TestProductionContractsExact(t *testing.T) {
 	contracts := ProductionContracts()
-	if got := contracts.IDs(); !reflect.DeepEqual(got, []string{"certificates.inventory", "network.interfaces", "process.list", "security.posture", "service.list", "service.restart", "service.status", "session.list", "software.inventory", "storage.volumes", "system.info", "system.resources", "updates.pending"}) {
+	if got := contracts.IDs(); !reflect.DeepEqual(got, []string{"certificates.inventory", "logs.query", "network.interfaces", "process.list", "security.posture", "service.list", "service.restart", "service.status", "session.list", "software.inventory", "storage.volumes", "system.info", "system.resources", "updates.pending"}) {
 		t.Fatalf("IDs = %v", got)
 	}
 	for _, tc := range []struct {
@@ -64,6 +64,7 @@ func TestProductionContractsExact(t *testing.T) {
 		{"security.posture", RiskReadOnly, SensitivitySensitiveData, "", 30, 65536, 300},
 		{"certificates.inventory", RiskReadOnly, SensitivitySensitiveData, "", 30, 131072, 300},
 		{"session.list", RiskReadOnly, SensitivitySensitiveData, "", 10, 32768, 30},
+		{"logs.query", RiskReadOnly, SensitivitySensitiveData, "", 30, 131072, 30},
 	} {
 		c, ok := contracts.Lookup(tc.id)
 		if !ok || c.SchemaVersion != 1 || c.Risk != tc.risk || c.DataSensitivity != tc.data ||
@@ -165,6 +166,12 @@ func TestGatedFieldValidation(t *testing.T) {
 	certs, ok := ProductionContracts().Lookup(CertificatesInventoryCommandID)
 	if !ok || certs.DataSensitivity != SensitivitySensitiveData || len(certs.GatedFields) != 0 {
 		t.Errorf("certificates contract = %+v, want sensitive-data with no gated fields", certs)
+	}
+	logs, ok := ProductionContracts().Lookup(LogsQueryCommandID)
+	if !ok || logs.DataSensitivity != SensitivitySensitiveData || len(logs.GatedFields) != 1 ||
+		logs.GatedFields[0].Parameter != "include_message" || logs.GatedFields[0].OptIn != "allow_log_messages" ||
+		logs.GatedFields[0].Sensitivity != SensitivitySensitiveData {
+		t.Errorf("logs gates = %+v, want the pinned double opt-in on include_message", logs.GatedFields)
 	}
 	sessions, ok := ProductionContracts().Lookup(SessionListCommandID)
 	if !ok || sessions.DataSensitivity != SensitivitySensitiveData || len(sessions.GatedFields) != 1 ||

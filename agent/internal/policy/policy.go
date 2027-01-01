@@ -905,6 +905,15 @@ func (p *Policy) LogSources() []string {
 	return slices.Clone(p.logSources)
 }
 
+// LogSourceAllowed reports whether source is an exact member of
+// logs.allowed_sources (the logs.query source gate).
+func (p *Policy) LogSourceAllowed(source string) bool {
+	if p == nil {
+		return false
+	}
+	return slices.Contains(p.logSources, source)
+}
+
 // CheckTypes returns a copy of checks.allowed_types.
 func (p *Policy) CheckTypes() []string {
 	if p == nil {

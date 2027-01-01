@@ -26,6 +26,10 @@
      "linux",
      "windows"
     ],
+    "logs.query": [
+     "linux",
+     "windows"
+    ],
     "network.interfaces": [
      "linux",
      "windows"
@@ -62,6 +66,7 @@
    "capabilities": [
     "arch.amd64",
     "command.certificates.inventory.v1",
+    "command.logs.query.v1",
     "command.network.interfaces.v1",
     "command.process.list.v1",
     "command.security.posture.v1",
@@ -107,6 +112,10 @@
      "linux",
      "windows"
     ],
+    "logs.query": [
+     "linux",
+     "windows"
+    ],
     "network.interfaces": [
      "linux",
      "windows"
@@ -143,6 +152,7 @@
    "capabilities": [
     "arch.arm64",
     "command.certificates.inventory.v1",
+    "command.logs.query.v1",
     "command.network.interfaces.v1",
     "command.process.list.v1",
     "command.security.posture.v1",

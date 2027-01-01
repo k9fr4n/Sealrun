@@ -16,6 +16,7 @@ const (
 	SecurityPostureCommandID       = "security.posture"
 	CertificatesInventoryCommandID = "certificates.inventory"
 	SessionListCommandID           = "session.list"
+	LogsQueryCommandID             = "logs.query"
 )
 
 func systemResourcesContract() Contract {
@@ -320,6 +321,58 @@ func sessionListContract() Contract {
 		},
 		Defaults: map[string]json.RawMessage{
 			"include_identity": json.RawMessage(`false`),
+		},
+	}
+}
+
+func logsQueryContract() Contract {
+	windowMin, windowMax := 60.0, 86400.0
+	limitMin, limitMax := 1.0, 200.0
+	maxCursorLength := 512
+	return Contract{
+		ID:                  LogsQueryCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskReadOnly,
+		DataSensitivity:     SensitivitySensitiveData,
+		Platforms:           []string{"linux", "windows"},
+		TimeoutCapSeconds:   30,
+		OutputCapBytes:      131072,
+		RateIntervalSeconds: 30,
+		Parameters: Schema{
+			Type: "object",
+			Properties: map[string]Property{
+				"source": {Type: "string", Enum: []json.RawMessage{
+					json.RawMessage(`"system"`), json.RawMessage(`"security"`),
+					json.RawMessage(`"application"`), json.RawMessage(`"auth"`),
+					json.RawMessage(`"journal"`),
+				}},
+				"window_seconds": {Type: "integer", Minimum: &windowMin, Maximum: &windowMax},
+				"min_level": {Type: "string", Enum: []json.RawMessage{
+					json.RawMessage(`"debug"`), json.RawMessage(`"info"`),
+					json.RawMessage(`"warning"`), json.RawMessage(`"error"`),
+					json.RawMessage(`"critical"`),
+				}},
+				"limit":           {Type: "integer", Minimum: &limitMin, Maximum: &limitMax},
+				"cursor":          {Type: "string", MaxLength: &maxCursorLength},
+				"include_message": {Type: "boolean"},
+			},
+			Required: []string{},
+		},
+		// Message text needs both local opt-ins: the boolean
+		// allow_log_messages and the sensitive-data ceiling
+		// (the command itself is already sensitive-data, so
+		// the conjunction keeps the opt-in explicit if the
+		// command is ever reclassified).
+		GatedFields: []GatedField{
+			{Parameter: "include_message", OptIn: "allow_log_messages", Sensitivity: SensitivitySensitiveData},
+		},
+		Defaults: map[string]json.RawMessage{
+			"source":          json.RawMessage(`"system"`),
+			"window_seconds":  json.RawMessage(`3600`),
+			"min_level":       json.RawMessage(`"warning"`),
+			"limit":           json.RawMessage(`100`),
+			"cursor":          json.RawMessage(`""`),
+			"include_message": json.RawMessage(`false`),
 		},
 	}
 }

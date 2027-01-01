@@ -150,7 +150,7 @@ format 2, policy version 2, heartbeat capabilities, common result
 envelope and ceilings) are frozen, and the first inventory commands
 build on them.
 
-Thirteen commands exist today:
+Fourteen commands exist today:
 
 | Command | Kind | What it does |
 |---|---|---|
@@ -167,6 +167,7 @@ Thirteen commands exist today:
 | `security.posture` | Read-only | Reports seven protection checks (firewall, realtime, antivirus, disk encryption, Secure Boot, TPM, pending reboot) plus a local administrator count, each mapped only from stated native evidence with `unknown` preferred over false certainty. Sensitive-data classification: refused by default policies; product strings are suppressible per job. No rule, name, key or identifier is ever read into the result. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 | `certificates.inventory` | Read-only | Lists certificates from the machine, trust and system stores (Linux: trust bundle and system directory, with the machine store reported not supported; Windows: the three LocalMachine stores) with fingerprint, subject, issuer, serial, validity window, extended-key-usage mapping and private-key presence, ordered soonest-expiring first and paginated. Sensitive-data classification: refused by default policies. The agent's own identity certificate is silently excluded and key material is never read; on Linux private-key presence is honestly reported unavailable. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 | `session.list` | Read-only | Lists signed-in sessions with kind, state and start time, plus total/active/locked/disconnected/remote counts (Linux: logind session files with a utmp fallback; Windows: Terminal Services enumeration). Sensitive-data classification: refused by default policies, and user identity needs a separate local policy opt-in on top of the request and is never read without it. No session is created, locked or ended, and source addresses and client names are never queried. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
+| `logs.query` | Read-only | Returns one bounded, paginated page of log metadata (timestamp, level, event ID, provider) from enumerated OS sources only (Windows Event Log channels; Linux syslog/auth file tails), under a local source allowlist. Sensitive-data classification: refused by default policies, and message text needs a second local opt-in on top of the request — with no redaction promised or performed. The journal is not read in version 1 and unreadable sources degrade to honest partials, never elevation. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 
 Packaging exists for both platforms: Linux `.deb`, `.rpm` and
 tarball artefacts (amd64/arm64) with systemd units and a narrow
@@ -339,6 +340,7 @@ process never restarts a service itself.
 - [`docs/privileged-helper.md`](docs/privileged-helper.md) — the `sealrun-helper` binary, typed IPC, peer authentication and independent re-verification.
 - [`docs/sensitive-commands.md`](docs/sensitive-commands.md) — `service.restart` end to end: the four cumulative conditions, both allowlists and crash semantics.
 - [`docs/certificates-sessions.md`](docs/certificates-sessions.md) — `certificates.inventory` and `session.list`: store/session evidence, identity exclusion and opt-in, mappings and bounds.
+- [`docs/logs-query.md`](docs/logs-query.md) — `logs.query`: enumerated log sources, metadata-first bounds, message double opt-in with no redaction, cursor semantics and partial-result guidance.
 - [`docs/linux-packaging.md`](docs/linux-packaging.md) — `.deb` / `.rpm` / tarball packaging, systemd units, accounts, permissions and the polkit rule.
 - [`docs/windows-packaging.md`](docs/windows-packaging.md) — unsigned MSI packaging, services, ACLs and upgrade/uninstall semantics.
 - [`docs/key-rotation.md`](docs/key-rotation.md) — certificate renewal and trust-anchor rotation.

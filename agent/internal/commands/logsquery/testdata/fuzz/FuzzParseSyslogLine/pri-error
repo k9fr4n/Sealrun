@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("<19>Dec 30 17:59:41 myhost app: error happened")

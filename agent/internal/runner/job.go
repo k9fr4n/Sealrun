@@ -77,6 +77,25 @@ type JobOutcome struct {
 	AbortedBeforeExecute bool
 }
 
+// logsQuerySourceParam extracts the effective source from a
+// schema-validated, defaults-applied logs.query parameter
+// object. Any extraction failure fails closed at the caller.
+func logsQuerySourceParam(raw json.RawMessage) string {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return ""
+	}
+	var source string
+	if err := json.Unmarshal(obj["source"], &source); err != nil {
+		return ""
+	}
+	return source
+}
+
+func logsSourceAllowed(pol *policy.Policy, params json.RawMessage) bool {
+	return pol.LogSourceAllowed(logsQuerySourceParam(params))
+}
+
 // RunJob executes one managed-mode job through the v0.1 pipeline
 // stages in merged order: trust store, catalogue verify+accept
 // with anti-rollback, in-catalogue, implemented, platform,
@@ -290,6 +309,11 @@ func (r *Runner) RunJob(ctx context.Context, req JobRequest) JobOutcome {
 		return rejected(rejection.CodeParametersInvalid)
 	}
 	if contract, _ := catalogue.ProductionContracts().Lookup(catCmd.ID); !pol.GatedFieldsAllowed(contract.GatedFields, params) {
+		return rejected(rejection.CodePolicyDataNotAllowed)
+	}
+	// logs.query only: the effective source must be listed in
+	// logs.allowed_sources before any log source is touched.
+	if catCmd.ID == catalogue.LogsQueryCommandID && !logsSourceAllowed(pol, params) {
 		return rejected(rejection.CodePolicyDataNotAllowed)
 	}
 

@@ -70,6 +70,19 @@ func parseInfoEx(raw []byte) (wtsInfoEx, bool) {
 	}, true
 }
 
+// decodeProtocolType decodes a WTSClientProtocolType
+// buffer. Microsoft Learn documents the value as a
+// USHORT: a successful query returns exactly 2 bytes
+// (0 console, 1 ICA, 2 RDP). Requiring 4 bytes here
+// rejected every real answer and pinned kind to
+// unknown on Windows.
+func decodeProtocolType(raw []byte) (uint32, bool) {
+	if len(raw) < 2 {
+		return 0, false
+	}
+	return uint32(binary.LittleEndian.Uint16(raw[:2])), true
+}
+
 // WTS connect states.
 const (
 	wtsActive       = 0

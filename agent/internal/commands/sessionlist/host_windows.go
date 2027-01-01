@@ -146,10 +146,10 @@ func (a wtsNativeAPI) queryText(sessionID uint32, class uint32) (string, bool) {
 
 func (a wtsNativeAPI) queryProtocol(sessionID uint32) (uint32, bool) {
 	raw, ok := a.queryRaw(sessionID, wtsClientProtocolType)
-	if !ok || len(raw) < 4 {
+	if !ok {
 		return 0, false
 	}
-	return uint32(raw[0]) | uint32(raw[1])<<8 | uint32(raw[2])<<16 | uint32(raw[3])<<24, true
+	return decodeProtocolType(raw)
 }
 
 // queryInfoEx runs the single WTSSessionInfoEx query and

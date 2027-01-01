@@ -347,3 +347,29 @@ func TestWindowsInfoExFailureStartedEntry(t *testing.T) {
 		t.Errorf("envelope = %+v, want started_at source_unavailable entry", data.Envelope)
 	}
 }
+
+func TestDecodeProtocolTypeUSHORT(t *testing.T) {
+	// WTSClientProtocolType is a USHORT: a successful
+	// query returns exactly 2 bytes. The 2-byte console
+	// answer is the shape real Windows returns (and the
+	// shape a former 4-byte minimum rejected wholesale).
+	cases := []struct {
+		raw   []byte
+		want  uint32
+		valid bool
+	}{
+		{[]byte{0, 0}, 0, true},
+		{[]byte{1, 0}, 1, true},
+		{[]byte{2, 0}, 2, true},
+		{[]byte{2, 0, 0xFF, 0xFF}, 2, true},
+		{[]byte{7}, 0, false},
+		{[]byte{}, 0, false},
+		{nil, 0, false},
+	}
+	for _, tc := range cases {
+		got, ok := decodeProtocolType(tc.raw)
+		if ok != tc.valid || (tc.valid && got != tc.want) {
+			t.Errorf("decodeProtocolType(%v) = %d, %v; want %d, %v", tc.raw, got, ok, tc.want, tc.valid)
+		}
+	}
+}

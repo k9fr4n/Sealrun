@@ -87,6 +87,24 @@ func newCommand(src source) *Command {
 // ID returns the command identifier.
 func (c *Command) ID() string { return catalogue.SystemResourcesCommandID }
 
+// CPUSample returns one cumulative busy/total CPU counter reading
+// for successive-evaluation sampling (issue #68 amended pin C: the
+// cpu_used_percent check derives its window from the delta between
+// successive evaluations, which the windowed command result cannot
+// express). ok is false when the source cannot state a reading.
+// It reads no files beyond the command's own native source and
+// never blocks.
+func (c *Command) CPUSample() (busy, total uint64, ok bool) {
+	if c == nil || c.source.cpuTimes == nil {
+		return 0, 0, false
+	}
+	sample, reason := c.source.cpuTimes()
+	if reason != "" {
+		return 0, 0, false
+	}
+	return sample.busy, sample.total, true
+}
+
 func sleepContext(ctx context.Context, d time.Duration) error {
 	timer := time.NewTimer(d)
 	defer timer.Stop()

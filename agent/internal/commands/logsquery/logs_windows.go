@@ -186,7 +186,7 @@ func renderEventXML(eventHandle syscall.Handle) ([]byte, bool) {
 	buffer := make([]byte, size)
 	used = 0
 	var bufferSize = size
-	r1, _, callErr = procEvtRender.Call(
+	r1, _, _ = procEvtRender.Call(
 		0,
 		uintptr(eventHandle),
 		evtRenderEventXML,

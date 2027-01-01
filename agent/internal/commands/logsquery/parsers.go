@@ -221,10 +221,7 @@ func splitHostTagMessage(rest string) (string, string, bool) {
 		return "", "", false
 	}
 	tagField := rest[:colon]
-	message := rest[colon+1:]
-	if strings.HasPrefix(message, " ") {
-		message = message[1:]
-	}
+	message := strings.TrimPrefix(rest[colon+1:], " ")
 	tag := tagField
 	if bracket := strings.IndexByte(tagField, '['); bracket >= 0 {
 		if !strings.HasSuffix(tagField, "]") || bracket == 0 {

@@ -18,8 +18,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 const validMachineID = "123e4567-e89b-42d3-a456-426614174000"

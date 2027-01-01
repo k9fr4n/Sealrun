@@ -24,10 +24,10 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/k9fr4n/sealrun/agent/internal/cataloguesync"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
-	"github.com/k9fr4n/sealrun/agent/internal/transport"
-	"github.com/k9fr4n/sealrun/agent/internal/winservice"
+	"github.com/sealrun/sealrun-agent/agent/internal/cataloguesync"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/transport"
+	"github.com/sealrun/sealrun-agent/agent/internal/winservice"
 )
 
 // serveRunner runs the transport serve sequence under a shutdown

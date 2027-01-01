@@ -20,9 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/audit"
-	"github.com/k9fr4n/sealrun/agent/internal/jobstate"
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
+	"github.com/sealrun/sealrun-agent/agent/internal/audit"
+	"github.com/sealrun/sealrun-agent/agent/internal/jobstate"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
 )
 
 // Fixed deterministic fixtures. Hashes/bytes asserted in tests are

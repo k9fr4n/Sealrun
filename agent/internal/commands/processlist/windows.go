@@ -16,7 +16,7 @@ import (
 	"sort"
 	"unicode/utf16"
 
-	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
+	"github.com/sealrun/sealrun-agent/agent/internal/datacontract"
 )
 
 // The one pinned process access mask and the token access

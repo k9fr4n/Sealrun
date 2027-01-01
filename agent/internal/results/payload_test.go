@@ -289,15 +289,15 @@ func TestResultsImportDirection(t *testing.T) {
 	}
 	dir := filepath.Dir(thisFile)
 	forbidden := []string{
-		"github.com/k9fr4n/sealrun/agent/internal/catalogue",
-		"github.com/k9fr4n/sealrun/agent/internal/policy",
-		"github.com/k9fr4n/sealrun/agent/internal/commands",
-		"github.com/k9fr4n/sealrun/agent/internal/runner",
-		"github.com/k9fr4n/sealrun/agent/internal/jobstate",
-		"github.com/k9fr4n/sealrun/agent/internal/audit",
-		"github.com/k9fr4n/sealrun/agent/internal/transport",
-		"github.com/k9fr4n/sealrun/agent/internal/jobs",
-		"github.com/k9fr4n/sealrun/agent/internal/identity",
+		"github.com/sealrun/sealrun-agent/agent/internal/catalogue",
+		"github.com/sealrun/sealrun-agent/agent/internal/policy",
+		"github.com/sealrun/sealrun-agent/agent/internal/commands",
+		"github.com/sealrun/sealrun-agent/agent/internal/runner",
+		"github.com/sealrun/sealrun-agent/agent/internal/jobstate",
+		"github.com/sealrun/sealrun-agent/agent/internal/audit",
+		"github.com/sealrun/sealrun-agent/agent/internal/transport",
+		"github.com/sealrun/sealrun-agent/agent/internal/jobs",
+		"github.com/sealrun/sealrun-agent/agent/internal/identity",
 		"os/" + "exec",
 	}
 	entries, err := os.ReadDir(dir)
@@ -323,8 +323,8 @@ func TestResultsImportDirection(t *testing.T) {
 					t.Errorf("%s imports forbidden %s", name, bad)
 				}
 			}
-			if strings.HasPrefix(path, "github.com/k9fr4n/sealrun/agent/internal/") &&
-				path != "github.com/k9fr4n/sealrun/agent/internal/rejection" {
+			if strings.HasPrefix(path, "github.com/sealrun/sealrun-agent/agent/internal/") &&
+				path != "github.com/sealrun/sealrun-agent/agent/internal/rejection" {
 				t.Errorf("%s imports non-rejection internal package %s", name, path)
 			}
 		}

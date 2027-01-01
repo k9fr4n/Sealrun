@@ -18,7 +18,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
+	"github.com/sealrun/sealrun-agent/agent/internal/datacontract"
 )
 
 // Offsets within IP_ADAPTER_ADDRESSES (LH, 64-bit).

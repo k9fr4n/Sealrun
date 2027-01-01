@@ -23,10 +23,10 @@ import (
 	"io"
 	"strings"
 
-	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
-	"github.com/k9fr4n/sealrun/agent/internal/config"
-	"github.com/k9fr4n/sealrun/agent/internal/enrol"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
+	"github.com/sealrun/sealrun-agent/agent/internal/config"
+	"github.com/sealrun/sealrun-agent/agent/internal/enrol"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 // enrolSuccessOutput is the pinned enrol success shape, in field

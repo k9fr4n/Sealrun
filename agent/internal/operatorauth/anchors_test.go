@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 func anchorRecordJSON(t *testing.T, privName string, pub []byte, keyID string, revoked bool) string {

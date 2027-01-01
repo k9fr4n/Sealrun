@@ -24,7 +24,7 @@ import (
 	"testing"
 )
 
-const modulePrefix = "github.com/k9fr4n/sealrun/"
+const modulePrefix = "github.com/sealrun/sealrun-agent/"
 
 var forbiddenRepoPackages = []string{
 	modulePrefix + "agent/internal/transport",

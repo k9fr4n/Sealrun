@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 // connectProxy is a minimal test CONNECT proxy: it reads one

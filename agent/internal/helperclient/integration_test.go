@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/helper"
-	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/helper"
+	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 type recordingController struct {

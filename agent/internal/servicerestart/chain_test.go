@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/k9fr4n/sealrun/agent/internal/audit"
-	"github.com/k9fr4n/sealrun/agent/internal/auditchain"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/audit"
+	"github.com/sealrun/sealrun-agent/agent/internal/auditchain"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 func chainErr() error {

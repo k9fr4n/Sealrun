@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 // crashOnce installs a one-shot panic hook at a persist point so

@@ -24,7 +24,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/transport"
+	"github.com/sealrun/sealrun-agent/agent/internal/transport"
 )
 
 // Run executes the scheduling loop until ctx is cancelled. The

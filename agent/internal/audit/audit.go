@@ -25,8 +25,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/auditchain"
-	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
+	"github.com/sealrun/sealrun-agent/agent/internal/auditchain"
+	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
 )
 
 // Audit rotation bounds, inclusive. The policy package carries the

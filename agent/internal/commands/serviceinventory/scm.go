@@ -14,7 +14,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
+	"github.com/sealrun/sealrun-agent/agent/internal/datacontract"
 )
 
 // Query-only access masks (pinned; no other mask is ever

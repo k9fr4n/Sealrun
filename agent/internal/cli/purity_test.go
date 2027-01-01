@@ -25,7 +25,7 @@ import (
 	"testing"
 )
 
-const purityModulePrefix = "github.com/k9fr4n/sealrun/"
+const purityModulePrefix = "github.com/sealrun/sealrun-agent/"
 
 func TestAgentBinaryPurity(t *testing.T) {
 	_, thisFile, _, ok := runtime.Caller(0)

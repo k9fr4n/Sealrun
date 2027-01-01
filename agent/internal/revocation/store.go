@@ -25,10 +25,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/audit"
-	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
-	"github.com/k9fr4n/sealrun/agent/internal/revocation/verify"
+	"github.com/sealrun/sealrun-agent/agent/internal/audit"
+	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
+	"github.com/sealrun/sealrun-agent/agent/internal/revocation/verify"
 )
 
 // ErrCorruptState reports corrupt or later-absent revocation

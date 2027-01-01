@@ -31,13 +31,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/audit"
-	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
-	"github.com/k9fr4n/sealrun/agent/internal/config"
-	"github.com/k9fr4n/sealrun/agent/internal/identity"
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
-	"github.com/k9fr4n/sealrun/agent/internal/winservice"
+	"github.com/sealrun/sealrun-agent/agent/internal/audit"
+	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
+	"github.com/sealrun/sealrun-agent/agent/internal/config"
+	"github.com/sealrun/sealrun-agent/agent/internal/identity"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/winservice"
 )
 
 // Exit codes of the serve command, pinned: 0 clean shutdown, 1

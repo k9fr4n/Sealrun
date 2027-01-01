@@ -36,10 +36,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/k9fr4n/sealrun/agent/internal/helper"
-	"github.com/k9fr4n/sealrun/agent/internal/jobstate"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
-	"github.com/k9fr4n/sealrun/agent/internal/servicerestart"
+	"github.com/sealrun/sealrun-agent/agent/internal/helper"
+	"github.com/sealrun/sealrun-agent/agent/internal/jobstate"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/servicerestart"
 )
 
 type phase3RecordingController struct {

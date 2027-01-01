@@ -15,7 +15,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
+	"github.com/sealrun/sealrun-agent/agent/internal/datacontract"
 )
 
 // Enumerated Linux evidence paths, in selection order.

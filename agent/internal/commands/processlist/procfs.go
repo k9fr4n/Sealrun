@@ -19,7 +19,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
+	"github.com/sealrun/sealrun-agent/agent/internal/datacontract"
 )
 
 // Per-file byte caps, enforced with a limit reader before

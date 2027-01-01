@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
 )
 
 // ProductionConfig resolves the pinned Linux locations and

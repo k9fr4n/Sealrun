@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/identity"
-	"github.com/k9fr4n/sealrun/agent/internal/jobstate"
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
-	"github.com/k9fr4n/sealrun/agent/internal/transport"
+	"github.com/sealrun/sealrun-agent/agent/internal/identity"
+	"github.com/sealrun/sealrun-agent/agent/internal/jobstate"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
+	"github.com/sealrun/sealrun-agent/agent/internal/transport"
 )
 
 // managedEnrolmentFixture writes a valid enrolment material set

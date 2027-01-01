@@ -73,8 +73,8 @@ func TestMain(m *testing.M) {
 	}
 	binaryUnderTest = filepath.Join(tmpDir, binaryName)
 
-	ldflags := "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=" + stampedVersion +
-		" -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=" + stampedCommit
+	ldflags := "-X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.Version=" + stampedVersion +
+		" -X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.Commit=" + stampedCommit
 	buildCmd := exec.Command("go", "build", "-trimpath", "-ldflags", ldflags, "-o", binaryUnderTest, "./agent/cmd/sealrun")
 	buildCmd.Dir = repoRoot
 	buildCmd.Env = buildEnvironment()
@@ -90,9 +90,9 @@ func TestMain(m *testing.M) {
 		updateName = "sealrun-update.exe"
 	}
 	binaryUnderTestUpdate = filepath.Join(tmpDir, updateName)
-	updateLdflags := "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=0.1.0" +
-		" -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.BuildNumber=1000" +
-		" -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=" + stampedCommit
+	updateLdflags := "-X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.Version=0.1.0" +
+		" -X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.BuildNumber=1000" +
+		" -X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.Commit=" + stampedCommit
 	updateCmd := exec.Command("go", "build", "-trimpath", "-ldflags", updateLdflags, "-o", binaryUnderTestUpdate, "./agent/cmd/sealrun")
 	updateCmd.Dir = repoRoot
 	updateCmd.Env = buildEnvironment()

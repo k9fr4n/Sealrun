@@ -1,6 +1,6 @@
 [Unit]
 Description=Sealrun agent
-Documentation=https://github.com/k9fr4n/Sealrun/blob/main/docs/linux-packaging.md
+Documentation=https://github.com/sealrun/sealrun-agent/blob/main/docs/linux-packaging.md
 After=network-online.target sealrun-helper.service
 Wants=network-online.target
 Requires=sealrun-helper.service

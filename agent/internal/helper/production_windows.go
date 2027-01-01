@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
+	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
 )
 
 // ProductionConfig resolves the pinned Windows locations and

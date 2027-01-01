@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/k9fr4n/sealrun/agent/internal/revocation/verify"
+	"github.com/sealrun/sealrun-agent/agent/internal/revocation/verify"
 )
 
 // MaxMirrorBytes caps one exported mirror file (the helper's

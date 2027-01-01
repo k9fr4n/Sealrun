@@ -12,7 +12,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/k9fr4n/sealrun/agent/internal/helper"
+	"github.com/sealrun/sealrun-agent/agent/internal/helper"
 )
 
 func ownSIDString(t *testing.T) string {

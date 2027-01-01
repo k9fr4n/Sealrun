@@ -5,7 +5,7 @@ package helperclient
 import (
 	"testing"
 
-	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
+	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
 )
 
 // TestPipeDesiredAccessPinned pins amendment D' on the

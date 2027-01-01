@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
+	"github.com/sealrun/sealrun-agent/agent/internal/datacontract"
 )
 
 // Fuzz seeds are also committed under testdata/fuzz.

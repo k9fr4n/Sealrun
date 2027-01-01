@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/datacontract"
+	"github.com/sealrun/sealrun-agent/agent/internal/datacontract"
 )
 
 // Bounds (pinned in code and tests).

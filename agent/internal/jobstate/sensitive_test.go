@@ -9,7 +9,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 const testAuthorisationID = "22222222-2222-4222-8222-222222222222"

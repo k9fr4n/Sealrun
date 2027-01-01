@@ -45,15 +45,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/audit"
-	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
-	"github.com/k9fr4n/sealrun/agent/internal/cataloguesync"
-	"github.com/k9fr4n/sealrun/agent/internal/commands"
-	"github.com/k9fr4n/sealrun/agent/internal/config"
-	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
-	"github.com/k9fr4n/sealrun/agent/internal/policy"
-	"github.com/k9fr4n/sealrun/agent/internal/ratelimit"
-	"github.com/k9fr4n/sealrun/agent/internal/transport"
+	"github.com/sealrun/sealrun-agent/agent/internal/audit"
+	"github.com/sealrun/sealrun-agent/agent/internal/catalogue"
+	"github.com/sealrun/sealrun-agent/agent/internal/cataloguesync"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands"
+	"github.com/sealrun/sealrun-agent/agent/internal/config"
+	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
+	"github.com/sealrun/sealrun-agent/agent/internal/policy"
+	"github.com/sealrun/sealrun-agent/agent/internal/ratelimit"
+	"github.com/sealrun/sealrun-agent/agent/internal/transport"
 )
 
 // Pinned caps and bounds (protocol v1 §2, jobs §7; issue #26).

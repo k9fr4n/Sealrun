@@ -29,8 +29,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
-	"github.com/k9fr4n/sealrun/agent/internal/operatorauth"
+	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
+	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
 )
 
 // IdempotencyRetentionSeconds is the pinned retention of

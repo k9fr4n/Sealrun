@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/helper"
+	"github.com/sealrun/sealrun-agent/agent/internal/helper"
 )
 
 func applyIntegrationIdentities(t *testing.T, cfg *helper.Config, dir string) {

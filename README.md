@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-[![CI](https://github.com/k9fr4n/Sealrun/actions/workflows/ci.yml/badge.svg)](https://github.com/k9fr4n/Sealrun/actions/workflows/ci.yml) [![Licence](https://img.shields.io/badge/Licence-Apache--2.0-blue.svg)](LICENSE) [![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg)](go.mod)
+[![CI](https://github.com/sealrun/sealrun-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/sealrun/sealrun-agent/actions/workflows/ci.yml) [![Licence](https://img.shields.io/badge/Licence-Apache--2.0-blue.svg)](LICENSE) [![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg)](go.mod)
 
 **Your server can ask a machine to do something. It can never invent what to do.**
 

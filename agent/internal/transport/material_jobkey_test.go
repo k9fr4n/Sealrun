@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
 )
 
 func TestLoadMaterialExposesPinnedJobKey(t *testing.T) {

@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/audit"
-	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/audit"
+	"github.com/sealrun/sealrun-agent/agent/internal/catalogue"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 const jobTestID = "33333333-3333-4333-8333-333333333333"

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/transport"
+	"github.com/sealrun/sealrun-agent/agent/internal/transport"
 )
 
 // TestServeRealSignalOnLinux delivers a real SIGTERM to the test

@@ -20,13 +20,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/audit"
-	"github.com/k9fr4n/sealrun/agent/internal/buildinfo"
-	"github.com/k9fr4n/sealrun/agent/internal/catalogue"
-	"github.com/k9fr4n/sealrun/agent/internal/commands"
-	"github.com/k9fr4n/sealrun/agent/internal/commands/systeminfo"
-	"github.com/k9fr4n/sealrun/agent/internal/policy"
-	"github.com/k9fr4n/sealrun/agent/internal/rejection"
+	"github.com/sealrun/sealrun-agent/agent/internal/audit"
+	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
+	"github.com/sealrun/sealrun-agent/agent/internal/catalogue"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands/systeminfo"
+	"github.com/sealrun/sealrun-agent/agent/internal/policy"
+	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
 // --- fixture builder (tests only: signing happens here, never shipped) ---

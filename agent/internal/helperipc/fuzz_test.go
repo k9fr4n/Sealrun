@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/k9fr4n/sealrun/agent/internal/helperipc"
+	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
 )
 
 const fuzzRestartFrame = `{"version":1,"request_id":"00000000-0000-4000-8000-0000000000e1","operation":"restart_service","parameters":{"service_name":"sshd"},"job_id":"00000000-0000-4000-8000-0000000000b1","machine_id":"00000000-0000-4000-8000-0000000000aa","command_id":"service.restart","catalogue_version":1,"parameters_sha256":"0000000000000000000000000000000000000000000000000000000000000000","operator_authorisation":{"payloadType":"application/vnd.sealrun.operator-authorisation.v1+json","payload":"e30=","signatures":[{"keyid":"0000000000000000000000000000000000000000000000000000000000000000","sig":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]},"deadline_at":"2026-01-01T00:01:00Z"}`

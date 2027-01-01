@@ -1,7 +1,7 @@
 # Sealrun — agent instructions
 
-Go agent for Windows/Linux (`github.com/k9fr4n/Sealrun`, module
-`github.com/k9fr4n/sealrun`). The server is an untrusted courier: it can
+Go agent for Windows/Linux (`github.com/sealrun/sealrun-agent`, module
+`github.com/sealrun/sealrun-agent`). The server is an untrusted courier: it can
 only ask for a compiled-in command; the machine verifies and decides
 locally. There is no shell and no inbound listener, by design.
 

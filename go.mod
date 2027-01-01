@@ -1,4 +1,4 @@
-module github.com/k9fr4n/sealrun
+module github.com/sealrun/sealrun-agent
 
 go 1.27.5
 

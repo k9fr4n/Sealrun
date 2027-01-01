@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/k9fr4n/sealrun/agent/internal/identity"
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
+	"github.com/sealrun/sealrun-agent/agent/internal/identity"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
 )
 
 // Issue #45 amendment F/C: first-seen creation at enrolment

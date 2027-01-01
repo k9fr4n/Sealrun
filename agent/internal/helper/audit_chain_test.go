@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/k9fr4n/sealrun/agent/internal/auditchain"
+	"github.com/sealrun/sealrun-agent/agent/internal/auditchain"
 )
 
 // Phase 3: a fresh helper start writes genesis + startup

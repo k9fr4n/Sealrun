@@ -78,7 +78,7 @@ jobs:
           else
             binary="sealrun"
           fi
-          CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" -o "$binary" ./agent/cmd/sealrun
+          CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.Commit=${{ github.sha }}" -o "$binary" ./agent/cmd/sealrun
           set +e
           "./$binary" --help >smoke-help.out 2>smoke-help.err
           help_exit=$?
@@ -526,10 +526,10 @@ jobs:
             mkdir -p "$dest"
             build="$(version_build "$version")"
             CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
-              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.BuildNumber=$build -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
+              -ldflags "-X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.Version=$version -X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.BuildNumber=$build -X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.Commit=${{ github.sha }}" \
               -o "$dest/sealrun" ./agent/cmd/sealrun
             CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
-              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.BuildNumber=$build -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
+              -ldflags "-X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.Version=$version -X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.BuildNumber=$build -X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.Commit=${{ github.sha }}" \
               -o "$dest/sealrun-helper" ./agent/cmd/sealrun-helper
           }
           build_one "$PRIMARY_VERSION" amd64 "dist-bin/$PRIMARY_VERSION/amd64"
@@ -705,10 +705,10 @@ jobs:
             mkdir -p "$dest"
             build="$(version_build "$version")"
             CGO_ENABLED=0 GOOS=windows GOARCH="$arch" go build -trimpath \
-              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.BuildNumber=$build -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
+              -ldflags "-X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.Version=$version -X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.BuildNumber=$build -X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.Commit=${{ github.sha }}" \
               -o "$dest/sealrun.exe" ./agent/cmd/sealrun
             CGO_ENABLED=0 GOOS=windows GOARCH="$arch" go build -trimpath \
-              -ldflags "-X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Version=$version -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.BuildNumber=$build -X github.com/k9fr4n/sealrun/agent/internal/buildinfo.Commit=${{ github.sha }}" \
+              -ldflags "-X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.Version=$version -X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.BuildNumber=$build -X github.com/sealrun/sealrun-agent/agent/internal/buildinfo.Commit=${{ github.sha }}" \
               -o "$dest/sealrun-helper.exe" ./agent/cmd/sealrun-helper
           }
           build_one "$PRIMARY_VERSION" amd64 "dist-bin/$PRIMARY_VERSION/amd64"

@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/identity"
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
+	"github.com/sealrun/sealrun-agent/agent/internal/identity"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
 )
 
 // Artefact file names inside <state>/enrolment/.

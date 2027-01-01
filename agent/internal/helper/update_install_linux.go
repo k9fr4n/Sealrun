@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
-	"github.com/k9fr4n/sealrun/agent/internal/updateverify"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
+	"github.com/sealrun/sealrun-agent/agent/internal/updateverify"
 )
 
 const (

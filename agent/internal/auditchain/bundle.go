@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/k9fr4n/sealrun/agent/internal/paths"
+	"github.com/sealrun/sealrun-agent/agent/internal/paths"
 )
 
 // ErrOutputExists reports an export output path that already

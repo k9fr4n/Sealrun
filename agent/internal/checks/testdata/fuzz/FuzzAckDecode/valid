@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"protocol_version\":\"1\",\"machine_id\":\"11111111-2222-4333-8444-555555555555\",\"batch_id\":\"b1\",\"accepted_event_ids\":[\"id1\"],\"duplicate_event_ids\":[],\"rejected\":[{\"event_id\":\"id2\",\"reason_code\":\"event_invalid\"}]}")

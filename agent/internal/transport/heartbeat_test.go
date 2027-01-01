@@ -337,6 +337,92 @@ type opAdvProvider struct {
 
 func (p opAdvProvider) OperatorAuthorisationAdvertised() bool { return p.advertised }
 
+// checksAdvProvider adds the issue #68 opt-in advertisement.
+type checksAdvProvider struct {
+	fakeProvider
+	advertised bool
+}
+
+func (p checksAdvProvider) ChecksEventsAdvertised() bool { return p.advertised }
+
+// TestParseHeartbeatEventsV1 pins amended pin A response parsing:
+// events_v1 is an optional boolean; absent and false both mean no
+// opt-in, any other type is a protocol violation.
+func TestParseHeartbeatEventsV1(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want bool
+		ok   bool
+	}{
+		{"absent", `{"protocol_version":"1","server_time":"2026-12-29T10:00:00Z"}`, false, true},
+		{"true", `{"protocol_version":"1","server_time":"2026-12-29T10:00:00Z","events_v1":true}`, true, true},
+		{"false", `{"protocol_version":"1","server_time":"2026-12-29T10:00:00Z","events_v1":false}`, false, true},
+		{"string", `{"protocol_version":"1","server_time":"2026-12-29T10:00:00Z","events_v1":"yes"}`, false, false},
+		{"null", `{"protocol_version":"1","server_time":"2026-12-29T10:00:00Z","events_v1":null}`, false, false},
+		{"number", `{"protocol_version":"1","server_time":"2026-12-29T10:00:00Z","events_v1":1}`, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, err := parseHeartbeatResponse([]byte(tc.body))
+			if !tc.ok {
+				if err == nil {
+					t.Fatalf("invalid events_v1 accepted")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("valid response rejected: %v", err)
+			}
+			if resp.EventsV1 != tc.want {
+				t.Fatalf("EventsV1 = %v, want %v", resp.EventsV1, tc.want)
+			}
+		})
+	}
+}
+
+// TestHeartbeatCapabilityChecksEvents pins the announcement rule:
+// checks.v1/events.v1 appear exactly when the provider reports
+// the server opt-in, and never otherwise.
+func TestHeartbeatCapabilityChecksEvents(t *testing.T) {
+	cases := []struct {
+		name     string
+		provider StatusProvider
+		wantCap  bool
+	}{
+		{"advertised", checksAdvProvider{fakeProvider: fakeProvider{catalogue: 1}, advertised: true}, true},
+		{"not advertised", checksAdvProvider{fakeProvider: fakeProvider{catalogue: 1}, advertised: false}, false},
+		{"provider without method", fakeProvider{catalogue: 1}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ca := makeTestCA(t, "pinned CA")
+			fx := newHBFixture(t, ca, goodServerCert(t, ca))
+			client, _ := heartbeatClient(t, fx, ca)
+			if _, err := client.Heartbeat(t.Context(), tc.provider, time.Now(), 60*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			body, _, _ := fx.snapshot()
+			var fields map[string]any
+			if err := json.Unmarshal(body, &fields); err != nil {
+				t.Fatal(err)
+			}
+			caps, _ := fields["capabilities"].([]any)
+			has := func(want string) bool {
+				for _, cap := range caps {
+					if cap == want {
+						return true
+					}
+				}
+				return false
+			}
+			if has("checks.v1") != tc.wantCap || has("events.v1") != tc.wantCap {
+				t.Fatalf("capabilities = %v, want checks/events present=%v", caps, tc.wantCap)
+			}
+		})
+	}
+}
+
 // TestHeartbeatCapabilityOperatorAuthorisation pins the
 // capability matrix at the transport layer: the hint string
 // operator-authorisation.v1 appears exactly when the provider

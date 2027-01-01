@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"format_version\":2,\"version\":7,\"issued_at\":\"2026-12-30T18:00:00Z\",\"commands\":[],\"checks\":[{\"id\":\"a\",\"type\":\"disk_free_percent\",\"severity\":\"info\",\"params\":{\"volume_id\":\"v1\",\"threshold_basis_points\":1000}}]}")

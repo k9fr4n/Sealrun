@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"format_version\":2,\"version\":7,\"issued_at\":\"2026-12-30T18:00:00Z\",\"commands\":[],\"checks\":[{\"id\":\"a\",\"type\":\"reboot_pending_age\",\"severity\":\"info\"}]}")

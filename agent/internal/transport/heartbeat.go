@@ -18,7 +18,11 @@
 // bootstrap trust exists. Signed-update amendment F adds
 // agent_build_number and update_outcome to the request,
 // the signed-update.v1 capability, and the optional
-// update_hint response object (no URL ever).
+// update_hint response object (no URL ever). Issue #68
+// amended pin A adds the optional events_v1 response field:
+// only after it signals support does the request announce
+// checks.v1 and events.v1, so an old server's accepted
+// heartbeat shape is unchanged before opt-in.
 package transport
 
 import (
@@ -147,6 +151,17 @@ type revocationVersionProvider interface {
 	RevocationVersions() RevocationVersions
 }
 
+// checksEventsAdvertisedProvider is the optional
+// StatusProvider extension reporting that the server has
+// opted in to the local checks/events protocol (issue #68
+// amended pin A) and the agent may announce checks.v1 and
+// events.v1. Providers without the method never announce
+// them, so the pre-opt-in heartbeat request is byte-identical
+// to the merged shape an old server accepts.
+type checksEventsAdvertisedProvider interface {
+	ChecksEventsAdvertised() bool
+}
+
 // updateBuildProvider and updateOutcomeProvider are the
 // optional StatusProvider extensions supplying the signed
 // update build number and last update outcome (amendment F).
@@ -189,6 +204,14 @@ type HeartbeatResponse struct {
 	// hint (amendment F): at most a clamped fetch-and-verify
 	// attempt. It carries no URL.
 	UpdateHint *UpdateHint
+	// EventsV1 is the issue #68 amended pin A server opt-in:
+	// true exactly when the optional events_v1 response field
+	// is present and true. Absent or false means the server
+	// has not opted in to POST /v1/events; delivery pauses and
+	// the agent announces no checks/events capabilities. The
+	// field grants no authority: catalogue and policy gates
+	// for checks are unchanged.
+	EventsV1 bool
 }
 
 // UpdateHint is the validated optional update_hint response
@@ -244,6 +267,13 @@ func (c *Client) Heartbeat(ctx context.Context, provider StatusProvider, started
 	// advertised unconditionally once this issue ships.
 	// Issue #45 amendment H adds revocation.v1 likewise.
 	capabilities = append(capabilities, "renewal.v1", "trust-rotation.v1", "revocation.v1", "signed-update.v1")
+	// Issue #68 amended pin A: checks.v1/events.v1 are announced
+	// only after the server opted in (provider reports the
+	// opt-in recorded from a previous response). Before opt-in
+	// the request stays byte-identical to the pre-issue shape.
+	if advertised, ok := provider.(checksEventsAdvertisedProvider); ok && advertised.ChecksEventsAdvertised() {
+		capabilities = append(capabilities, "checks.v1", "events.v1")
+	}
 	var bundleVersions TrustBundleVersions
 	if versions, ok := provider.(trustBundleVersionProvider); ok {
 		bundleVersions = versions.TrustBundleVersions()
@@ -339,6 +369,7 @@ var heartbeatResponseFields = map[string]bool{
 	"trust_bundle_versions":  true,
 	"revocation_versions":    true,
 	"update_hint":            true,
+	"events_v1":              true,
 }
 
 var updateHintFields = map[string]bool{
@@ -429,6 +460,13 @@ func parseHeartbeatResponse(data []byte) (HeartbeatResponse, error) {
 			return HeartbeatResponse{}, violation("update-hint")
 		}
 		out.UpdateHint = &hint
+	}
+	if raw, present := fields["events_v1"]; present {
+		optIn, ok := strictBoolField(raw)
+		if !ok {
+			return HeartbeatResponse{}, violation("events-v1-type")
+		}
+		out.EventsV1 = optIn
 	}
 	return out, nil
 }

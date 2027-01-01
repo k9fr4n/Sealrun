@@ -215,6 +215,16 @@ returns. In particular a correctly signed but payload-invalid
 catalogue audits `catalogue_invalid` with `0`/`""`, exactly as
 the v0.1 runner audits it today.
 
+Format 2 catalogues may additionally carry `checks[]` (issue #68).
+The field is part of the signed payload and is validated with the
+same whole-catalogue strictness at acceptance: a hostile or broken
+`checks[]` rejects the entire catalogue as `catalogue_invalid` and
+the previously accepted catalogue (with its checks) remains in
+force — no prefix of a broken `checks[]` is ever applied. The
+snapshot holder publishes the verified checks with the catalogue;
+the local checks engine reconciles its active set from each new
+snapshot. See `docs/local-checks-events.md`.
+
 ## Atomic installation and crash ordering (exact)
 
 Installation of an accepted envelope, in exact order:

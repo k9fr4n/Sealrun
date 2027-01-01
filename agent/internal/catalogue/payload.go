@@ -29,6 +29,9 @@ type Catalogue struct {
 	Version       uint64
 	IssuedAt      time.Time
 	Commands      []Command
+	// Checks is the format 2 checks[] declaration (issue #68);
+	// nil for format 1 and for format 2 without the field.
+	Checks        []Check
 	SignerKeyID   string // keyid of the verified signature
 	PayloadSHA256 string // lowercase hex SHA-256 of the exact payload bytes
 }
@@ -130,8 +133,9 @@ func decodePayload(payload []byte, signerKeyID string) (*Catalogue, error) {
 	if !ok {
 		return nil, invalid("payload is not a JSON object")
 	}
-	keys := keySet("format_version", "version", "issued_at", "commands")
-	if err := checkObjectKeys(obj, keys, keys); err != nil {
+	required := keySet("format_version", "version", "issued_at", "commands")
+	keys := keySet("format_version", "version", "issued_at", "commands", "checks")
+	if err := checkObjectKeys(obj, keys, required); err != nil {
 		return nil, invalid("payload: %v", err)
 	}
 	formatVersion, err := integerValue(obj["format_version"])
@@ -140,6 +144,11 @@ func decodePayload(payload []byte, signerKeyID string) (*Catalogue, error) {
 	}
 	if formatVersion != 1 && formatVersion != 2 {
 		return nil, invalid("format_version %d is not supported", formatVersion)
+	}
+	if formatVersion == 1 {
+		if _, present := obj["checks"]; present {
+			return nil, invalid("checks requires format_version 2")
+		}
 	}
 	version, err := uint64Value(obj["version"])
 	if err != nil {
@@ -176,11 +185,20 @@ func decodePayload(payload []byte, signerKeyID string) (*Catalogue, error) {
 		seenIDs[command.ID] = struct{}{}
 		commands = append(commands, command)
 	}
+	var checks []Check
+	if rawChecks, present := obj["checks"]; present {
+		decoded, err := decodeChecks(rawChecks)
+		if err != nil {
+			return nil, invalid("%v", err)
+		}
+		checks = decoded
+	}
 	return &Catalogue{
 		FormatVersion: int(formatVersion),
 		Version:       version,
 		IssuedAt:      issuedAt,
 		Commands:      commands,
+		Checks:        checks,
 		SignerKeyID:   signerKeyID,
 		PayloadSHA256: payloadSHA256Hex(payload),
 	}, nil

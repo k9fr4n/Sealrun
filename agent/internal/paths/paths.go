@@ -29,6 +29,13 @@ const (
 	CatalogueStateFileName = "catalogue-state.json"
 	AuditLogFileName       = "audit.log"
 
+	// Local checks/events persistence (issue #68): the check
+	// state file (definition hashes, counters, target hashes,
+	// the target salt — never a target identifier) and the
+	// signed-event queue file, both in the agent state directory.
+	ChecksStateFileName = "checks-state.json"
+	EventsQueueFileName = "events-queue.json"
+
 	// ConfigFileName is the agent configuration file name inside
 	// the default configuration directory.
 	ConfigFileName = "config.yaml"

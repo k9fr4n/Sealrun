@@ -87,6 +87,8 @@ limits against saturation (threat model §5), not hints.
 | operator-authorisation envelope | inside job payload | 8192 bytes serialised |
 | operator-authorisation payload (decoded) | inside envelope | 4096 bytes |
 | `POST /v1/jobs/{job_id}/result` request | agent → server | 1 MiB |
+| `POST /v1/events` request (DSSE envelope) | agent → server | 256 KiB |
+| events acknowledgement | server → agent | 64 KiB |
 | result DSSE payload (decoded) | inside envelope | 768 KiB |
 | result acknowledgement | server → agent | 4 KiB |
 | update manifest envelope | server → agent | 256 KiB, streamed |
@@ -102,7 +104,7 @@ forbidden.
 
 ## 3. Endpoints
 
-Exactly ten endpoints exist in v1; there are no others.
+Exactly eleven endpoints exist in v1; there are no others.
 
 | Method | Path | Auth | Success | Purpose |
 |---|---|---|---|---|
@@ -116,6 +118,7 @@ Exactly ten endpoints exist in v1; there are no others.
 | GET | `/v1/revocations` | mTLS | `200` | signed revocation lists per role; the server is courier only (issue #45) |
 | GET | `/v1/update/manifest.json` | mTLS | `200` | signed update manifest DSSE envelope; the server is courier only (signed update) |
 | GET | `/v1/update/{artefact_path}` | mTLS | `200` | one raw update artefact binary named by the verified manifest; streaming, exact size bound (signed update) |
+| POST | `/v1/events` | mTLS | `200` | signed local-check event batches with exact acknowledgement; attempted only after the `events_v1` heartbeat opt-in (issue #68) |
 
 - **Polling only.** No WebSocket upgrade, no long-poll hold, no
   `Prefer: wait` semantics, and no field reserved for push.
@@ -322,6 +325,14 @@ Exactly these fields:
   local update mode, pin or approval state. Unknown fields, wrong
   types, a null hint or out-of-bounds values reject the whole
   response as a protocol violation.
+- `events_v1` (optional boolean, issue #68 amended pin A): the server
+  opt-in for signed outbound events. `true` means the server
+  implements `POST /v1/events`; absent or `false` means it does not.
+  Only after `true` does the agent announce `checks.v1`/`events.v1`
+  and deliver event batches; before opt-in the request shape is
+  byte-identical to the pre-issue shape. A non-boolean value rejects
+  the whole response as a protocol violation. The signal grants no
+  authority over catalogue, policy, or jobs.
 - `server_time` skew is recorded; the agent never steps its clock and
   never uses `server_time` for certificate or job-expiry decisions.
 
@@ -724,8 +735,8 @@ otherwise).
 | `policy_data_not_allowed` | Local policy does not allow the command data or a gated field (phase 4A) | agent | — | no | rejection |
 | `policy_operate_not_authorised` | Operate command refused because local policy mode is not `operate` (phase 4A) | agent | — | no | rejection |
 | `command_rate_limited` | Managed job refused by the per-command or hourly read-only rate limit (phase 4A) | agent | — | no | rejection |
-| `event_invalid` | Local event is malformed (registered now; first produced by the events sibling) (phase 4A) | agent | — | no | rejection |
-| `event_queue_full` | Bounded local event queue is full (registered now; first produced by the events sibling) (phase 4A) | agent | — | no | rejection |
+| `event_invalid` | Server rejected a signed event as permanently unacceptable in the events acknowledgement (phase 4A; produced by the local checks engine) | agent | — | no | rejection |
+| `event_queue_full` | Bounded local event queue reached its cap; transitions are held as markers, never silently dropped (phase 4A; produced by the local checks engine) | agent | — | no | rejection |
 
 Pinned wire mappings (the server-writable subset):
 

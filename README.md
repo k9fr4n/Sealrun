@@ -169,6 +169,16 @@ Fourteen commands exist today:
 | `session.list` | Read-only | Lists signed-in sessions with kind, state and start time, plus total/active/locked/disconnected/remote counts (Linux: logind session files with a utmp fallback; Windows: Terminal Services enumeration). Sensitive-data classification: refused by default policies, and user identity needs a separate local policy opt-in on top of the request and is never read without it. No session is created, locked or ended, and source addresses and client names are never queried. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 | `logs.query` | Read-only | Returns one bounded, paginated page of log metadata (timestamp, level, event ID, provider) from enumerated OS sources only (Windows Event Log channels; Linux syslog/auth file tails), under a local source allowlist. Sensitive-data classification: refused by default policies, and message text needs a second local opt-in on top of the request — with no redaction promised or performed. The journal is not read in version 1 and unreadable sources degrade to honest partials, never elevation. Proven against fake Linux/Windows backends in CI; installed-system proof is deferred to phase 4C. |
 
+Declarative local checks and signed outbound events (phase 4A):
+in managed mode the agent also evaluates catalogue-declared
+checks from nine compiled types on a bounded local schedule and
+delivers signed transition events over mTLS — but only for types
+the local administrator listed in policy (the default is none),
+only after the server opts in, and never with free text, scripts,
+or any action on the machine. Proven against fake collectors and
+a fake server in CI; installed-system proof is deferred to
+phase 4C. See [`docs/local-checks-events.md`](docs/local-checks-events.md).
+
 Packaging exists for both platforms: Linux `.deb`, `.rpm` and
 tarball artefacts (amd64/arm64) with systemd units and a narrow
 polkit rule, and Windows MSI installers (amd64/arm64, currently
@@ -341,6 +351,7 @@ process never restarts a service itself.
 - [`docs/sensitive-commands.md`](docs/sensitive-commands.md) — `service.restart` end to end: the four cumulative conditions, both allowlists and crash semantics.
 - [`docs/certificates-sessions.md`](docs/certificates-sessions.md) — `certificates.inventory` and `session.list`: store/session evidence, identity exclusion and opt-in, mappings and bounds.
 - [`docs/logs-query.md`](docs/logs-query.md) — `logs.query`: enumerated log sources, metadata-first bounds, message double opt-in with no redaction, cursor semantics and partial-result guidance.
+- [`docs/local-checks-events.md`](docs/local-checks-events.md) — declarative local checks and signed outbound events: the nine check types, policy enablement, the state machine, event/delivery/acknowledgement contract, queue bounds and corruption recovery.
 - [`docs/linux-packaging.md`](docs/linux-packaging.md) — `.deb` / `.rpm` / tarball packaging, systemd units, accounts, permissions and the polkit rule.
 - [`docs/windows-packaging.md`](docs/windows-packaging.md) — unsigned MSI packaging, services, ACLs and upgrade/uninstall semantics.
 - [`docs/key-rotation.md`](docs/key-rotation.md) — certificate renewal and trust-anchor rotation.

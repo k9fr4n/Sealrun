@@ -131,6 +131,34 @@ Rules that are part of the schema:
   and defined below; unknown fields *inside* `audit:` are invalid
   like everywhere else.
 
+### Version 2 additions: `data:`, `logs:` and `checks:` (#58, #68)
+
+A `version: 2` file may add `data:` (`max_sensitivity` plus the six
+`allow_*` opt-ins, all defaulting off / to `operational`, as pinned
+in `docs/command-contracts.md`), `logs:` (`allowed_sources`,
+default `[system]`), and `checks:`:
+
+```yaml
+checks:
+  allowed_types: [disk_free_percent]   # default [] — nothing runs
+```
+
+`checks.allowed_types` is an exact-match list drawn from the nine
+compiled check types (`disk_free_percent`, `service_state`,
+`certificate_expiry`, `security_updates_pending_age`,
+`reboot_pending_age`, `memory_used_percent`, `cpu_used_percent`,
+`antivirus_state`, `server_contact_age`); duplicates, unknown
+names, wildcards, and more than nine entries are `policy_invalid`.
+The empty default is the deliberate-enablement sequence of issue
+#68: a machine runs local checks only for types its administrator
+listed here, and only while the type's data sensitivity fits
+`data.max_sensitivity` (with the default `operational` ceiling,
+`certificate_expiry` and `antivirus_state` additionally require
+`sensitive-data`). Policy can only subtract: it cannot add a
+check, a type, or a wider parameter bound, and checks never
+consult `allowed_commands`. See
+[docs/local-checks-events.md](local-checks-events.md).
+
 ### Audit limits: the `audit:` section (#6)
 
 ```yaml

@@ -677,3 +677,57 @@ func TestRecordSizeCapOnWrite(t *testing.T) {
 		t.Fatalf("PersistTerminal succeeded beyond per-record cap")
 	}
 }
+
+// CI correction round 3: a transient persist failure (e.g. a
+// Windows sharing violation under load) is retried and must
+// not latch the store degraded when it then succeeds.
+func TestPersistTransientFailureRetries(t *testing.T) {
+	e := newTestEnv(t)
+	failures := 0
+	e.store.persistHook = func(point string, rec *Record) error {
+		if point == "beforeRename" && failures < 2 {
+			failures++
+			return errors.New("test: transient lock")
+		}
+		return nil
+	}
+	dec, err := e.store.DecideAndPersist(validInput(1), 1)
+	if err != nil || dec.Kind != DecisionAccept {
+		t.Fatalf("decide = %v/%v, want Accept after transient retries", dec.Kind, err)
+	}
+	if failures != 2 {
+		t.Fatalf("hook failures = %d, want 2 (one per failed attempt)", failures)
+	}
+	if e.store.Degraded() {
+		t.Error("store degraded after recovered transient persist failure")
+	}
+	e.store.persistHook = nil
+}
+
+// CI correction round 3: duplicate decisions are read-only and
+// must resolve even while the store is degraded (a redelivery
+// of a known job must not wedge in the degraded refusal loop),
+// while genuinely new admissions still refuse Degraded.
+func TestDegradedDuplicateDecisions(t *testing.T) {
+	e := newTestEnv(t)
+	rec := e.accept(t, 1)
+	e.store.MarkDegraded()
+	dec, err := e.store.DecideAndPersist(validInput(1), 1)
+	if err != nil || dec.Kind != DecisionDuplicateInFlight {
+		t.Fatalf("in-flight duplicate under degraded = %v/%v, want DuplicateInFlight", dec.Kind, err)
+	}
+	if err := e.store.MarkRunning(rec.JobID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.PersistTerminal(rec.JobID, successResult(rec.JobID, baseTime, baseTime), 1); err != nil {
+		t.Fatal(err)
+	}
+	dec, err = e.store.DecideAndPersist(validInput(1), 1)
+	if err != nil || dec.Kind != DecisionDuplicateTerminal {
+		t.Fatalf("terminal duplicate under degraded = %v/%v, want DuplicateTerminal", dec.Kind, err)
+	}
+	dec, err = e.store.DecideAndPersist(validInput(2), 1)
+	if err != nil || dec.Kind != DecisionDegraded {
+		t.Fatalf("new admission under degraded = %v/%v, want Degraded", dec.Kind, err)
+	}
+}

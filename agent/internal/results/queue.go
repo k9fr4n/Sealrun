@@ -466,6 +466,29 @@ func MarshalEntry(e *Entry) []byte {
 	return append(data, '\n')
 }
 
+// renameFile is the rename seam for put's atomic publish
+// (test-only fault injection, same-package tests).
+var renameFile = os.Rename
+
+// renameWithRetry retries the atomic-publish rename a bounded
+// number of times: on Windows a rename over a target a scanner
+// momentarily holds open fails transiently, and a single-shot
+// failure here would leave the entry's durable state stale
+// forever (in-memory schedule kept, disk never updated — CI
+// correction round 3).
+func renameWithRetry(tmpName, target string) error {
+	var err error
+	for attempt := 0; attempt < 5; attempt++ {
+		if err = renameFile(tmpName, target); err == nil {
+			return nil
+		}
+		if attempt < 4 {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	return err
+}
+
 // put persists e atomically and installs it in the index. Callers
 // check bounds before calling; put itself enforces the per-entry
 // cap. queue.mu discipline is the Transmitter's mutex.
@@ -502,7 +525,7 @@ func (q *Queue) put(e *Entry) (int64, error) {
 		return 0, invalidState("queue entry for job %s cannot be persisted", e.JobID)
 	}
 	target := filepath.Join(q.dir, e.JobID+".json")
-	if err := os.Rename(tmpName, target); err != nil {
+	if err := renameWithRetry(tmpName, target); err != nil {
 		return 0, invalidState("queue entry for job %s cannot be persisted", e.JobID)
 	}
 	keepTmp = false

@@ -649,3 +649,59 @@ func TestManagedCrashW5AndW6ViaWorkerHook(t *testing.T) {
 	t.Run("W5 after terminal persist before audit", func(t *testing.T) { run(t, "terminal", 1) })
 	t.Run("W6 after audit append before flag", func(t *testing.T) { run(t, "audit", 1) })
 }
+
+// CI correction round 3: a successful terminal persist in
+// complete() lifts a degradation latched by an earlier
+// transient failure (e.g. MarkRunning), not only failures
+// seen by complete's own retry loop — otherwise the store
+// stays degraded forever and every redelivery wedges.
+func TestManagedCompleteClearsDegraded(t *testing.T) {
+	e := newManagedEnv(t, jobstate.Config{})
+	job := e.verifiedJob(1, "system.info")
+	if _, err := e.store.DecideAndPersist(jobstate.Input{
+		JobID:            job.JobID,
+		MachineID:        job.MachineID,
+		CommandID:        job.CommandID,
+		Nonce:            job.Nonce,
+		PayloadSHA256:    job.PayloadSHA256,
+		SignerKeyID:      job.SignerKeyID,
+		CatalogueVersion: 1,
+		IssuedAt:         job.IssuedAt,
+		ExpiresAt:        job.ExpiresAt,
+	}, 0); err != nil {
+		t.Fatalf("DecideAndPersist: %v", err)
+	}
+	if err := e.store.MarkRunning(job.JobID); err != nil {
+		t.Fatalf("MarkRunning: %v", err)
+	}
+	e.store.MarkDegraded()
+	if !e.store.Degraded() {
+		t.Fatal("store not degraded after MarkDegraded")
+	}
+	nowStr := time.Now().UTC().Format(time.RFC3339)
+	outcome := runner.JobOutcome{
+		Result: runner.Result{
+			JobID:        job.JobID,
+			Status:       "success",
+			ExitCode:     0,
+			StartedAt:    nowStr,
+			FinishedAt:   nowStr,
+			Data:         json.RawMessage(`{"os":"linux"}`),
+			AgentVersion: "0.1.0-test",
+		},
+		Event:            "execution",
+		CatalogueVersion: 1,
+		SignerKeyID:      job.SignerKeyID,
+		ParameterNames:   []string{},
+		ParametersSHA256: job.PayloadSHA256,
+		FinishedRaw:      time.Now(),
+	}
+	e.adapter.complete(context.Background(), job, outcome)
+	if e.store.Degraded() {
+		t.Fatal("store still degraded after successful terminal persist in complete()")
+	}
+	rec, ok := e.store.Get(job.JobID)
+	if !ok || rec.State != jobstate.StateCompleted || !rec.AuditRecorded {
+		t.Fatalf("record = %+v ok=%v, want completed+audited", rec, ok)
+	}
+}

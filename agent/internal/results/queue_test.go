@@ -3,6 +3,7 @@ package results
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -303,5 +304,42 @@ func TestQueueBoundsEnforcedAtLoad(t *testing.T) {
 	}
 	if _, err := q.put(big); err == nil {
 		t.Errorf("oversized entry must be refused at put")
+	}
+}
+
+// CI correction round 3: a transient rename failure (e.g. a
+// Windows sharing violation under load) is retried a bounded
+// number of times before put gives up.
+func TestQueuePutRenameRetry(t *testing.T) {
+	q := NewQueue(t.TempDir(), "11111111-1111-4111-8111-111111111111", nil)
+	entry := &Entry{JobID: "11111111-1111-4111-8111-111111111111", Envelope: json.RawMessage(`{}`)}
+	realRename := renameFile
+	defer func() { renameFile = realRename }()
+	calls := 0
+	renameFile = func(oldname, newname string) error {
+		calls++
+		if calls <= 2 {
+			return errors.New("test: transient sharing violation")
+		}
+		return realRename(oldname, newname)
+	}
+	if _, err := q.put(entry); err != nil {
+		t.Fatalf("put after transient rename failures: %v", err)
+	}
+	if calls != 3 {
+		t.Fatalf("rename calls = %d, want 3 (2 failures + success)", calls)
+	}
+	// Permanent failure: bounded attempts, then an error.
+	calls = 0
+	renameFile = func(oldname, newname string) error {
+		calls++
+		return errors.New("test: permanent lock")
+	}
+	entry2 := &Entry{JobID: "22222222-2222-4222-8222-222222222222", Envelope: json.RawMessage(`{}`)}
+	if _, err := q.put(entry2); err == nil {
+		t.Fatal("put succeeded despite permanent rename failure")
+	}
+	if calls != 5 {
+		t.Fatalf("rename calls = %d, want bounded 5", calls)
 	}
 }

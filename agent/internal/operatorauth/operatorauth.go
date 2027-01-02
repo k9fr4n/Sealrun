@@ -106,6 +106,14 @@ type VerifiedSensitive struct {
 	// immediate operations, admission plus delay_seconds
 	// for a scheduled reboot. Zero for non-long commands.
 	OperationExecuteAt time.Time
+	// UpdatesWindowEndsAt and UpdatesContext are the
+	// updates.install admission facts (issue #72): the RFC
+	// 3339 UTC end instant of the maintenance window open
+	// at admission, and the admission context object
+	// {window_ends_at, source, items} built by the jobs
+	// hook. Empty for every other command.
+	UpdatesWindowEndsAt string
+	UpdatesContext      json.RawMessage
 }
 
 // NextStage is the precisely defined sink for a verified,

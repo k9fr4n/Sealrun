@@ -42,9 +42,26 @@ type operationOutcome struct {
 	Detail     *string `json:"detail"`
 }
 
+// updateItemState is one per-item entry of the
+// install_updates record extension (issue #72). Category
+// "" means unstated (not yet classified by re-collection);
+// CandidateVersion "" means unstated; Outcome nil means
+// unresolved.
+type updateItemState struct {
+	UpdateID         string  `json:"update_id"`
+	Category         string  `json:"category"`
+	CandidateVersion string  `json:"candidate_version"`
+	Outcome          *string `json:"outcome"`
+}
+
 // operationRecord is one helper operation record: exactly the
-// eighteen pinned fields. The typed parameters persist only
-// inside this administrator-owned helper boundary.
+// eighteen pinned fields, plus the six install_updates
+// extension fields (issue #72) present iff the operation
+// is install_updates and absent otherwise (omitted on the
+// wire for every other operation, and accepted absent on
+// decode for records written before the extension). The
+// typed parameters persist only inside this
+// administrator-owned helper boundary.
 type operationRecord struct {
 	OperationID      string            `json:"operation_id"`
 	Operation        string            `json:"operation"`
@@ -63,6 +80,14 @@ type operationRecord struct {
 	UpdatedAt        string            `json:"updated_at"`
 	TerminalAt       *string           `json:"terminal_at"`
 	Outcome          *operationOutcome `json:"outcome"`
+	// install_updates extension fields (present iff
+	// Operation == install_updates).
+	Source          *string           `json:"source,omitempty"`
+	WindowEndsAt    *string           `json:"window_ends_at,omitempty"`
+	BootIDSHA256    *string           `json:"boot_id_sha256,omitempty"`
+	RebootPending   *bool             `json:"reboot_pending,omitempty"`
+	RebootPerformed *bool             `json:"reboot_performed,omitempty"`
+	Items           []updateItemState `json:"items,omitempty"`
 }
 
 func (r *operationRecord) clone() *operationRecord {
@@ -92,7 +117,35 @@ func (r *operationRecord) clone() *operationRecord {
 		}
 		out.Outcome = &o
 	}
+	out.Source = cloneHelperStr(r.Source)
+	out.WindowEndsAt = cloneHelperStr(r.WindowEndsAt)
+	out.BootIDSHA256 = cloneHelperStr(r.BootIDSHA256)
+	out.RebootPending = cloneHelperBool(r.RebootPending)
+	out.RebootPerformed = cloneHelperBool(r.RebootPerformed)
+	out.Items = cloneUpdateItems(r.Items)
 	return &out
+}
+
+func cloneHelperBool(b *bool) *bool {
+	if b == nil {
+		return nil
+	}
+	v := *b
+	return &v
+}
+
+func cloneUpdateItems(items []updateItemState) []updateItemState {
+	if items == nil {
+		return nil
+	}
+	out := make([]updateItemState, len(items))
+	for i, item := range items {
+		out[i] = updateItemState{
+			UpdateID: item.UpdateID, Category: item.Category,
+			CandidateVersion: item.CandidateVersion, Outcome: cloneHelperStr(item.Outcome),
+		}
+	}
+	return out
 }
 
 func (r *operationRecord) terminal() bool {
@@ -180,6 +233,16 @@ var operationRecordFields = map[string]bool{
 	"authorisation_id": true, "execute_at": true, "state": true,
 	"phase": true, "percent": true, "registered_at": true,
 	"updated_at": true, "terminal_at": true, "outcome": true,
+	// install_updates extension (issue #72): present iff
+	// the operation is install_updates; absent on records
+	// written before the extension.
+	"source": true, "window_ends_at": true, "boot_id_sha256": true,
+	"reboot_pending": true, "reboot_performed": true, "items": true,
+}
+
+var operationUpdateExtensionFields = []string{
+	"source", "window_ends_at", "boot_id_sha256",
+	"reboot_pending", "reboot_performed", "items",
 }
 
 var operationStates = map[string]bool{
@@ -280,8 +343,9 @@ func decodeOperationRecord(raw []byte) (*operationRecord, error) {
 		return nil, fmt.Errorf("helper operations: record: %s", msg)
 	}
 	fields, ok := objectFields(raw, operationRecordFields)
-	if !ok || len(fields) != len(operationRecordFields) {
-		return invalid("must contain exactly the eighteen pinned fields")
+	baseFields := len(operationRecordFields) - len(operationUpdateExtensionFields)
+	if !ok || (len(fields) != baseFields && len(fields) != len(operationRecordFields)) {
+		return invalid("must contain exactly the pinned fields, plus the install_updates extension when present")
 	}
 	for _, name := range []string{
 		"operation_id", "operation", "command_id", "job_id", "machine_id",
@@ -358,7 +422,77 @@ func decodeOperationRecord(raw []byte) (*operationRecord, error) {
 	if rec.Percent != nil && (*rec.Percent < 0 || *rec.Percent > 100) {
 		return invalid("percent is outside 0..100")
 	}
+	// install_updates extension pairing (issue #72):
+	// all six fields present iff install_updates, absent
+	// otherwise (absent accepted for pre-extension
+	// records of other operations).
+	extensionPresent := 0
+	for _, name := range operationUpdateExtensionFields {
+		if _, present := fields[name]; present {
+			extensionPresent++
+		}
+	}
+	if rec.Operation == helperipc.OperationInstallUpdates {
+		if extensionPresent != len(operationUpdateExtensionFields) {
+			return invalid("install_updates record is missing extension fields")
+		}
+		if err := validateUpdateExtension(&rec); err != nil {
+			return invalid(err.Error())
+		}
+	} else if extensionPresent != 0 {
+		return invalid("install_updates extension fields are present on another operation")
+	}
 	return &rec, nil
+}
+
+// validateUpdateExtension strictly checks the
+// install_updates record extension against the typed
+// parameters: source and window form, boot hash form, and
+// the per-item list in authorised order with pinned
+// category/outcome vocabularies.
+func validateUpdateExtension(rec *operationRecord) error {
+	if rec.Source == nil || (*rec.Source != "windows_update" && *rec.Source != "packagekit") {
+		return fmt.Errorf("source is not a pinned value")
+	}
+	if rec.WindowEndsAt == nil {
+		return fmt.Errorf("window_ends_at is missing")
+	}
+	if _, ok := parseStrictSecondsHelper(*rec.WindowEndsAt); !ok {
+		return fmt.Errorf("window_ends_at is not RFC 3339 UTC seconds")
+	}
+	if rec.BootIDSHA256 == nil || !helperipc.IsLowerHex64(*rec.BootIDSHA256) {
+		return fmt.Errorf("boot_id_sha256 is not 64 lowercase hex")
+	}
+	if rec.RebootPending == nil || rec.RebootPerformed == nil {
+		return fmt.Errorf("reboot flags are missing")
+	}
+	params, ok := helperipc.OperationUpdatesParams(rec.Parameters)
+	if !ok {
+		return fmt.Errorf("parameters do not strictly extract")
+	}
+	if len(rec.Items) != len(params.UpdateIDs) {
+		return fmt.Errorf("items do not match the authorised list length")
+	}
+	seen := map[string]struct{}{}
+	for i, item := range rec.Items {
+		if item.UpdateID != params.UpdateIDs[i] {
+			return fmt.Errorf("items are not in authorised order")
+		}
+		if _, dup := seen[item.UpdateID]; dup {
+			return fmt.Errorf("items contain a duplicate identifier")
+		}
+		seen[item.UpdateID] = struct{}{}
+		if item.Category != "" && !helperipc.UpdatesCategoryValid(item.Category) {
+			return fmt.Errorf("item category is not pinned")
+		}
+		if item.Outcome != nil && !helperipc.UpdatesOutcomeValid(*item.Outcome) {
+			return fmt.Errorf("item outcome is not pinned")
+		}
+		if len(item.CandidateVersion) > 256 {
+			return fmt.Errorf("item candidate_version is oversized")
+		}
+	}
+	return nil
 }
 
 func validateHelperOutcome(o *operationOutcome, state string) error {
@@ -465,6 +599,16 @@ func (s *operationStore) update(rec *operationRecord) error {
 	if s.corrupt {
 		return fmt.Errorf("helper operations: store is corrupt")
 	}
+	// A terminal record never changes again (issue #72
+	// iteration 3): an asynchronous driver racing a
+	// terminal transition authored elsewhere (refresh
+	// allowlist failure) must not resurrect or rewrite
+	// it — the update refuses and the driver aborts.
+	for _, existing := range s.records {
+		if existing.OperationID == rec.OperationID && existing.terminal() {
+			return fmt.Errorf("helper operations: record is terminal")
+		}
+	}
 	found := false
 	candidate := make([]*operationRecord, 0, len(s.records))
 	for _, existing := range purgeOperationRecords(s.records, s.nowFn()) {
@@ -530,6 +674,14 @@ type operationBackendResult struct {
 	// adopted onto the terminal outcome when it is a valid
 	// token and dropped otherwise.
 	Detail string
+	// install_updates extension adoption (issue #72):
+	// empty/nil members leave the recorded values alone.
+	UpdatesSource          string
+	UpdatesWindowEndsAt    string
+	UpdatesBootID          string
+	UpdatesRebootPending   *bool
+	UpdatesRebootPerformed *bool
+	UpdatesItems           []updateItemState
 }
 
 // operationBackendFunc is the backend seam. Tests set it
@@ -604,13 +756,39 @@ func (s *Server) operationConflict(candidate *operationRecord) bool {
 		if operationLockKey(rec) == key {
 			return true
 		}
+		// Cross-family lock (issue #72): install_updates
+		// never coexists with a non-terminal service
+		// control or reboot operation, in either
+		// registration direction.
+		if candidate.Operation == helperipc.OperationInstallUpdates {
+			switch rec.Operation {
+			case helperipc.OperationStartService, helperipc.OperationStopService, helperipc.OperationScheduleReboot:
+				return true
+			}
+		}
+		switch candidate.Operation {
+		case helperipc.OperationStartService, helperipc.OperationStopService, helperipc.OperationScheduleReboot:
+			if rec.Operation == helperipc.OperationInstallUpdates {
+				return true
+			}
+		}
 	}
 	return active >= maxHelperConcurrentOperations
 }
 
 // serviceControlBusy reports whether a non-terminal
 // start_service/stop_service record for exactly this service
-// exists (issue #70 iteration 3, L6 restart serialisation).
+// exists (issue #70 iteration 3, L6 restart serialisation),
+// or whether any non-terminal install_updates record exists
+// (issue #72 iteration 3: restarting a service underneath a
+// running installation is the interference the cross-family
+// lock exists to prevent; the restart pipeline consults this
+// helper, so both directions are covered here. The reciprocal
+// direction — install_updates registration while a synchronous
+// restart_service execution is in flight — cannot be observed
+// helper-side because restart_service writes no operation
+// record; its executions are short and the agent-side locks
+// bound admission instead.)
 func (s *Server) serviceControlBusy(serviceName string) bool {
 	if s.opsStore == nil {
 		return false
@@ -618,6 +796,9 @@ func (s *Server) serviceControlBusy(serviceName string) bool {
 	for _, rec := range s.opsStore.list() {
 		if rec.terminal() {
 			continue
+		}
+		if rec.Operation == helperipc.OperationInstallUpdates {
+			return true
 		}
 		if rec.Operation != helperipc.OperationStartService && rec.Operation != helperipc.OperationStopService {
 			continue
@@ -694,7 +875,52 @@ func operationResponseForRecord(requestID string, rec *operationRecord, auditID 
 	if rec.Outcome != nil && rec.Outcome.Detail != nil {
 		resp.Detail = cloneHelperStr(rec.Outcome.Detail)
 	}
+	// Terminal install_updates records carry the strict
+	// five-field result object (issue #72), built from
+	// the persisted per-item record.
+	if rec.Operation == helperipc.OperationInstallUpdates && rec.terminal() {
+		if raw, ok := marshalTerminalUpdatesResult(rec); ok {
+			resp.Result = raw
+		}
+	}
 	return resp
+}
+
+// marshalTerminalUpdatesResult builds the terminal
+// result object for one terminal install_updates record.
+func marshalTerminalUpdatesResult(rec *operationRecord) (json.RawMessage, bool) {
+	if rec.Source == nil {
+		return nil, false
+	}
+	params, ok := helperipc.OperationUpdatesParams(rec.Parameters)
+	if !ok {
+		return nil, false
+	}
+	result := helperipc.TerminalUpdatesResult{
+		Source:          *rec.Source,
+		RebootPolicy:    params.RebootPolicy,
+		RebootPending:   rec.RebootPending != nil && *rec.RebootPending,
+		RebootPerformed: rec.RebootPerformed != nil && *rec.RebootPerformed,
+	}
+	if len(rec.Items) != len(params.UpdateIDs) {
+		return nil, false
+	}
+	for _, item := range rec.Items {
+		entry := helperipc.TerminalUpdateItem{UpdateID: item.UpdateID, Outcome: "outcome_unknown"}
+		if item.Category != "" {
+			cat := item.Category
+			entry.Category = &cat
+		}
+		if item.Outcome != nil {
+			entry.Outcome = *item.Outcome
+		}
+		result.Items = append(result.Items, entry)
+	}
+	raw, err := json.Marshal(result)
+	if err != nil || !helperipc.ValidateUpdatesTerminalResult(raw) {
+		return nil, false
+	}
+	return raw, true
 }
 
 func cloneHelperStr(s *string) *string {
@@ -800,7 +1026,16 @@ func (s *Server) handleOperation(conn net.Conn, acc acceptedConn, frame []byte, 
 		s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
 		return
 	}
-	if req.Operation == helperipc.OperationTerminateProcess {
+	if req.Operation == helperipc.OperationInstallUpdates {
+		// Issue #72: operation + reboot permission at
+		// registration; categories are enforced at
+		// installation start against the re-collection.
+		updParams, _ := helperipc.OperationUpdatesParams(req.Parameters)
+		if s.allowlist == nil || !s.allowlist.AllowsUpdates(nil, updParams.RebootPolicy, req.MachineID, req.CatalogueVersion) {
+			s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
+			return
+		}
+	} else if req.Operation == helperipc.OperationTerminateProcess {
 		if s.allowlist == nil || !s.allowlist.AllowsTerminate(terminateName, terminateParams.Force, req.MachineID, req.CatalogueVersion) {
 			s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
 			return
@@ -877,6 +1112,30 @@ func (s *Server) handleOperation(conn net.Conn, acc acceptedConn, frame []byte, 
 		Phase:        initialPhaseForOperation(req.Operation),
 		RegisteredAt: formatHelperSeconds(now),
 		UpdatedAt:    formatHelperSeconds(now),
+	}
+	// Issue #72: the install_updates draft carries the
+	// extension fields from the first persisted moment:
+	// native source, registered window end, boot identity
+	// at dispatch, cleared reboot flags, and one
+	// unresolved item per authorised identifier in order.
+	if req.Operation == helperipc.OperationInstallUpdates {
+		updParams, _ := helperipc.OperationUpdatesParams(req.Parameters)
+		bootHash, bootErr := helperBootIDHash()
+		if bootErr != nil || !helperipc.IsLowerHex64(bootHash) {
+			s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
+			return
+		}
+		source := updatesNativeSource
+		windowEnd := req.WindowEndsAtText
+		falseFlag := false
+		draft.Source = &source
+		draft.WindowEndsAt = &windowEnd
+		draft.BootIDSHA256 = &bootHash
+		draft.RebootPending = &falseFlag
+		draft.RebootPerformed = &falseFlag
+		for _, id := range updParams.UpdateIDs {
+			draft.Items = append(draft.Items, updateItemState{UpdateID: id})
+		}
 	}
 	if s.operationConflict(draft) {
 		s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
@@ -1043,6 +1302,28 @@ func applyBackendResult(rec *operationRecord, result operationBackendResult, now
 	if rec.Percent != nil && (out.Percent == nil || *out.Percent < *rec.Percent) {
 		out.Percent = cloneHelperInt(rec.Percent)
 	}
+	// install_updates extension adoption (issue #72).
+	if result.UpdatesSource != "" {
+		v := result.UpdatesSource
+		out.Source = &v
+	}
+	if result.UpdatesWindowEndsAt != "" {
+		v := result.UpdatesWindowEndsAt
+		out.WindowEndsAt = &v
+	}
+	if result.UpdatesBootID != "" {
+		v := result.UpdatesBootID
+		out.BootIDSHA256 = &v
+	}
+	if result.UpdatesRebootPending != nil {
+		out.RebootPending = cloneHelperBool(result.UpdatesRebootPending)
+	}
+	if result.UpdatesRebootPerformed != nil {
+		out.RebootPerformed = cloneHelperBool(result.UpdatesRebootPerformed)
+	}
+	if result.UpdatesItems != nil {
+		out.Items = cloneUpdateItems(result.UpdatesItems)
+	}
 	out.UpdatedAt = formatHelperSeconds(now)
 	if out.terminal() {
 		out.Phase = "terminal"
@@ -1086,6 +1367,14 @@ func (s *Server) handleRePresentation(conn net.Conn, base AuditEntry, actx audit
 	if !execOK || !req.ExecuteAt.Equal(storedExecuteAt) {
 		s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
 		return
+	}
+	// Issue #72: a differing window_ends_at is a differing
+	// binding.
+	if rec.Operation == helperipc.OperationInstallUpdates {
+		if rec.WindowEndsAt == nil || req.WindowEndsAtText != *rec.WindowEndsAt {
+			s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
+			return
+		}
 	}
 	if rec.Operation != req.Operation || rec.CommandID != req.CommandID ||
 		rec.JobID != req.JobID || rec.MachineID != req.MachineID ||
@@ -1159,6 +1448,16 @@ func (s *Server) recordAllowlistAllows(rec *operationRecord) bool {
 	if s.allowlist == nil {
 		return false
 	}
+	// Issue #72: install_updates refreshes re-check
+	// operation and reboot permission (categories are
+	// re-checked by the driver at installation start).
+	if rec.Operation == helperipc.OperationInstallUpdates {
+		parsed, ok := helperipc.OperationUpdatesParams(rec.Parameters)
+		if !ok {
+			return false
+		}
+		return s.allowlist.AllowsUpdates(nil, parsed.RebootPolicy, rec.MachineID, rec.CatalogueVersion)
+	}
 	// Issue #71: terminate refreshes re-check operation,
 	// exact name and force permission — the new gates never
 	// repeat the #70 denylist-refresh gap for these fields.
@@ -1187,10 +1486,20 @@ func (s *Server) failRefreshAllowlist(base AuditEntry, actx auditContext, starte
 	if rec.Operation == helperipc.OperationTerminateProcess {
 		detail = "refused_critical"
 	}
-	return s.persistBackendTransition(base, actx, started, rec, operationBackendResult{
+	if rec.Operation == helperipc.OperationInstallUpdates {
+		detail = "partial_failure"
+	}
+	updated := s.persistBackendTransition(base, actx, started, rec, operationBackendResult{
 		State: "failed", Phase: "terminal",
 		ReasonCode: rejection.CodeHelperRejected, Detail: detail,
 	}, now)
+	// Issue #72 iteration 3: a terminalised install_updates
+	// record cancels its asynchronous driver so no further
+	// native call can resurrect it.
+	if rec.Operation == helperipc.OperationInstallUpdates && s.updatesCanceller != nil {
+		s.updatesCanceller.CancelOperation(rec.OperationID)
+	}
+	return updated
 }
 
 // refreshOperation applies the schedule_reboot due-check and,

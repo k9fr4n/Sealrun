@@ -124,10 +124,14 @@ absent (a present authorisation is `helper_rejected`),
 the pinned grammar; `terminate_process` parameters are
 exactly `{pid, process_name, started_at, force}` plus
 `session_id` only when supplied, under the same strict
-grammar helper-side (issue #71); the remaining schema
-arrives with its owning issue and the digest is always
-recomputed here from the typed
-parameters. The `restart_service` and `apply_update` shapes are
+grammar helper-side (issue #71); `install_updates`
+parameters are exactly `{update_ids, reboot_policy,
+max_duration_minutes}` under the strict typed grammar
+(issue #72), and its registration carries the additional
+`window_ends_at` field (RFC 3339 UTC, required iff
+`install_updates`, forbidden otherwise). The digest is
+always recomputed here from the typed parameters. The
+`restart_service` and `apply_update` shapes are
 byte-identical to phase 3: neither carries any new field, and
 each decoder rejects the other's fields. Responses for the six
 gain exactly `operation_state` (the eight-state vocabulary),
@@ -559,13 +563,13 @@ real controllers in #41) — #40/#39 pins govern here.
 
 The production dispatcher installed through `Config`
 (`OperationBackend` / `OperationBackendAvailable`) routes
-by typed operation. `install_updates` is unavailable: an
-availability pre-check refuses its first registration
-exactly like a missing backend (`helper_rejected`, audited,
-no record), while test fakes that set
-`Server.operationBackend` directly keep the older
-nil-means-available semantics. `terminate_process` has its
-backend since issue #71 (below).
+by typed operation. `install_updates` has its backend
+since issue #72 (below): a dispatcher constructed without
+one still refuses its first registration exactly like a
+missing backend (`helper_rejected`, audited, no record),
+while test fakes that set `Server.operationBackend`
+directly keep the older nil-means-available semantics.
+`terminate_process` has its backend since issue #71 (below).
 
 - **`start_service` / `stop_service`** — shared
   prior-state orchestration over a platform driver
@@ -667,6 +671,22 @@ backend since issue #71 (below).
   recorded `scheduled` reboot over the authenticated
   agent peer, serialised with initiation on the helper's
   one-request-at-a-time handling.
+- **`install_updates`** (issue #72) — asynchronous
+  per-operation driver: re-collection through the native
+  mechanism (Windows Update Agent COM on Windows,
+  PackageKit D-Bus on Linux), category reconcile against
+  `allowed_update_categories`, the `allow_update_reboot`
+  gate, installed-only-exact-identifiers in one native
+  batch, verification by re-collection, and the
+  in-window reboot only under `if_required_in_window`
+  with the intention persisted before initiation. The
+  helper record extension (source, window end, boot
+  hash, reboot flags, per-item outcomes) is written from
+  the first persisted moment; terminal transitions happen
+  only through the Invoke return path so the outcome is
+  audited exactly once. Terminal responses carry the
+  additive five-field `result` object. Full contract:
+  [`docs/commands/updates-install.md`](commands/updates-install.md).
 
 Execution-time re-checks: first registrations re-verify
 signature, binding, digest, allowlists, locks and replay
@@ -686,8 +706,10 @@ the normal re-presentation path; the maintenance-window
 re-check at execution time is the agent's freshly reloaded
 policy (the helper never loads agent policy), conveyed by
 `window_confirmed`. Responses gain the additive `detail`
-field (always present, string token or null; exactly ten
-response fields) carrying the per-command detail
+field (always present, string token or null; ten response
+fields, plus the additive terminal `result` field on
+terminal `install_updates` responses since issue #72)
+carrying the per-command detail
 enumeration into the terminal outcome. Helper audit intent
 is written before the control/initiation call and outcome
 after, with the validated service-name field as before;

@@ -198,6 +198,12 @@ func TestAgentBinaryPurity(t *testing.T) {
 				if (tokenText == "advapi32" || tokenText == "ole32" || tokenText == "oleaut32") && rel == "agent/internal/commands/updatespending" {
 					continue
 				}
+				// The updates.install admission probe binds
+				// the system-bus socket for a read-only
+				// activatable-name query only (issue #72).
+				if tokenText == "system_bus_socket" && rel == "agent/internal/commands/updatesinstall" {
+					continue
+				}
 				// The security.posture checks bind the same
 				// query-only libraries plus netapi32/tbs for
 				// the admin count and TPM device info.
@@ -240,6 +246,7 @@ func TestAgentBinaryPurity(t *testing.T) {
 		purityModulePrefix + "agent/internal/commands/sessionlist",
 		purityModulePrefix + "agent/internal/commands/logsquery",
 		purityModulePrefix + "agent/internal/commands/updatespending",
+		purityModulePrefix + "agent/internal/commands/updatesinstall",
 		purityModulePrefix + "agent/internal/servicerestart",
 		purityModulePrefix + "agent/internal/helperclient",
 		purityModulePrefix + "agent/internal/helperipc",

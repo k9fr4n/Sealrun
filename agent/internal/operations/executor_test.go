@@ -366,30 +366,30 @@ func TestExecutorAuditGates(t *testing.T) {
 
 func TestExecutorPollAllAdoptionAndRegression(t *testing.T) {
 	fx := newExecutorFixture(t)
-	job := makeVerifiedJob(t, "updates.install", `{}`, 8, testNow)
+	job := makeVerifiedJob(t, "service.start", `{"service_name":"sshd"}`, 8, testNow)
 	if err := fx.exec.ReceiveOperation(context.Background(), job); err != nil {
 		t.Fatal(err)
 	}
 	opID := fx.helper.calls[0].OperationID
 	pct := func(v int) *int { return &v }
-	// Progress adoption: running/preparing at 10%.
+	// Progress adoption: running/dispatching at 10%.
 	fx.helper.handler = func(req helperipc.OperationRequest) (helperipc.OperationResult, error) {
-		return helperipc.OperationResult{Status: helperipc.StatusOK, OperationState: StateRunning, Phase: "preparing", Percent: pct(10)}, nil
+		return helperipc.OperationResult{Status: helperipc.StatusOK, OperationState: StateRunning, Phase: "dispatching", Percent: pct(10)}, nil
 	}
 	fx.clock.advance(6 * time.Second)
 	fx.exec.PollAll(context.Background())
 	rec, _ := fx.manager.Lookup(opID)
-	if rec.Phase != "preparing" || rec.Percent == nil || *rec.Percent != 10 {
+	if rec.Phase != "dispatching" || rec.Percent == nil || *rec.Percent != 10 {
 		t.Fatalf("after poll = %s/%v", rec.Phase, rec.Percent)
 	}
 	// Percent regression refused: prior kept.
 	fx.helper.handler = func(req helperipc.OperationRequest) (helperipc.OperationResult, error) {
-		return helperipc.OperationResult{Status: helperipc.StatusOK, OperationState: StateRunning, Phase: "downloading", Percent: pct(5)}, nil
+		return helperipc.OperationResult{Status: helperipc.StatusOK, OperationState: StateRunning, Phase: "waiting_state", Percent: pct(5)}, nil
 	}
 	fx.clock.advance(6 * time.Second)
 	fx.exec.PollAll(context.Background())
 	rec, _ = fx.manager.Lookup(opID)
-	if *rec.Percent != 10 || rec.Phase == "downloading" {
+	if *rec.Percent != 10 || rec.Phase == "waiting_state" {
 		t.Fatalf("regression must keep prior: phase=%s pct=%v", rec.Phase, *rec.Percent)
 	}
 	// Terminal adoption audits and cleans the presentation.

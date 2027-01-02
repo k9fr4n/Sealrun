@@ -1,6 +1,7 @@
 package jobstate
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -52,6 +53,13 @@ type Input struct {
 	// was admitted under (issue #41 sensitive jobs only; ""
 	// for read-only jobs). Recorded on the admission record.
 	AuthorisationID string
+	// Updates retention triple (issue #72): set only by the
+	// operations executor, only for updates.install jobs.
+	// All three must be present together or all absent;
+	// validateRecord enforces the pairing on the record.
+	EffectiveParameters     json.RawMessage
+	OperatorAuthorisation   json.RawMessage
+	UpdatesAdmissionContext json.RawMessage
 }
 
 // Decision is the outcome of DecideAndPersist. Record is a clone
@@ -464,6 +472,20 @@ func (s *Store) validateInput(in Input) error {
 	if in.AuthorisationID != "" && !isUUIDv4(in.AuthorisationID) {
 		return invalid("authorisation_id is not a canonical UUIDv4")
 	}
+	// Updates retention triple (issue #72): all three or
+	// none, and only for updates.install.
+	retained := 0
+	for _, raw := range []json.RawMessage{in.EffectiveParameters, in.OperatorAuthorisation, in.UpdatesAdmissionContext} {
+		if len(raw) > 0 {
+			retained++
+		}
+	}
+	if retained != 0 && retained != 3 {
+		return invalid("job updates retention fields must be present together")
+	}
+	if retained == 3 && in.CommandID != "updates.install" {
+		return invalid("job updates retention is only for updates.install")
+	}
 	return nil
 }
 
@@ -534,6 +556,11 @@ func (s *Store) DecideAndPersist(in Input, maxInFlight int) (Decision, error) {
 	}
 	if in.AuthorisationID != "" {
 		rec.AuthorisationID = strPtr(in.AuthorisationID)
+	}
+	if len(in.EffectiveParameters) > 0 {
+		rec.EffectiveParameters = append(json.RawMessage(nil), in.EffectiveParameters...)
+		rec.OperatorAuthorisation = append(json.RawMessage(nil), in.OperatorAuthorisation...)
+		rec.UpdatesAdmissionContext = append(json.RawMessage(nil), in.UpdatesAdmissionContext...)
 	}
 	if verr := validateRecord(rec, rec.JobID, s.machineID); verr != nil {
 		return Decision{}, verr

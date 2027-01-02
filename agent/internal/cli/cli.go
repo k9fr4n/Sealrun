@@ -48,6 +48,7 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/systemreboot"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/systemrebootcancel"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/systemresources"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands/updatesinstall"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/updatespending"
 	"github.com/sealrun/sealrun-agent/agent/internal/identity"
 	"github.com/sealrun/sealrun-agent/agent/internal/paths"
@@ -259,6 +260,9 @@ func registerCommands(stateDir string, reg *commands.Registry) error {
 		return err
 	}
 	if err := reg.Register(processterminate.New()); err != nil {
+		return err
+	}
+	if err := reg.Register(updatesinstall.New()); err != nil {
 		return err
 	}
 	return reg.Register(servicerestart.New())

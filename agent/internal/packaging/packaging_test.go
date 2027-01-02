@@ -154,6 +154,9 @@ func TestPolkitRuleExact(t *testing.T) {
 		"    if (action.id == \"org.freedesktop.login1.reboot\") {\n" +
 		"        return polkit.Result.YES;\n" +
 		"    }\n" +
+		"    if (action.id == \"org.freedesktop.packagekit.update-packages\") {\n" +
+		"        return polkit.Result.YES;\n" +
+		"    }\n" +
 		"});\n"
 	if string(data) != want {
 		t.Fatalf("polkit rule differs from the pinned grant:\n got: %q\nwant: %q", string(data), want)

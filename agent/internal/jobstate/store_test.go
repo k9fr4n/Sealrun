@@ -326,12 +326,16 @@ func TestRecordSchemaAndPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 19 phase-2 fields plus the two issue-#41 additive fields
-	// (authorisation_id, dispatch_intent_at), both null here.
-	if len(top) != 21 {
-		t.Errorf("record has %d fields, want exactly 21: %v", len(top), keys(top))
+	// (authorisation_id, dispatch_intent_at), plus the three
+	// issue-#72 updates retention fields — all null here.
+	if len(top) != 24 {
+		t.Errorf("record has %d fields, want exactly 24: %v", len(top), keys(top))
 	}
 	if string(top["authorisation_id"]) != "null" || string(top["dispatch_intent_at"]) != "null" {
 		t.Errorf("sensitive fields = %s/%s, want null/null for a read-only job", top["authorisation_id"], top["dispatch_intent_at"])
+	}
+	if string(top["effective_parameters"]) != "null" || string(top["operator_authorisation"]) != "null" || string(top["updates_admission_context"]) != "null" {
+		t.Errorf("updates retention fields must be null for a non-updates.install job: %s", data)
 	}
 	if rec.State != StateReceived || rec.CatalogueVersion != 0 || rec.StartedAt != nil ||
 		rec.FinishedAt != nil || rec.Result != nil || rec.AuditRecorded || rec.ResultAckedAt != nil {
@@ -340,7 +344,7 @@ func TestRecordSchemaAndPermissions(t *testing.T) {
 	if rec.ReceivedAt != formatRecordTime(baseTime) || rec.UpdatedAt != rec.ReceivedAt {
 		t.Errorf("received_at/updated_at = %q/%q, want clock %q", rec.ReceivedAt, rec.UpdatedAt, formatRecordTime(baseTime))
 	}
-	if strings.Contains(string(data), "parameters") {
+	if strings.Contains(string(data), `"secret_name"`) {
 		t.Errorf("record stores parameter data: %s", data)
 	}
 	if runtime.GOOS == "linux" {

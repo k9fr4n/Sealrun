@@ -45,6 +45,7 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/commands"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/processterminate"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/systeminfo"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands/updatesinstall"
 	"github.com/sealrun/sealrun-agent/agent/internal/config"
 	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
 	"github.com/sealrun/sealrun-agent/agent/internal/identity"
@@ -610,7 +611,8 @@ type env struct {
 	operationRedelivered func(ctx context.Context, jobID string) error
 	// Issue #71 identity hook; nil keeps the fail-closed nil
 	// behaviour unless a test wires a checker.
-	processIdentityCheck func(params helperipc.TerminateParams) processterminate.Classification
+	processIdentityCheck  func(params helperipc.TerminateParams) processterminate.Classification
+	updatesAdmissionCheck func(ctx context.Context, in updatesinstall.AdmissionInput) updatesinstall.AdmissionResult
 }
 
 const testNowText = "2026-12-29T10:05:00Z"
@@ -786,6 +788,7 @@ func (e *env) buildPollerClient(t *testing.T, client *transport.Client) *Poller 
 		Operations:            e.operations,
 		OperationRedelivered:  e.operationRedelivered,
 		ProcessIdentityCheck:  e.processIdentityCheck,
+		UpdatesAdmissionCheck: e.updatesAdmissionCheck,
 	})
 	if err != nil {
 		t.Fatal(err)

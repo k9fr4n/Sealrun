@@ -361,7 +361,7 @@ jobs:
   fuzz:
     name: fuzz (bounded campaigns)
     runs-on: ubuntu-latest
-    # 30m cap: 76 sequential 10s fuzz campaigns plus per-target compile
+    # 30m cap: 83 sequential 10s fuzz campaigns plus per-target compile
     # overhead exceed 15m (that cap cancelled a zero-failure run).
     timeout-minutes: 30
     steps:
@@ -465,6 +465,9 @@ jobs:
           fuzz_one agent/internal/revocation/verify FuzzRevocationListDecode
           fuzz_one agent/internal/enrol FuzzEnrolmentStateDecode
           fuzz_one agent/internal/updateverify FuzzDecodePayload
+          fuzz_one agent/internal/helperipc FuzzUpdatesParamsDecode
+          fuzz_one agent/internal/helper FuzzParseDBusPackages
+          fuzz_one agent/internal/operations FuzzTerminalResultDecode
 
   linux-packages:
     name: linux-packages

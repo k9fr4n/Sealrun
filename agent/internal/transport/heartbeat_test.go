@@ -116,6 +116,7 @@ func TestHeartbeatPayloadGoldenFields(t *testing.T) {
 		"command.system.reboot.v1",
 		"command.system.reboot_cancel.v1",
 		"command.system.resources.v1",
+		"command.updates.install.v1",
 		"command.updates.pending.v1",
 		"heartbeat.v1",
 		"platform." + runtime.GOOS,

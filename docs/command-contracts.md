@@ -53,8 +53,9 @@ and authorises nothing.
 | `system.reboot` | 1 | `sensitive` | `operational` | `schedule_reboot` | 30 s | 16 KiB | 60 s |
 | `system.reboot_cancel` | 1 | `operate` | `operational` | `cancel_reboot` | 30 s | 16 KiB | 10 s |
 | `process.terminate` | 1 | `sensitive` | `sensitive-data` | `terminate_process` | 60 s | 16 KiB | 30 s |
+| `updates.install` | 1 | `sensitive` | `operational` | `install_updates` | 120 s | 128 KiB | 3600 s |
 
-All nineteen run on Linux and Windows. Dispatch of `service.restart` stays
+All twenty run on Linux and Windows. Dispatch of `service.restart` stays
 additionally bounded by the helper IPC deadline. The registry is
 compiled in and immutable.
 
@@ -82,23 +83,30 @@ I): the pinned ID `system.reboot_cancel` is valid, no
 previously valid ID changes, and previously invalid underscore
 IDs become syntactically valid inert unknowns.
 
-Remaining pinned future 4B entry (not compiled in; timeouts are
-admission timeouts, never operation durations). The first
-five rows of the original 4B.1 table — `service.start`,
-`service.stop`, `system.reboot`, `system.reboot_cancel` and
-`process.terminate` — are compiled in the production registry
-above since issues #70/#71:
-
-| `id` | schema | risk | data | platforms | helper | family | admission timeout | output cap | rate interval | burst |
-|---|---:|---|---|---|---|---|---:|---:|---:|---:|
-| `updates.install` | 1 | `sensitive` | `operational` | linux, windows | `install_updates` | `updates_install` | 120 s | 128 KiB | 3600 s | 1 |
-
-Until its owning issue compiles it, a catalogue declaring
-it declares an unknown command: inert, refused
-`command_not_implemented`, and no `command.<id>.v1` capability
-is announced. The catalogue carries no operation, window,
+All five rows of the original 4B.1 table are compiled in the
+production registry above since issues #70/#71/#72:
+`service.start`, `service.stop`, `system.reboot`,
+`system.reboot_cancel`, `process.terminate` and
+`updates.install` (admission timeout 120 s — admission only,
+never the operation duration — output cap 128 KiB, rate
+interval 3600 s, burst 1). No future 4B business entry
+remains. The catalogue carries no operation, window,
 concurrency or execution field; one declaring such a field is
 `catalogue_invalid`.
+
+`updates.install` parameters are the exact effective set
+`{update_ids, reboot_policy, max_duration_minutes}`:
+`update_ids` is an `array` property (the additive schema
+language extension of issue #72, catalogue
+`format_version` still 2) of 1..200 unique strings of
+1..256 bytes each matching
+`^[A-Za-z0-9][A-Za-z0-9._+:\-]{0,255}$`; `reboot_policy` is
+one of `never` (default), `if_required_in_window`,
+`schedule_separately`; `max_duration_minutes` is an integer
+15..720 (default 240). Defaults are materialised before
+hashing. Its terminal operation-update result is the strict
+five-field object (see
+[docs/commands/updates-install.md](commands/updates-install.md)).
 
 ## Catalogue `format_version` 2
 

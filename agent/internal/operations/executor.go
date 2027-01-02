@@ -63,6 +63,15 @@ type Config struct {
 	// BootIDHash, when set, returns the lowercase hex SHA-256
 	// of the current boot identity ("" when unavailable).
 	BootIDHash func() (string, error)
+	// UpdatesVerify, when set, performs the agent-side
+	// terminal verification re-collection for
+	// updates_install (issue #72): it merges one helper
+	// terminal result (or derives the recovery record when
+	// helperResult is nil) against a fresh pending-set
+	// collection and returns the terminal result object,
+	// state, reason code and detail. Nil leaves the
+	// executor on its context-only fallback records.
+	UpdatesVerify func(ctx context.Context, params helperipc.UpdatesParams, admissionContext json.RawMessage, helperResult json.RawMessage) (result json.RawMessage, state string, reasonCode string, detail string, ok bool)
 	// Contracts overrides the registry consulted for the
 	// operation family; nil uses the production set.
 	Contracts    *catalogue.Contracts
@@ -247,9 +256,7 @@ func (e *Executor) ReceiveOperation(ctx context.Context, job operatorauth.Verifi
 		return err
 	}
 
-	// Job-store admission record (received), before any
-	// dispatch: the admission result persists terminal into it.
-	if _, derr := e.cfg.Store.DecideAndPersist(jobstate.Input{
+	jobInput := jobstate.Input{
 		JobID:            job.JobID,
 		MachineID:        job.MachineID,
 		CommandID:        job.CommandID,
@@ -260,12 +267,21 @@ func (e *Executor) ReceiveOperation(ctx context.Context, job operatorauth.Verifi
 		IssuedAt:         job.JobIssuedAt,
 		ExpiresAt:        job.JobExpiresAt,
 		AuthorisationID:  job.AuthorisationID,
-	}, 0); derr != nil {
+	}
+	// Updates retention (issue #72): only this family,
+	// only from the verified job's admission facts.
+	if family == FamilyUpdatesInstall && len(job.UpdatesContext) > 0 && job.UpdatesWindowEndsAt != "" {
+		jobInput.EffectiveParameters = append(json.RawMessage(nil), job.Parameters...)
+		jobInput.OperatorAuthorisation = append(json.RawMessage(nil), job.OperatorAuthorisation...)
+		jobInput.UpdatesAdmissionContext = append(json.RawMessage(nil), job.UpdatesContext...)
+	}
+	// Job-store admission record (received), before any
+	// dispatch: the admission result persists terminal into it.
+	if _, derr := e.cfg.Store.DecideAndPersist(jobInput, 0); derr != nil {
 		// The operation record exists but no job record does:
 		// fail the operation closed rather than dispatch into
 		// a state that cannot be reported.
-		_, _ = e.cfg.Manager.Transition(rec.OperationID, StateFailed, "terminal", nil,
-			&Outcome{Result: "failed", ReasonCode: strPtr(rejection.CodeJobStateInvalid)}, e.now())
+		_, _ = e.terminateDetail(rec.OperationID, StateFailed, "terminal", nil, rejection.CodeJobStateInvalid, "", names)
 		return derr
 	}
 	if e.afterCreateHook != nil {
@@ -277,10 +293,9 @@ func (e *Executor) ReceiveOperation(ctx context.Context, job operatorauth.Verifi
 	// and the admission result reports that failure.
 	if err := e.cfg.AuditWrite(e.admittedEvent(job, names, e.now())); err != nil {
 		e.logLine(fmt.Sprintf("operation %s audit_unavailable (admission could not be recorded)", rec.OperationID))
-		out, terr := e.cfg.Manager.Transition(rec.OperationID, StateFailed, "terminal", nil,
-			&Outcome{Result: "failed", ReasonCode: strPtr(rejection.CodeAuditUnavailable)}, e.now())
+		out, terr := e.terminateDetail(rec.OperationID, StateFailed, "terminal", nil, rejection.CodeAuditUnavailable, "", names)
 		if terr == nil {
-			e.auditTerminal(out, names, e.now())
+			rec = out
 		}
 		return e.finishAdmission(ctx, job, started, rec, rejection.CodeAuditUnavailable)
 	}
@@ -292,6 +307,19 @@ func (e *Executor) ReceiveOperation(ctx context.Context, job operatorauth.Verifi
 	}
 	if e.afterIntentHook != nil {
 		e.afterIntentHook()
+	}
+
+	// Admission-only updates (issue #72): no item is
+	// installable, so no helper dispatch happens. The
+	// operation still reports its live admission envelope
+	// (running) and terminalises on the next family poll
+	// from the retained context.
+	if family == FamilyUpdatesInstall && admissionOnlyContext(job.UpdatesContext) {
+		out, terr := e.cfg.Manager.Transition(rec.OperationID, StateRunning, "queued", nil, nil, e.now())
+		if terr != nil {
+			return terr
+		}
+		return e.finishAdmissionEnvelope(ctx, job, started, out)
 	}
 
 	req, err := e.buildRequest(job, contract, rec, executeAt, nil)
@@ -399,7 +427,7 @@ func (e *Executor) buildRequest(job operatorauth.VerifiedSensitive, contract cat
 			deadline = capAt
 		}
 	}
-	return helperipc.OperationRequest{
+	req := helperipc.OperationRequest{
 		Version:               helperipc.Version,
 		RequestID:             requestID,
 		Operation:             contract.HelperOperation,
@@ -414,7 +442,19 @@ func (e *Executor) buildRequest(job operatorauth.VerifiedSensitive, contract cat
 		OperationID:           rec.OperationID,
 		ExecuteAt:             executeAt,
 		WindowConfirmed:       windowConfirmed,
-	}, nil
+	}
+	if contract.OperationFamily == FamilyUpdatesInstall {
+		if job.UpdatesWindowEndsAt == "" {
+			return helperipc.OperationRequest{}, fmt.Errorf("operations: updates window end is missing")
+		}
+		windowEnd, perr := time.Parse(time.RFC3339, job.UpdatesWindowEndsAt)
+		if perr != nil {
+			return helperipc.OperationRequest{}, fmt.Errorf("operations: updates window end is invalid")
+		}
+		req.WindowEndsAt = windowEnd
+		req.WindowEndsAtText = job.UpdatesWindowEndsAt
+	}
+	return req, nil
 }
 
 // terminate moves an operation to a terminal outcome and
@@ -441,7 +481,23 @@ func (e *Executor) terminateDetail(operationID, toState, phase string, percent *
 			outcome.Detail = &detail
 		}
 	}
-	out, err := e.cfg.Manager.Transition(operationID, toState, phase, percent, outcome, e.now())
+	// Issue #72 iteration 3: terminal updates_install
+	// transitions always carry their five-field result —
+	// the Manager refuses the outcome-only shape. The
+	// fallback result is synthesised from the retained
+	// admitting job context (empty items only when no
+	// retention exists at all).
+	var out Record
+	var err error
+	if IsTerminalState(toState) {
+		if current, found := e.cfg.Manager.Lookup(operationID); found && current.Family == FamilyUpdatesInstall {
+			raw := e.updatesFallbackResult(current)
+			out, err = e.cfg.Manager.TransitionWithResult(operationID, toState, phase, percent, outcome, raw, e.now())
+		}
+	}
+	if err == nil && out.OperationID == "" {
+		out, err = e.cfg.Manager.Transition(operationID, toState, phase, percent, outcome, e.now())
+	}
 	if err != nil {
 		return Record{}, err
 	}
@@ -747,10 +803,13 @@ func (e *Executor) pollRecord(ctx context.Context, rec Record, presentation help
 		return
 	}
 	if !hasPresentation {
+		if rec.Family == FamilyUpdatesInstall {
+			e.pollUpdatesWithoutPresentation(ctx, rec, now)
+		}
 		return
 	}
 	interval := 5 * time.Second
-	if rec.State == StateScheduled {
+	if rec.State == StateScheduled || rec.Family == FamilyUpdatesInstall {
 		interval = 30 * time.Second
 	}
 	if !e.markPollDue(rec.OperationID, interval, now) {
@@ -797,6 +856,10 @@ func pastCeiling(rec Record, now time.Time) bool {
 // helper record is not proof of non-effect, so failed is never
 // chosen here.
 func (e *Executor) sweepCeiling(ctx context.Context, rec Record, presentation helperipc.OperationRequest, hasPresentation bool, now time.Time) {
+	if rec.Family == FamilyUpdatesInstall {
+		e.sweepUpdatesCeiling(ctx, rec, presentation, hasPresentation, now)
+		return
+	}
 	names := []string{}
 	if hasPresentation {
 		names = parameterNamesOf(presentation.Parameters)
@@ -883,6 +946,10 @@ func (e *Executor) pollPresentation(ctx context.Context, rec Record, presentatio
 	if result.OperationState == "" {
 		return
 	}
+	if rec.Family == FamilyUpdatesInstall {
+		e.adoptUpdatesResult(ctx, rec, presentation, result, now)
+		return
+	}
 	phase := result.Phase
 	if phase == "" {
 		phase = rec.Phase
@@ -954,6 +1021,12 @@ func (e *Executor) Recover() {
 	// audit callbacks, and Recover holds no executor mutex
 	// across helper contact (iteration 2, minor 8).
 	presentations := e.snapshotPresentations()
+	// updates_install recovery is executor-owned and runs
+	// first (issue #72): it reconstructs presentations
+	// from retained job records; Manager.Reconcile skips
+	// the family. Derived terminal results are rebuilt
+	// before undelivered terminals are retried.
+	e.recoverUpdatesFamily()
 	e.cfg.Manager.Reconcile(e.now(), ReconcileDeps{
 		BootIDHash: e.cfg.BootIDHash,
 		Query: func(rec Record) (*HelperPresentation, bool) {
@@ -986,6 +1059,7 @@ func (e *Executor) Recover() {
 			e.cleanupPresentation(rec.OperationID)
 		},
 	})
+	e.rebuildDerivedUpdatesTerminals()
 }
 
 // --- scheduled-reboot cancellation (agent-side mapping layer) ---

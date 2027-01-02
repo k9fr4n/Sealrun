@@ -77,14 +77,15 @@ bounded by the caps below.
   work. At a hard cap with nothing prunable, acceptance is
   refused `job_state_invalid` (row 6 below).
 
-## Record schema (exact, 21 fields since issue #41)
+## Record schema (exact, 24 fields since issue #72)
 
 One JSON object, strict decoding (`DisallowUnknownFields`,
 duplicate keys rejected, no trailing data), fields in this
 order when written. The two issue-#41 fields
-(`authorisation_id`, `dispatch_intent_at`) are additive:
-records written before #41 lack them and still load (both
-decode as `null`); every field written since carries them:
+(`authorisation_id`, `dispatch_intent_at`) and the three
+issue-#72 updates retention fields are additive: records
+written before them lack them and still load (all decode
+as `null`); every field written since carries them:
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -107,6 +108,9 @@ decode as `null`); every field written since carries them:
 | `result_acked_at` | RFC 3339 UTC or `null` | written only by the result sibling |
 | `authorisation_id` | UUIDv4 or `null` | operator authorisation the job was admitted under (#41 sensitive jobs; `null` for read-only) |
 | `dispatch_intent_at` | RFC 3339 UTC or `null` | fsynced dispatch intent written before helper IPC (#41); equals `started_at` when set |
+| `effective_parameters` | object or `null` | exact effective parameters, `updates.install` only (#72 retention triple; `null` otherwise) |
+| `operator_authorisation` | object or `null` | exact operator authorisation envelope, `updates.install` only (#72) |
+| `updates_admission_context` | object or `null` | admission context `{window_ends_at, source, items:[{category, candidate_version, admission}]}`, `updates.install` only (#72) |
 | `updated_at` | RFC 3339 UTC | last persisted transition |
 
 The stored `result` is the exact v0.1 envelope (`job_id`,
@@ -116,7 +120,18 @@ failure/rejection; `error` omitted on success). The result
 sibling materialises the protocol v1 payload from it (adding
 `machine_id`, `catalogue_version`, `protocol_version` `"1"` and
 `command_id`, with `error: null` on success) without changing
-this schema. Parameter **values** are never stored.
+this schema. Parameter **values** are never stored — with
+one documented exception (issue #72): an `updates.install`
+admitting record additionally retains the effective
+parameters, the operator authorisation envelope and the
+admission context in the three additive fields above, so
+crash recovery can reconstruct the identical helper
+re-presentation and per-item proof. The retention triple
+is present together or absent together, only the
+operations executor sets it, and only for
+`updates.install`; every other command's record keeps the
+no-parameter-values rule. The state directory remains
+inside the local trust boundary either way.
 
 Validation on load, every record, before the store opens:
 `schema_version == 1`; `job_id` UUIDv4 and equal to the file

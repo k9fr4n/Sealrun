@@ -44,7 +44,7 @@ func decodeCommands(t *testing.T, format int, commands ...map[string]any) (*Cata
 
 func TestProductionContractsExact(t *testing.T) {
 	contracts := ProductionContracts()
-	if got := contracts.IDs(); !reflect.DeepEqual(got, []string{"certificates.inventory", "logs.query", "network.interfaces", "process.list", "process.terminate", "security.posture", "service.list", "service.restart", "service.start", "service.status", "service.stop", "session.list", "software.inventory", "storage.volumes", "system.info", "system.reboot", "system.reboot_cancel", "system.resources", "updates.pending"}) {
+	if got := contracts.IDs(); !reflect.DeepEqual(got, []string{"certificates.inventory", "logs.query", "network.interfaces", "process.list", "process.terminate", "security.posture", "service.list", "service.restart", "service.start", "service.status", "service.stop", "session.list", "software.inventory", "storage.volumes", "system.info", "system.reboot", "system.reboot_cancel", "system.resources", "updates.install", "updates.pending"}) {
 		t.Fatalf("IDs = %v", got)
 	}
 	for _, tc := range []struct {
@@ -60,6 +60,7 @@ func TestProductionContractsExact(t *testing.T) {
 		{"service.status", RiskReadOnly, SensitivityOperational, "", 10, 16384, 10},
 		{"process.list", RiskReadOnly, SensitivitySensitiveData, "", 15, 131072, 30},
 		{"software.inventory", RiskReadOnly, SensitivitySensitiveData, "", 60, 262144, 300},
+		{"updates.install", RiskSensitive, SensitivityOperational, "install_updates", 120, 131072, 3600},
 		{"updates.pending", RiskReadOnly, SensitivityOperational, "", 60, 262144, 300},
 		{"security.posture", RiskReadOnly, SensitivitySensitiveData, "", 30, 65536, 300},
 		{"certificates.inventory", RiskReadOnly, SensitivitySensitiveData, "", 30, 131072, 300},

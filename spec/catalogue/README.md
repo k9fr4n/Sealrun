@@ -186,8 +186,9 @@ A schema object has exactly these keys, all required:
   (`properties: {}`, `required: []`, `additional_properties: false`,
   as in `system.info`) refuses every parameter.
 - A property schema's keys are a subset of
-  `{type, enum, minimum, maximum, min_length, max_length}`, with `type`
-  required and exactly one of `string`, `integer`, `number`, `boolean`.
+  `{type, enum, minimum, maximum, min_length, max_length, items,
+  min_items, max_items}`, with `type` required and exactly one of
+  `string`, `integer`, `number`, `boolean`, `array`.
   Applicability is strict — an inapplicable constraint is rejected, not
   ignored:
   - `minimum`/`maximum`: only for `integer`/`number`. JSON numbers,
@@ -198,12 +199,24 @@ A schema object has exactly these keys, all required:
   - `min_length`/`max_length`: only for `string`. Integers `0..65536`,
     `min_length ≤ max_length` when both present. Lengths count Unicode
     code points, not bytes.
-  - `enum`: only for `string`/`integer`/`number` (not `boolean`).
-    Non-empty array of at most 64 values, each of the property's type
-    (integer values in integer syntax), no duplicates under numeric
-    equality for numbers, and each value must itself satisfy the
-    declared bounds/lengths — a broken enum is a broken catalogue,
-    rejected at verification time.
+  - `enum`: only for `string`/`integer`/`number` (not `boolean`, not
+    `array`). Non-empty array of at most 64 values, each of the
+    property's type (integer values in integer syntax), no duplicates
+    under numeric equality for numbers, and each value must itself
+    satisfy the declared bounds/lengths — a broken enum is a broken
+    catalogue, rejected at verification time.
+  - `array` (additive extension, issue #72; `format_version` stays 2):
+    an `array` property requires `items`, a nested string-typed
+    property schema (its own `min_length`/`max_length` apply per item;
+    the item type must be exactly `string`). `min_items`/`max_items`
+    bound the item count (integers `0..65536`, `min_items ≤ max_items`
+    when both present). `enum`, `minimum`, `maximum`, `min_length` and
+    `max_length` never apply to the array property itself, and
+    `items`/`min_items`/`max_items` apply only to `array` properties —
+    every other combination is rejected. A valid value is a JSON array
+    of strings satisfying the count bounds and, per item, the `items`
+    length bounds (code points, like `string`); non-string items are
+    invalid.
 - No default values in v0.1.
 
 ### Validating parameter values against a schema

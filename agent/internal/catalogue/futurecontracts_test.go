@@ -23,12 +23,12 @@ type futureVectorRow struct {
 
 // TestFutureContractsVectors executes the operations-vectors
 // registry rows (issue #70: four rows are now production
-// entries; issue #71: process.terminate joined them, one
-// remains future) and proves the remaining pinned entry
-// validates, stays out of the production registry, the five
-// production rows match the production registry, and every
-// invariant holds (burst 1 sensitive, burst 5 operate, the
-// single reboot_cancel helper exception with no family).
+// entries; issue #71: process.terminate joined them; issue
+// #72: updates.install joined them, none remains future)
+// and proves every row matches the production registry and
+// every invariant holds (burst 1 sensitive, burst 5
+// operate, the single reboot_cancel helper exception with
+// no family).
 func TestFutureContractsVectors(t *testing.T) {
 	raw, err := os.ReadFile("../../../spec/contracts/operations-vectors.json")
 	if err != nil {
@@ -44,8 +44,8 @@ func TestFutureContractsVectors(t *testing.T) {
 		t.Fatalf("registry rows = %d, want 6", len(file.Registry))
 	}
 	future := FutureContracts()
-	if len(future) != 1 {
-		t.Fatalf("FutureContracts = %d, want 1 (updates.install)", len(future))
+	if len(future) != 0 {
+		t.Fatalf("FutureContracts = %d, want 0 (all production)", len(future))
 	}
 	byID := map[string]Contract{}
 	for _, c := range future {
@@ -156,6 +156,10 @@ func TestContractBurstAndFamilyInvariants(t *testing.T) {
 		case "process.terminate":
 			if contract.OperationFamily != OperationFamilyProcessTerminate {
 				t.Errorf("%s: family = %q, want process_terminate", id, contract.OperationFamily)
+			}
+		case "updates.install":
+			if contract.OperationFamily != OperationFamilyUpdatesInstall {
+				t.Errorf("%s: family = %q, want updates_install", id, contract.OperationFamily)
 			}
 		default:
 			if contract.OperationFamily != "" {

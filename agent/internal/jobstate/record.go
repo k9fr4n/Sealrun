@@ -120,7 +120,21 @@ type Record struct {
 	// fields; decoding accepts their absence (nil here).
 	AuthorisationID  *string `json:"authorisation_id"`
 	DispatchIntentAt *string `json:"dispatch_intent_at"`
-	UpdatedAt        string  `json:"updated_at"`
+	// Updates retention (issue #72, updates.install ONLY):
+	// the effective parameters, the operator authorisation
+	// envelope and the admission context, retained so crash
+	// recovery can reconstruct the identical helper
+	// re-presentation and per-item proof. Always written
+	// (null when absent); absent accepted on decode for old
+	// records. The executor is the only writer and sets
+	// them only for updates.install; validateRecord
+	// enforces the triple and the command below. No other
+	// command's record stores parameter values (see
+	// docs/job-state.md).
+	EffectiveParameters     json.RawMessage `json:"effective_parameters"`
+	OperatorAuthorisation   json.RawMessage `json:"operator_authorisation"`
+	UpdatesAdmissionContext json.RawMessage `json:"updates_admission_context"`
+	UpdatedAt               string          `json:"updated_at"`
 }
 
 // Terminal reports whether s is a terminal state.
@@ -134,14 +148,18 @@ var recordFields = []string{
 	"issued_at", "expires_at", "state", "received_at", "started_at",
 	"finished_at", "rejection_code", "result", "audit_recorded",
 	"result_acked_at", "authorisation_id", "dispatch_intent_at",
-	"updated_at",
+	"effective_parameters", "operator_authorisation",
+	"updates_admission_context", "updated_at",
 }
 
 // optionalRecordFields may be absent in records written before
 // issue #41; every other pinned field is required.
 var optionalRecordFields = map[string]bool{
-	"authorisation_id":   true,
-	"dispatch_intent_at": true,
+	"authorisation_id":          true,
+	"dispatch_intent_at":        true,
+	"effective_parameters":      true,
+	"operator_authorisation":    true,
+	"updates_admission_context": true,
 }
 
 var resultFields = []string{
@@ -315,7 +333,7 @@ func decodeRecordBytes(data []byte) (*Record, error) {
 			return nil, invalid("record is missing field %q", name)
 		}
 		switch name {
-		case "started_at", "finished_at", "result", "result_acked_at", "authorisation_id", "dispatch_intent_at":
+		case "started_at", "finished_at", "result", "result_acked_at", "authorisation_id", "dispatch_intent_at", "effective_parameters", "operator_authorisation", "updates_admission_context":
 			// Nullable.
 		default:
 			if string(bytes.TrimSpace(raw)) == "null" {
@@ -555,6 +573,66 @@ func validateRecord(rec *Record, fileStem, machineID string) error {
 			return invalid("record dispatch_intent_at must equal started_at")
 		}
 	}
+	// Updates retention triple (issue #72): the three
+	// fields are present together or absent together, only
+	// on updates.install records, each a JSON object; the
+	// admission context must carry a parseable
+	// window_ends_at, a source and at least one item with a
+	// pinned admission classification.
+	retained := 0
+	for _, raw := range []json.RawMessage{rec.EffectiveParameters, rec.OperatorAuthorisation, rec.UpdatesAdmissionContext} {
+		if len(raw) > 0 && string(bytes.TrimSpace(raw)) != "null" {
+			retained++
+		}
+	}
+	if retained != 0 && retained != 3 {
+		return invalid("record updates retention fields must be present together")
+	}
+	if retained == 3 {
+		if rec.CommandID != "updates.install" {
+			return invalid("record updates retention is present for a non-updates.install command")
+		}
+		for _, raw := range []json.RawMessage{rec.EffectiveParameters, rec.OperatorAuthorisation, rec.UpdatesAdmissionContext} {
+			trimmed := bytes.TrimSpace(raw)
+			if len(trimmed) == 0 || trimmed[0] != '{' {
+				return invalid("record updates retention field is not an object")
+			}
+		}
+		// Strict retained shape (issue #72 iteration 3):
+		// the effective parameters must carry a bounded
+		// update_ids array whose length matches the
+		// admission context item count.
+		var retainedParams struct {
+			UpdateIDs []json.RawMessage `json:"update_ids"`
+		}
+		if err := json.Unmarshal(rec.EffectiveParameters, &retainedParams); err != nil ||
+			len(retainedParams.UpdateIDs) < 1 || len(retainedParams.UpdateIDs) > 200 {
+			return invalid("record updates effective_parameters update_ids is not a bounded array")
+		}
+		var ctx struct {
+			WindowEndsAt string `json:"window_ends_at"`
+			Source       string `json:"source"`
+			Items        []struct {
+				Admission string `json:"admission"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(rec.UpdatesAdmissionContext, &ctx); err != nil {
+			return invalid("record updates admission context is malformed")
+		}
+		if _, ok := parseRecordTime(ctx.WindowEndsAt); !ok || ctx.Source == "" || len(ctx.Items) == 0 {
+			return invalid("record updates admission context is incomplete")
+		}
+		if len(ctx.Items) != len(retainedParams.UpdateIDs) {
+			return invalid("record updates admission context items do not match update_ids length")
+		}
+		for _, item := range ctx.Items {
+			switch item.Admission {
+			case "installable", "already_present", "not_applicable", "category_forbidden", "eula_required":
+			default:
+				return invalid("record updates admission context item admission is not pinned")
+			}
+		}
+	}
 	switch rec.State {
 	case StateReceived:
 		if startedAt != nil || finishedAt != nil || rec.Result != nil {
@@ -671,6 +749,9 @@ func (r *Record) clone() *Record {
 	out.ResultAckedAt = cloneStrPtr(r.ResultAckedAt)
 	out.AuthorisationID = cloneStrPtr(r.AuthorisationID)
 	out.DispatchIntentAt = cloneStrPtr(r.DispatchIntentAt)
+	out.EffectiveParameters = append(json.RawMessage(nil), r.EffectiveParameters...)
+	out.OperatorAuthorisation = append(json.RawMessage(nil), r.OperatorAuthorisation...)
+	out.UpdatesAdmissionContext = append(json.RawMessage(nil), r.UpdatesAdmissionContext...)
 	if r.Result != nil {
 		res := *r.Result
 		res.Data = append(json.RawMessage(nil), r.Result.Data...)

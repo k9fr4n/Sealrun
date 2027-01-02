@@ -81,14 +81,18 @@ func ProductionConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	opsBackend := newProductionOperationBackendWithTerminate(
+	updatesBackend := newUpdatesBackend(newNativeUpdatesDriver())
+	updatesBackend.reboot = &linuxRebootInitiator{newTransport: dialSystemBus}
+	opsBackend := newProductionOperationBackendWithUpdates(
 		newServiceControlBackend(&linuxServiceDriver{newTransport: dialSystemBus}),
 		&linuxRebootInitiator{newTransport: dialSystemBus},
 		newTerminateBackend(newLinuxTerminateDriver()),
+		updatesBackend,
 	)
 	return &Config{
 		OperationBackend:          opsBackend.Backend,
 		OperationBackendAvailable: opsBackend.Available,
+		BindOperationBackend:      opsBackend.bind,
 		AnchorsPath:               filepath.Join(configDir, paths.HelperAnchorsFileName),
 		MirrorPath:                filepath.Join(configDir, paths.HelperMirrorFileName),
 		RevocationEmergencyPath:   filepath.Join(configDir, paths.RevocationsEmergencyFileName),

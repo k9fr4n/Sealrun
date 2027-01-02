@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
 )
 
 // Update is one signed outbound operation update: exactly the
@@ -208,7 +210,14 @@ func validateUpdate(u Update) error {
 		if len(u.Result) == 0 || isNullRaw(u.Result) {
 			return bad("terminal update result must be an object")
 		}
-		if err := validateOutcomeRaw(u.Result, u.State); err != nil {
+		// Per-family terminal result (issue #72): the
+		// outcome object for the existing families, the
+		// strict five-field object for updates_install.
+		if u.Family == FamilyUpdatesInstall {
+			if !helperipc.ValidateUpdatesTerminalResult(u.Result) {
+				return bad("terminal updates result is invalid")
+			}
+		} else if err := validateOutcomeRaw(u.Result, u.State); err != nil {
 			return err
 		}
 	} else {

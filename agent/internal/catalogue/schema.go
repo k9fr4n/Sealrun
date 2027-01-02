@@ -41,12 +41,21 @@ type Schema struct {
 
 // Property is one declared parameter property.
 type Property struct {
-	Type      string            // string | integer | number | boolean
+	Type      string            // string | integer | number | boolean | array
 	Enum      []json.RawMessage // nil when undeclared
 	Minimum   *float64          // inclusive; integer/number only
 	Maximum   *float64          // inclusive; integer/number only
 	MinLength *int              // in code points; string only
 	MaxLength *int              // in code points; string only
+	// Items, MinItems and MaxItems apply only to array
+	// properties (additive schema-language extension of issue
+	// #72, catalogue format_version stays 2): Items is the
+	// string-typed item property, MinItems/MaxItems bound the
+	// item count. enum/minimum/maximum/min_length/max_length
+	// never apply to an array property itself.
+	Items    *Property
+	MinItems *int
+	MaxItems *int
 }
 
 // isPropertyName reports whether s matches ^[a-z][a-z0-9_]{0,63}$.
@@ -153,7 +162,7 @@ func parsePropertyJSON(v any) (Property, error) {
 	if !ok {
 		return Property{}, fmt.Errorf("property schema is not an object")
 	}
-	allowed := keySet("type", "enum", "minimum", "maximum", "min_length", "max_length")
+	allowed := keySet("type", "enum", "minimum", "maximum", "min_length", "max_length", "items", "min_items", "max_items")
 	requiredKeys := keySet("type")
 	if err := checkObjectKeys(obj, allowed, requiredKeys); err != nil {
 		return Property{}, err
@@ -163,7 +172,7 @@ func parsePropertyJSON(v any) (Property, error) {
 		return Property{}, fmt.Errorf("type is not a string")
 	}
 	switch typ {
-	case "string", "integer", "number", "boolean":
+	case "string", "integer", "number", "boolean", "array":
 	default:
 		return Property{}, fmt.Errorf("type %q is not supported", typ)
 	}
@@ -173,14 +182,48 @@ func parsePropertyJSON(v any) (Property, error) {
 	_, hasMinLength := obj["min_length"]
 	_, hasMaxLength := obj["max_length"]
 	_, hasEnum := obj["enum"]
+	_, hasItems := obj["items"]
+	_, hasMinItems := obj["min_items"]
+	_, hasMaxItems := obj["max_items"]
 	if (hasMinimum || hasMaximum) && typ != "integer" && typ != "number" {
 		return Property{}, fmt.Errorf("minimum/maximum apply only to integer and number properties")
 	}
 	if (hasMinLength || hasMaxLength) && typ != "string" {
 		return Property{}, fmt.Errorf("min_length/max_length apply only to string properties")
 	}
-	if hasEnum && typ == "boolean" {
-		return Property{}, fmt.Errorf("enum does not apply to boolean properties")
+	if hasEnum && (typ == "boolean" || typ == "array") {
+		return Property{}, fmt.Errorf("enum does not apply to boolean or array properties")
+	}
+	if typ == "array" {
+		if !hasItems {
+			return Property{}, fmt.Errorf("array property requires an items schema")
+		}
+	} else if hasItems || hasMinItems || hasMaxItems {
+		return Property{}, fmt.Errorf("items/min_items/max_items apply only to array properties")
+	}
+	if hasItems {
+		itemProp, err := parsePropertyJSON(obj["items"])
+		if err != nil {
+			return Property{}, fmt.Errorf("items: %v", err)
+		}
+		if itemProp.Type != "string" {
+			return Property{}, fmt.Errorf("items type must be string")
+		}
+		prop.Items = &itemProp
+	}
+	if hasMinItems {
+		bound, err := parseLengthBound(obj["min_items"])
+		if err != nil {
+			return Property{}, fmt.Errorf("min_items: %v", err)
+		}
+		prop.MinItems = &bound
+	}
+	if hasMaxItems {
+		bound, err := parseLengthBound(obj["max_items"])
+		if err != nil {
+			return Property{}, fmt.Errorf("max_items: %v", err)
+		}
+		prop.MaxItems = &bound
 	}
 	if hasMinimum {
 		bound, err := parseNumberBound(obj["minimum"], typ)
@@ -340,7 +383,7 @@ func validateSchema(schema Schema) error {
 
 func validateProperty(prop Property) error {
 	switch prop.Type {
-	case "string", "integer", "number", "boolean":
+	case "string", "integer", "number", "boolean", "array":
 	default:
 		return fmt.Errorf("type %q is not supported", prop.Type)
 	}
@@ -349,6 +392,33 @@ func validateProperty(prop Property) error {
 	}
 	if (prop.MinLength != nil || prop.MaxLength != nil) && prop.Type != "string" {
 		return fmt.Errorf("min_length/max_length apply only to string properties")
+	}
+	if prop.Type == "array" {
+		if prop.Enum != nil {
+			return fmt.Errorf("enum does not apply to array properties")
+		}
+		if prop.Items == nil {
+			return fmt.Errorf("array property requires an items schema")
+		}
+		if prop.Items.Type != "string" {
+			return fmt.Errorf("items type must be string")
+		}
+		if err := validateProperty(*prop.Items); err != nil {
+			return fmt.Errorf("items: %v", err)
+		}
+		for _, count := range []*int{prop.MinItems, prop.MaxItems} {
+			if count == nil {
+				continue
+			}
+			if *count < 0 || *count > maxLengthBound {
+				return fmt.Errorf("item count bound %d is outside 0..%d", *count, maxLengthBound)
+			}
+		}
+		if prop.MinItems != nil && prop.MaxItems != nil && *prop.MinItems > *prop.MaxItems {
+			return fmt.Errorf("min_items is greater than max_items")
+		}
+	} else if prop.Items != nil || prop.MinItems != nil || prop.MaxItems != nil {
+		return fmt.Errorf("items/min_items/max_items apply only to array properties")
 	}
 	for _, bound := range []*float64{prop.Minimum, prop.Maximum} {
 		if bound == nil {
@@ -411,6 +481,7 @@ func validateProperty(prop Property) error {
 // typedValue is a parameter or enum value parsed per its declared type.
 type typedValue struct {
 	str     string
+	strs    []string
 	intVal  int64
 	floatV  float64
 	boolVal bool
@@ -450,6 +521,20 @@ func parseTypedValue(propType string, v any) (typedValue, error) {
 			return typedValue{}, fmt.Errorf("expected a JSON boolean")
 		}
 		return typedValue{boolVal: b}, nil
+	case "array":
+		arr, ok := asArray(v)
+		if !ok {
+			return typedValue{}, fmt.Errorf("expected a JSON array")
+		}
+		strs := make([]string, 0, len(arr))
+		for _, elem := range arr {
+			s, ok := asString(elem)
+			if !ok {
+				return typedValue{}, fmt.Errorf("array item is not a JSON string")
+			}
+			strs = append(strs, s)
+		}
+		return typedValue{strs: strs}, nil
 	default:
 		return typedValue{}, fmt.Errorf("unsupported property type %q", propType)
 	}
@@ -497,6 +582,21 @@ func checkValueConstraints(prop Property, value typedValue) error {
 		}
 		if prop.MaxLength != nil && length > *prop.MaxLength {
 			return fmt.Errorf("string is longer than max_length")
+		}
+	case "array":
+		if prop.Items == nil {
+			return fmt.Errorf("array property has no items schema")
+		}
+		if prop.MinItems != nil && len(value.strs) < *prop.MinItems {
+			return fmt.Errorf("array has fewer than min_items items")
+		}
+		if prop.MaxItems != nil && len(value.strs) > *prop.MaxItems {
+			return fmt.Errorf("array has more than max_items items")
+		}
+		for _, item := range value.strs {
+			if err := checkValueConstraints(*prop.Items, typedValue{str: item}); err != nil {
+				return fmt.Errorf("array item: %v", err)
+			}
 		}
 	}
 	return nil

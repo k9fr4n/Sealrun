@@ -33,6 +33,8 @@ func longFormat2Command(id, risk, sensitivity, schema string, timeout, output in
 
 const longCancelSchema = `{"type":"object","properties":{"operation_id":{"type":"string","min_length":1,"max_length":36}},"required":["operation_id"],"additional_properties":false}`
 
+const longUpdatesSchema = `{"type":"object","properties":{"update_ids":{"type":"array","items":{"type":"string","min_length":1,"max_length":256},"min_items":1,"max_items":200},"reboot_policy":{"type":"string","enum":["never","if_required_in_window","schedule_separately"]},"max_duration_minutes":{"type":"integer","minimum":15,"maximum":720}},"required":["update_ids"],"additional_properties":false}`
+
 func longCommandsRaw() string {
 	return "[" + strings.Join([]string{
 		longFormat2Command("service.start", "sensitive", "operational", longServiceSchema, 120, 16384),
@@ -40,7 +42,7 @@ func longCommandsRaw() string {
 		longFormat2Command("service.restart", "sensitive", "operational", longServiceSchema, 120, 16384),
 		longFormat2Command("system.reboot", "sensitive", "operational", longRebootSchema, 30, 16384),
 		longFormat2Command("system.reboot_cancel", "operate", "operational", longCancelSchema, 30, 16384),
-		longFormat2Command("updates.install", "sensitive", "operational", schemaEmpty, 120, 131072),
+		longFormat2Command("updates.install", "sensitive", "operational", longUpdatesSchema, 120, 131072),
 	}, ",") + "]"
 }
 

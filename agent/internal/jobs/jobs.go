@@ -50,6 +50,7 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/cataloguesync"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/processterminate"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands/updatesinstall"
 	"github.com/sealrun/sealrun-agent/agent/internal/config"
 	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
 	"github.com/sealrun/sealrun-agent/agent/internal/operations"
@@ -296,6 +297,13 @@ type Deps struct {
 	// refuses operation_channel_unavailable at the gate
 	// before this hook is reached).
 	ProcessIdentityCheck func(params helperipc.TerminateParams) processterminate.Classification
+	// UpdatesAdmissionCheck, when set, is the
+	// updates.install admission checker (issue #72): it
+	// runs after the long-operation gate and before
+	// authorisation reservation, re-collecting and
+	// classifying the exact list. Nil fails closed
+	// execution_failed for updates.install.
+	UpdatesAdmissionCheck func(ctx context.Context, in updatesinstall.AdmissionInput) updatesinstall.AdmissionResult
 }
 
 // Poller polls GET /v1/jobs, verifies each batch sequentially in
@@ -340,6 +348,11 @@ type Poller struct {
 	operations           *operations.Manager
 	operationRedelivered func(ctx context.Context, jobID string) error
 	processIdentityCheck func(params helperipc.TerminateParams) processterminate.Classification
+	// updatesAdmissionCheck is the updates.install
+	// admission checker (issue #72): it runs after the
+	// long-operation gate and before authorisation
+	// reservation. Nil fails closed execution_failed.
+	updatesAdmissionCheck func(ctx context.Context, in updatesinstall.AdmissionInput) updatesinstall.AdmissionResult
 
 	jitterRand io.Reader
 	// minInterval is the poll floor across all triggers
@@ -507,17 +520,18 @@ func NewPoller(deps Deps) (*Poller, error) {
 		grace:                 grace,
 		triggerCh:             make(chan struct{}, 1),
 
-		operatorAnchors:      deps.OperatorAnchors,
-		operatorAnchorLoader: deps.OperatorAnchorLoader,
-		operatorReplay:       deps.OperatorReplay,
-		sensitiveNext:        deps.SensitiveNext,
-		operateNext:          deps.OperateNext,
-		revocationRevoked:    deps.RevocationRevoked,
-		sensitiveFresh:       deps.SensitiveFresh,
-		readOnlyFresh:        deps.ReadOnlyFresh,
-		operations:           deps.Operations,
-		operationRedelivered: deps.OperationRedelivered,
-		processIdentityCheck: deps.ProcessIdentityCheck,
+		operatorAnchors:       deps.OperatorAnchors,
+		operatorAnchorLoader:  deps.OperatorAnchorLoader,
+		operatorReplay:        deps.OperatorReplay,
+		sensitiveNext:         deps.SensitiveNext,
+		operateNext:           deps.OperateNext,
+		revocationRevoked:     deps.RevocationRevoked,
+		sensitiveFresh:        deps.SensitiveFresh,
+		readOnlyFresh:         deps.ReadOnlyFresh,
+		operations:            deps.Operations,
+		operationRedelivered:  deps.OperationRedelivered,
+		processIdentityCheck:  deps.ProcessIdentityCheck,
+		updatesAdmissionCheck: deps.UpdatesAdmissionCheck,
 	}
 	p.status.JobsRejected = map[string]uint64{}
 	p.status.SensitiveRefusals = map[string]uint64{}

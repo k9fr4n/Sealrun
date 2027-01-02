@@ -203,8 +203,9 @@ if grep -qE '^(AmbientCapabilities|CapabilityBoundingSet)=\+' "$AGENT" "$HELPER"
 fi
 
 # Polkit rule: byte-exact pinned grant (manage-units verbs
-# start/stop/restart plus logind reboot only, one subject
-# user, nothing else; issue #70).
+# start/stop/restart plus logind reboot plus the PackageKit
+# update-packages action only, one subject user, nothing
+# else; issues #70/#72).
 cat > "$WORKDIR/polkit-expected" <<'EOF'
 // /usr/share/polkit-1/rules.d/50-sealrun-helper.rules
 polkit.addRule(function(action, subject) {
@@ -218,6 +219,9 @@ polkit.addRule(function(action, subject) {
         }
     }
     if (action.id == "org.freedesktop.login1.reboot") {
+        return polkit.Result.YES;
+    }
+    if (action.id == "org.freedesktop.packagekit.update-packages") {
         return polkit.Result.YES;
     }
 });

@@ -1,0 +1,21 @@
+P-07 opt-in run-mode battery (installed 0.1.0) envelope summary:
+certificates.inventory: status=success exit=0 err= partial=True unavailable=[{'field': 'items', 'reason': 'source_unavailable'}] items=null
+network.interfaces: status=success exit=0 err= partial=True unavailable=[{'field': 'interfaces', 'reason': 'invalid_source_data'}] items=null
+process.list: status=success exit=0 err= partial=True unavailable=[{'field': 'items.virtual_bytes', 'reason': 'source_unavailable'}] items=100
+security.posture: status=success exit=0 err= partial=True unavailable=[{'field': 'checks.antivirus', 'reason': 'source_unavailable'}, {'field': 'checks.disk_encryption_system_volume', 'reason': 'source_unavailable'}, {'field': 'checks.realtime_protection', 'reason': 'source_unavailable'}, {'field': 'checks.secure_boot', 'reason': 'source_unavailable'}] items=null
+service.list: status=failed exit=1 err=execution_failed partial=None unavailable=None items=null
+service.status: status=success exit=0 err= partial=True unavailable=[{'field': 'service.state_since', 'reason': 'not_supported'}] items=null
+session.list: status=success exit=0 err= partial=True unavailable=[{'field': 'items[].started_at', 'reason': 'invalid_source_data'}] items=5
+software.inventory: status=success exit=0 err= partial=True unavailable=[{'field': 'items', 'reason': 'source_unavailable'}] items=0
+storage.volumes: status=success exit=0 err= partial=False unavailable=[] items=null
+system.info: status=success exit=0 err= partial=None unavailable=None items=null
+system.resources: status=success exit=0 err= partial=True unavailable=[{'field': 'load_15m_milli', 'reason': 'not_supported'}, {'field': 'load_1m_milli', 'reason': 'not_supported'}, {'field': 'load_5m_milli', 'reason': 'not_supported'}] items=null
+updates.pending: status=success exit=0 err= partial=True unavailable=[{'field': 'cache_updated_at', 'reason': 'source_unavailable'}, {'field': 'items', 'reason': 'source_unavailable'}] items=null
+
+Same commands with bugfix-batch binaries (worktree build, run-mode):
+certificates.inventory: status=success exit=0 err= partial=True unavailable=[{'field': 'items', 'reason': 'source_unavailable'}] items=null
+logs.query: status=success exit=0 err= partial=False unavailable=[] items=0
+security.posture: status=success exit=0 err= partial=True unavailable=[{'field': 'checks.antivirus', 'reason': 'source_unavailable'}, {'field': 'checks.disk_encryption_system_volume', 'reason': 'source_unavailable'}, {'field': 'checks.realtime_protection', 'reason': 'source_unavailable'}] items=null
+service.list: status=success exit=0 err= partial=False unavailable=[] items=100
+software.inventory: status=success exit=0 err= partial=True unavailable=[{'field': 'items', 'reason': 'invalid_source_data'}, {'field': 'items.installed_at', 'reason': 'source_unavailable'}, {'field': 'items.publisher', 'reason': 'source_unavailable'}, {'field': 'items.version', 'reason': 'source_unavailable'}] items=8
+updates.pending: status=success exit=0 err= partial=True unavailable=[{'field': 'cache_updated_at', 'reason': 'source_unavailable'}] items=7

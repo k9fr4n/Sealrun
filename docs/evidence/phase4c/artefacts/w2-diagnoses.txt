@@ -1,0 +1,27 @@
+Installed-system defect diagnoses (all on base artefacts unless noted patched-build proof):
+
+1. service.list always execution_failed on Windows (base): EnumServicesStatusExW called without SC_ENUM_PROCESS_INFO argument -> ERROR_INVALID_LEVEL(124). Probe-verified; fixed (batch #1); patched build lists 100 services serve+run-mode.
+2. logs.query crashed agent (0xc0000005) on Windows (base): EvtNext missing Returned pointer arg -> AV in wevtapi. Fixed (batch #2); patched: no crash.
+3. EvtRender/EvtFormatMessage argument shifts (base): rendering always failed -> logs.query returned 0 entries. Fixed (batch #3).
+4. EvtRender UTF-16LE output fed raw to UTF-8 XML decoder (base): every event dropped silently. Fixed (batch #4); patched returns entries (5/5 limit, application/info/24h, run-mode).
+5. HKEY_LOCAL_MACHINE constant 0x80000000 (HKCR) in softwareinventory/securityposture/updatespending (base): registry collectors read wrong hive. Fixed (batch #2); patched: software.inventory returns items, posture secure_boot reads.
+6. Holder-trick pointer conversion returns nil (base, certificatesinventory retPtr + allocBSTR x2): store opens/BSTR allocs silently nil. Fixed via unsafe.Add (batch #2); patched certificates returns 100 items in serve.
+7. process.terminate classification always Critical on Windows (base AND patched): ancestry walk fails at smss.exe (pid not in unprivileged Toolhelp snapshot) -> fail-closed Critical; plus OpenProcess QUERY_LIMITED denied on SYSTEM-owned targets (identity Err). No fix in this PR (design-level); command unusable on Windows.
+8. updates.pending under packaged service account: permission_denied/source_unavailable (patched run-mode as admin returns 7 items); updates.install admission re-collection does not complete under service account (no op admitted in 6+ min). No fix in this PR.
+9. security.posture antivirus/realtime/disk-encryption collectors source_unavailable under service account (COM paths); firewall/secure_boot/tpm/reboot/local_admin_count read correctly.
+10. fixtureproc (lab tooling) Windows defects found and fixed in lab code: GetProcessTimes NULL pointers crash; select deadlock on console callback channel.
+11. Enrolment finding: --force-reenrol does not refresh the active identity generation certificate; serve then presents the stale generation cert and every labserver instance refuses 403 (DER pin) until fresh enrolment. Recorded; remedy is a product issue, not fixed here.
+12. Signed-update discovery: staging + verification proven repeatedly; successful swap not reached (helper mirror absent at first attempts, then discovery fetch rejections). Anti-rollback and MSI downgrade refusal proven. See P-21 manifest.
+
+
+Process.terminate ancestry walk (diagnostic agent build, session 8f, identity pid 9912):
+CHECK pid=9912 name="fixtureproc.exe" started="2027-01-02T19:23:25Z" force=false self=11220
+WALK step=0 cur=11220 ppid=972 ok=true
+WALK step=1 cur=972 ppid=848 ok=true
+WALK step=2 cur=848 ppid=740 ok=true
+WALK step=3 cur=740 ppid=0 ok=false
+ANCESTRY overlaps=false failed=true identity={Present:true Err:true Name:fixtureproc.exe ParentPID:7792}
+(pid 740 = smss.exe, absent from the unprivileged service-account Toolhelp snapshot; the serve-mode process.list likewise lacks pid 740 while listing System(4)/wininit(848)/services(972).)
+
+
+[helper audit excerpts redacted in artefact; full captures retained in lab notes]

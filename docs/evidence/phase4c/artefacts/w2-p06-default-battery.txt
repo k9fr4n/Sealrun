@@ -1,0 +1,14 @@
+P-06 shipped-default (lab T5-default policy v3) run-mode battery, installed 0.1.0 binary, envelope summary:
+certificates.inventory: status=rejected exit=3 err=policy_data_not_allowed partial=None unavailable=None items=null
+logs.query: status=rejected exit=3 err=policy_data_not_allowed partial=None unavailable=None items=null
+network.interfaces: status=success exit=0 err= partial=True unavailable=[{'field': 'interfaces', 'reason': 'invalid_source_data'}] items=null
+process.list: status=rejected exit=3 err=policy_data_not_allowed partial=None unavailable=None items=null
+security.posture: status=rejected exit=3 err=policy_data_not_allowed partial=None unavailable=None items=null
+service.list: status=failed exit=1 err=execution_failed partial=None unavailable=None items=null
+service.status: status=rejected exit=3 err=parameters_invalid partial=None unavailable=None items=null
+session.list: status=rejected exit=3 err=policy_data_not_allowed partial=None unavailable=None items=null
+software.inventory: status=rejected exit=3 err=policy_data_not_allowed partial=None unavailable=None items=null
+storage.volumes: status=success exit=0 err= partial=False unavailable=[] items=null
+system.info: status=success exit=0 err= partial=None unavailable=None items=null
+system.resources: status=success exit=0 err= partial=True unavailable=[{'field': 'load_15m_milli', 'reason': 'not_supported'}, {'field': 'load_1m_milli', 'reason': 'not_supported'}, {'field': 'load_5m_milli', 'reason': 'not_supported'}] items=null
+updates.pending: status=success exit=0 err= partial=True unavailable=[{'field': 'cache_updated_at', 'reason': 'source_unavailable'}, {'field': 'items', 'reason': 'source_unavailable'}] items=null

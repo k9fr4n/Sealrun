@@ -1,3 +1,5 @@
+//go:build linux
+
 // Debian version comparison for the Linux updates
 // driver (issue #72), duplicated from the agent-side
 // updates.pending implementation: the helper must not

@@ -522,8 +522,6 @@ func (d *windowsUpdatesDriver) InstalledEvidence(_ context.Context, items []upda
 func updFillCollection(obj unsafe.Pointer, getSlot, putSlot int, ptrs []unsafe.Pointer) (unsafe.Pointer, bool) {
 	coll, hr := updGetPtr(obj, getSlot)
 	if hr != 0 || coll == nil {
-		coll, hr = updCall0(obj, getSlot)
-		_ = coll
 		return nil, false
 	}
 	for _, ptr := range ptrs {

@@ -93,6 +93,12 @@ func (windowsSCMAPI) openService(manager uintptr, name string, access uint32) (u
 	return ret, errorSuccess
 }
 
+// scEnumProcessInfo is SC_ENUM_PROCESS_INFO, the InfoLevel
+// argument of EnumServicesStatusExW(hSCManager, InfoLevel,
+// dwServiceType, dwServiceState, lpBuffer, cbBufSize,
+// pBytesNeeded, lpServicesReturned, lpResumeHandle).
+const scEnumProcessInfo = 0
+
 func (windowsSCMAPI) enumServices(manager uintptr, serviceType, state uint32) ([]byte, uintptr, uint32, uint32) {
 	if err := procEnumServices.Find(); err != nil {
 		return nil, 0, 0, 1
@@ -103,7 +109,7 @@ func (windowsSCMAPI) enumServices(manager uintptr, serviceType, state uint32) ([
 		buffer := make([]byte, size)
 		var needed, returned, resume uint32
 		ret, _, callErr := procEnumServices.Call(
-			manager, uintptr(serviceType), uintptr(state),
+			manager, uintptr(scEnumProcessInfo), uintptr(serviceType), uintptr(state),
 			uintptr(unsafe.Pointer(&buffer[0])), uintptr(size),
 			uintptr(unsafe.Pointer(&needed)),
 			uintptr(unsafe.Pointer(&returned)),

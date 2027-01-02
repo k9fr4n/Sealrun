@@ -1,0 +1,8 @@
+Fedora 41 arm64 container (systemd installed in image variant; substrate container, preliminary):
+- rpm install exit 0 (OpenPGP skipped for local file); accounts sealrun uid=996, sealrun-helper uid=995 (nologin shells, homes /var/lib/sealrun[-helper]).
+- Units loaded (sealrun, sealrun-helper, update-rollback), inactive/dead pre-provisioning.
+- Polkit rule /usr/share/polkit-1/rules.d/50-sealrun-helper.rules present (JS rules; start/stop/restart manage-units + login1.reboot + packagekit.update-packages for sealrun-helper subject).
+- rpm -ql file list matches packaging contract shape (/etc/sealrun{,-helper} examples, units, sysusers/tmpfiles).
+- Run-mode probes: updates.pending exit 0, software.inventory exit 0, service.status(sealrun) exit 0, service.list exit 1 (no D-Bus broker in container).
+- Audit verify valid (5 entries).
+Verdict substrate: container does not meet the machine/VM pin; recorded blocked with preliminary observations.

@@ -1,0 +1,376 @@
+=== preamble ===
++ hostname
+9d26224493fd
+exit=0
++ date -Is
+2027-01-02T13:19:37+00:00
+exit=0
++ id
+uid=0(root) gid=0(root) groups=0(root)
+exit=0
+=== install /opt/lab75/sealrun_0.1.0_arm64.deb ===
++ dpkg -i /opt/lab75/sealrun_0.1.0_arm64.deb
+Selecting previously unselected package sealrun.
+(Reading database ... 6738 files and directories currently installed.)
+Preparing to unpack .../lab75/sealrun_0.1.0_arm64.deb ...
+Unpacking sealrun (0.1.0) ...
+Setting up sealrun (0.1.0) ...
+Creating group 'sealrun' with GID 995.
+Creating user 'sealrun' (Sealrun agent) with UID 995 and GID 995.
+Creating group 'sealrun-helper' with GID 994.
+Creating user 'sealrun-helper' (Sealrun helper) with UID 994 and GID 994.
+Created symlink '/etc/systemd/system/multi-user.target.wants/sealrun-helper.service' → '/usr/lib/systemd/system/sealrun-helper.service'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/sealrun.service' → '/usr/lib/systemd/system/sealrun.service'.
+Sealrun is installed and enabled, but not started: it is not
+provisioned yet.
+Next steps:
+  1. Copy /etc/sealrun/config.yaml.example to
+     /etc/sealrun/config.yaml and
+     /etc/sealrun/policy.yaml.example to
+     /etc/sealrun/policy.yaml, edit both, and protect them
+     root:sealrun 0640.
+  2. Provision trust anchors out of band: the catalogue and
+     job anchors under /etc/sealrun/trust/ and the operator
+     anchors in /etc/sealrun/operator-trust.json
+     (root:sealrun 0640), plus the enrolment token.
+  3. Copy /etc/sealrun-helper/allowlist.json.example to
+     /etc/sealrun-helper/allowlist.json and
+     /etc/sealrun-helper/operator-trust.json.example to
+     /etc/sealrun-helper/operator-trust.json, edit them
+     (root:sealrun-helper 0640), and set the real machine_id
+     and allowed_services in the allowlist.
+  4. Start with: systemctl start sealrun
+See docs/linux-packaging.md.
+exit=0
++ systemctl is-active sealrun
+inactive
+exit=3
+=== accounts ===
++ id sealrun
+uid=995(sealrun) gid=995(sealrun) groups=995(sealrun)
+exit=0
++ id sealrun-helper
+uid=994(sealrun-helper) gid=994(sealrun-helper) groups=994(sealrun-helper),995(sealrun)
+exit=0
++ getent passwd sealrun sealrun-helper
+sealrun:x:995:995:Sealrun agent:/var/lib/sealrun:/usr/sbin/nologin
+sealrun-helper:x:994:994:Sealrun helper:/var/lib/sealrun-helper:/usr/sbin/nologin
+exit=0
+=== installed paths (dpkg -L vs on-disk) ===
++ dpkg -L sealrun
+/.
+/etc
+/etc/sealrun
+/etc/sealrun/config.yaml.example
+/etc/sealrun/operator-trust.json.example
+/etc/sealrun/policy.yaml.example
+/etc/sealrun/revocations-emergency.json.example
+/etc/sealrun/trust
+/etc/sealrun/update-trust.json.example
+/etc/sealrun-helper
+/etc/sealrun-helper/allowlist.json.example
+/etc/sealrun-helper/operator-trust.json.example
+/etc/sealrun-helper/revocations-emergency.json.example
+/etc/sealrun-helper/revocations-update.json.example
+/etc/sealrun-helper/update-trust.json.example
+/lib
+/lib/systemd
+/lib/systemd/system
+/lib/systemd/system/sealrun-helper.service
+/lib/systemd/system/sealrun-update-rollback.service
+/lib/systemd/system/sealrun.service
+/usr
+/usr/bin
+/usr/lib
+/usr/lib/sealrun
+/usr/lib/sealrun/build-1000
+/usr/lib/sealrun/build-1000/manifest.json
+/usr/lib/sealrun/build-1000/sealrun
+/usr/lib/sealrun/build-1000/sealrun-helper
+/usr/lib/sysusers.d
+/usr/lib/sysusers.d/sealrun.conf
+/usr/lib/tmpfiles.d
+/usr/lib/tmpfiles.d/sealrun.conf
+/usr/share
+/usr/share/doc
+/usr/share/doc/sealrun
+/usr/share/doc/sealrun/LICENSE
+/usr/share/doc/sealrun/linux-packaging.md
+/usr/share/polkit-1
+/usr/share/polkit-1/rules.d
+/usr/share/polkit-1/rules.d/50-sealrun-helper.rules
+/var
+/var/lib
+/var/lib/sealrun
+/var/lib/sealrun-helper
+/var/lib/sealrun-helper-public
+/var/lib/sealrun-update
+/usr/bin/sealrun
+/usr/bin/sealrun-helper
+/usr/lib/sealrun/current
+exit=0
++ ls -ld /.
+drwxr-xr-x 1 root root 4096 Jan  2 13:19 /.
+exit=0
++ ls -ld /etc
+drwxr-xr-x 1 root root 4096 Jan  2 13:19 /etc
+exit=0
++ ls -ld /etc/sealrun
+drwxr-x--- 3 root sealrun 4096 Jan  2 13:19 /etc/sealrun
+exit=0
++ ls -ld /etc/sealrun/config.yaml.example
+-rw-r--r-- 1 root root 708 Jan  2 09:57 /etc/sealrun/config.yaml.example
+exit=0
++ ls -ld /etc/sealrun/operator-trust.json.example
+-rw-r--r-- 1 root root 284 Jan  2 09:57 /etc/sealrun/operator-trust.json.example
+exit=0
++ ls -ld /etc/sealrun/policy.yaml.example
+-rw-r--r-- 1 root root 929 Jan  2 09:57 /etc/sealrun/policy.yaml.example
+exit=0
++ ls -ld /etc/sealrun/revocations-emergency.json.example
+-rw-r--r-- 1 root root 306 Jan  2 09:57 /etc/sealrun/revocations-emergency.json.example
+exit=0
++ ls -ld /etc/sealrun/trust
+drwxr-x--- 2 root sealrun 4096 Jan  2 09:57 /etc/sealrun/trust
+exit=0
++ ls -ld /etc/sealrun/update-trust.json.example
+-rw-r--r-- 1 root root 282 Jan  2 09:57 /etc/sealrun/update-trust.json.example
+exit=0
++ ls -ld /etc/sealrun-helper
+drwxr-x--- 2 root sealrun-helper 4096 Jan  2 13:19 /etc/sealrun-helper
+exit=0
++ ls -ld /etc/sealrun-helper/allowlist.json.example
+-rw-r--r-- 1 root root 154 Jan  2 09:57 /etc/sealrun-helper/allowlist.json.example
+exit=0
++ ls -ld /etc/sealrun-helper/operator-trust.json.example
+-rw-r--r-- 1 root root 284 Jan  2 09:57 /etc/sealrun-helper/operator-trust.json.example
+exit=0
++ ls -ld /etc/sealrun-helper/revocations-emergency.json.example
+-rw-r--r-- 1 root root 306 Jan  2 09:57 /etc/sealrun-helper/revocations-emergency.json.example
+exit=0
++ ls -ld /etc/sealrun-helper/revocations-update.json.example
+-rw-r--r-- 1 root root 528 Jan  2 09:57 /etc/sealrun-helper/revocations-update.json.example
+exit=0
++ ls -ld /etc/sealrun-helper/update-trust.json.example
+-rw-r--r-- 1 root root 282 Jan  2 09:57 /etc/sealrun-helper/update-trust.json.example
+exit=0
++ ls -ld /lib
+lrwxrwxrwx 1 root root 7 Nov  8 20:20 /lib -> usr/lib
+exit=0
++ ls -ld /lib/systemd
+drwxr-xr-x 1 root root 4096 Jan  2 13:18 /lib/systemd
+exit=0
++ ls -ld /lib/systemd/system
+drwxr-xr-x 1 root root 4096 Jan  2 13:19 /lib/systemd/system
+exit=0
++ ls -ld /lib/systemd/system/sealrun-helper.service
+-rw-r--r-- 1 root root 2023 Jan  2 09:57 /lib/systemd/system/sealrun-helper.service
+exit=0
++ ls -ld /lib/systemd/system/sealrun-update-rollback.service
+-rw-r--r-- 1 root root 1720 Jan  2 09:57 /lib/systemd/system/sealrun-update-rollback.service
+exit=0
++ ls -ld /lib/systemd/system/sealrun.service
+-rw-r--r-- 1 root root 1581 Jan  2 09:57 /lib/systemd/system/sealrun.service
+exit=0
++ ls -ld /usr
+drwxr-xr-x 1 root root 4096 Dec 18 00:00 /usr
+exit=0
++ ls -ld /usr/bin
+drwxr-xr-x 1 root root 4096 Jan  2 13:19 /usr/bin
+exit=0
++ ls -ld /usr/lib
+drwxr-xr-x 1 root root 4096 Jan  2 13:19 /usr/lib
+exit=0
++ ls -ld /usr/lib/sealrun
+drwxr-x--- 3 sealrun-helper sealrun 4096 Jan  2 13:19 /usr/lib/sealrun
+exit=0
++ ls -ld /usr/lib/sealrun/build-1000
+drwxr-x--- 2 sealrun-helper sealrun 4096 Jan  2 13:19 /usr/lib/sealrun/build-1000
+exit=0
++ ls -ld /usr/lib/sealrun/build-1000/manifest.json
+-rw-r----- 1 sealrun-helper sealrun 59 Jan  2 09:57 /usr/lib/sealrun/build-1000/manifest.json
+exit=0
++ ls -ld /usr/lib/sealrun/build-1000/sealrun
+-rwxr-x--- 1 sealrun-helper sealrun 15492908 Jan  2 09:57 /usr/lib/sealrun/build-1000/sealrun
+exit=0
++ ls -ld /usr/lib/sealrun/build-1000/sealrun-helper
+-rwx------ 1 sealrun-helper sealrun-helper 7600359 Jan  2 09:57 /usr/lib/sealrun/build-1000/sealrun-helper
+exit=0
++ ls -ld /usr/lib/sysusers.d
+drwxr-xr-x 1 root root 4096 Jan  2 13:19 /usr/lib/sysusers.d
+exit=0
++ ls -ld /usr/lib/sysusers.d/sealrun.conf
+-rw-r--r-- 1 root root 910 Jan  2 09:57 /usr/lib/sysusers.d/sealrun.conf
+exit=0
++ ls -ld /usr/lib/tmpfiles.d
+drwxr-xr-x 1 root root 4096 Jan  2 13:19 /usr/lib/tmpfiles.d
+exit=0
++ ls -ld /usr/lib/tmpfiles.d/sealrun.conf
+-rw-r--r-- 1 root root 854 Jan  2 09:57 /usr/lib/tmpfiles.d/sealrun.conf
+exit=0
++ ls -ld /usr/share
+drwxr-xr-x 1 root root 4096 Jan  2 13:18 /usr/share
+exit=0
++ ls -ld /usr/share/doc
+drwxr-xr-x 1 root root 4096 Jan  2 13:19 /usr/share/doc
+exit=0
++ ls -ld /usr/share/doc/sealrun
+drwxr-xr-x 2 root root 4096 Jan  2 13:19 /usr/share/doc/sealrun
+exit=0
++ ls -ld /usr/share/doc/sealrun/LICENSE
+-rw-r--r-- 1 root root 11357 Jan  2 09:57 /usr/share/doc/sealrun/LICENSE
+exit=0
++ ls -ld /usr/share/doc/sealrun/linux-packaging.md
+-rw-r--r-- 1 root root 25561 Jan  2 09:57 /usr/share/doc/sealrun/linux-packaging.md
+exit=0
++ ls -ld /usr/share/polkit-1
+drwxr-xr-x 1 root root 4096 Jan  2 13:18 /usr/share/polkit-1
+exit=0
++ ls -ld /usr/share/polkit-1/rules.d
+drwxr-xr-x 1 root root 4096 Jan  2 13:19 /usr/share/polkit-1/rules.d
+exit=0
++ ls -ld /usr/share/polkit-1/rules.d/50-sealrun-helper.rules
+-rw-r--r-- 1 root root 603 Jan  2 09:57 /usr/share/polkit-1/rules.d/50-sealrun-helper.rules
+exit=0
++ ls -ld /var
+drwxr-xr-x 1 root root 4096 Jan  2 13:19 /var
+exit=0
++ ls -ld /var/lib
+drwxr-xr-x 1 root root 4096 Jan  2 13:19 /var/lib
+exit=0
++ ls -ld /var/lib/sealrun
+drwx------ 2 sealrun sealrun 4096 Jan  2 09:57 /var/lib/sealrun
+exit=0
++ ls -ld /var/lib/sealrun-helper
+drwx------ 2 sealrun-helper sealrun-helper 4096 Jan  2 13:19 /var/lib/sealrun-helper
+exit=0
++ ls -ld /var/lib/sealrun-helper-public
+drwxr-x--- 2 sealrun-helper sealrun 4096 Jan  2 09:57 /var/lib/sealrun-helper-public
+exit=0
++ ls -ld /var/lib/sealrun-update
+drwxrwx--- 2 sealrun sealrun-helper 4096 Jan  2 09:57 /var/lib/sealrun-update
+exit=0
++ ls -ld /usr/bin/sealrun
+lrwxrwxrwx 1 root root 30 Jan  2 09:57 /usr/bin/sealrun -> ../lib/sealrun/current/sealrun
+exit=0
++ ls -ld /usr/bin/sealrun-helper
+lrwxrwxrwx 1 root root 37 Jan  2 09:57 /usr/bin/sealrun-helper -> ../lib/sealrun/current/sealrun-helper
+exit=0
++ ls -ld /usr/lib/sealrun/current
+lrwxrwxrwx 1 root root 10 Jan  2 13:19 /usr/lib/sealrun/current -> build-1000
+exit=0
++ ls -lR /usr/share/doc/sealrun
+/usr/share/doc/sealrun:
+total 40
+-rw-r--r-- 1 root root 11357 Jan  2 09:57 LICENSE
+-rw-r--r-- 1 root root 25561 Jan  2 09:57 linux-packaging.md
+exit=0
+=== units ===
++ systemctl status sealrun --no-pager
+○ sealrun.service - Sealrun agent
+     Loaded: loaded (/usr/lib/systemd/system/sealrun.service; enabled; preset: enabled)
+     Active: inactive (dead)
+       Docs: https://github.com/sealrun/sealrun-agent/blob/main/docs/linux-packaging.md
+exit=3
++ systemctl status sealrun-helper --no-pager
+○ sealrun-helper.service - Sealrun privileged helper
+     Loaded: loaded (/usr/lib/systemd/system/sealrun-helper.service; enabled; preset: enabled)
+     Active: inactive (dead)
+       Docs: https://github.com/sealrun/sealrun-agent/blob/main/docs/linux-packaging.md
+exit=3
++ systemctl status polkit --no-pager
+○ polkit.service - Authorization Manager
+     Loaded: loaded (/usr/lib/systemd/system/polkit.service; static)
+     Active: inactive (dead)
+       Docs: man:polkit(8)
+exit=3
+=== listening sockets ===
++ ss -lntup
+Netid State Recv-Q Send-Q Local Address:Port Peer Address:PortProcess
+exit=0
+=== journal (last 50 lines each unit) ===
++ journalctl -u sealrun --no-pager -n 50
+-- No entries --
+exit=0
++ journalctl -u sealrun-helper --no-pager -n 50
+-- No entries --
+exit=0
+=== inventory battery via sealrun run ===
+--- system.info params={}
+system.info exit=0
+--- system.resources params={}
+system.resources exit=0
+--- storage.volumes params={}
+storage.volumes exit=0
+--- network.interfaces params={}
+network.interfaces exit=0
+--- service.list params={}
+service.list exit=1
+--- service.status params={"service_name":"sealrun"}
+service.status exit=0
+--- process.list params={}
+process.list exit=0
+--- software.inventory params={}
+software.inventory exit=0
+--- updates.pending params={}
+updates.pending exit=0
+--- security.posture params={}
+security.posture exit=0
+--- certificates.inventory params={}
+certificates.inventory exit=0
+--- session.list params={}
+session.list exit=0
+--- logs.query params={}
+logs.query exit=0
+=== audit verify ===
++ sealrun audit verify --audit-log /var/lib/sealrun/audit.log --state-dir /var/lib/sealrun
+audit chain valid
+entries: 14
+head_seq: 14
+head_hash: b265ce52bc7d25fe5c71e46bdd06aa40456fb1f24acdd8fd0ee1d62694d2b097
+checkpoints: 0/1 signed
+clock_skew_warnings: 1
+exit=0
+=== before-remove listings ===
++ ls -ld /etc/sealrun /var/lib/sealrun /usr/share/doc/sealrun
+drwxr-x--- 3 root    sealrun 4096 Jan  2 13:19 /etc/sealrun
+drwxr-xr-x 2 root    root    4096 Jan  2 13:19 /usr/share/doc/sealrun
+drwx------ 2 sealrun sealrun 4096 Jan  2 13:20 /var/lib/sealrun
+exit=0
+=== remove (dpkg -r, config retained) ===
++ dpkg -r sealrun
+(Reading database ... 6774 files and directories currently installed.)
+Removing sealrun (0.1.0) ...
+exit=0
++ ls -ld /etc/sealrun /var/lib/sealrun
+ls: cannot access '/etc/sealrun': No such file or directory
+drwx------ 2 sealrun sealrun 4096 Jan  2 13:20 /var/lib/sealrun
+exit=2
+=== after-remove listings ===
++ ls -ld /etc/sealrun /var/lib/sealrun /usr/share/doc/sealrun
+ls: cannot access '/etc/sealrun': No such file or directory
+ls: cannot access '/usr/share/doc/sealrun': No such file or directory
+drwx------ 2 sealrun sealrun 4096 Jan  2 13:20 /var/lib/sealrun
+exit=2
++ id sealrun
+uid=995(sealrun) gid=995(sealrun) groups=995(sealrun)
+exit=0
+=== purge (dpkg --purge) ===
++ dpkg --purge sealrun
+(Reading database ... 6742 files and directories currently installed.)
+Purging configuration files for sealrun (0.1.0) ...
+dpkg: warning: while removing sealrun, directory '/lib/systemd/system' not empty so not removed
+exit=0
+=== after-purge listings ===
++ ls -ld /etc/sealrun /var/lib/sealrun /usr/share/doc/sealrun
+ls: cannot access '/etc/sealrun': No such file or directory
+ls: cannot access '/var/lib/sealrun': No such file or directory
+ls: cannot access '/usr/share/doc/sealrun': No such file or directory
+exit=2
++ id sealrun
+uid=995(sealrun) gid=995(sealrun) groups=995(sealrun)
+exit=0
++ id sealrun-helper
+uid=994(sealrun-helper) gid=994(sealrun-helper) groups=994(sealrun-helper),995(sealrun)
+exit=0
+=== end container-battery ===

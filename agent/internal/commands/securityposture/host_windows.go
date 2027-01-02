@@ -41,7 +41,7 @@ var (
 const (
 	clsctxInprocServer  = 1
 	coinitMultithreaded = 0
-	hklm                = 0x80000000
+	hklm                = 0x80000002 // HKEY_LOCAL_MACHINE (0x80000000 is HKEY_CLASSES_ROOT)
 	keyReadLocal        = 0x20019
 	errFileNotFound     = 2
 	maxBSTRUnits        = 8192 // UTF-16 code units retained per string

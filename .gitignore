@@ -9,5 +9,10 @@
 .vscode/
 .env
 
+# Lab key material (issue #75 test-only tooling: never commit)
+**/keys/*.key.pem
+/lab-roots*/
+roots/
+
 # OpenCode chain queue state (/implement-issues)
 /work/

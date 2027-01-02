@@ -1,0 +1,43 @@
+Installed-agent hostile/negative audit excerpts (first occurrence per consecutive run + counts):
+total matching rejection entries: 52
+2027-01-02T21:32:52.6681976Z service.start policy_sensitive_not_authorised
+2027-01-02T21:32:52.7556196Z system.reboot command_rate_limited
+2027-01-02T21:32:58.2684713Z service.start policy_sensitive_not_authorised
+2027-01-02T21:32:58.2856629Z system.reboot command_rate_limited
+2027-01-02T21:33:03.8018732Z service.start policy_sensitive_not_authorised
+2027-01-02T21:33:03.8163458Z system.reboot command_rate_limited
+2027-01-02T21:33:09.3314219Z service.start policy_sensitive_not_authorised
+2027-01-02T21:33:09.3468614Z system.reboot command_rate_limited
+2027-01-02T21:33:14.8613835Z service.start policy_sensitive_not_authorised
+2027-01-02T21:33:14.8762845Z system.reboot command_rate_limited
+2027-01-02T21:33:20.3919786Z service.start policy_sensitive_not_authorised
+2027-01-02T21:33:20.4059858Z system.reboot command_rate_limited
+2027-01-02T21:33:25.9213185Z service.start policy_sensitive_not_authorised
+2027-01-02T21:33:25.9362858Z system.reboot command_rate_limited
+2027-01-02T21:33:31.4506347Z service.start policy_sensitive_not_authorised
+2027-01-02T21:33:31.466071Z system.reboot command_rate_limited
+2027-01-02T21:33:36.9786447Z service.start policy_sensitive_not_authorised
+2027-01-02T21:33:36.9939191Z system.reboot command_rate_limited
+2027-01-02T21:33:42.5111072Z service.start policy_sensitive_not_authorised
+2027-01-02T21:33:42.5266621Z system.reboot command_rate_limited
+2027-01-02T21:33:48.0407153Z service.start policy_sensitive_not_authorised
+2027-01-02T21:33:48.0644517Z system.reboot command_rate_limited
+2027-01-02T21:33:53.5798734Z service.start policy_sensitive_not_authorised
+2027-01-02T21:33:53.5931673Z system.reboot operation_conflict
+2027-01-02T21:33:59.1104485Z service.start policy_sensitive_not_authorised
+2027-01-02T21:33:59.1347852Z system.reboot command_rate_limited
+2027-01-02T21:34:04.6516007Z service.start policy_sensitive_not_authorised
+2027-01-02T21:34:04.6657023Z system.reboot command_rate_limited
+2027-01-02T21:34:10.1797272Z service.start policy_sensitive_not_authorised
+2027-01-02T21:34:10.1962931Z system.reboot command_rate_limited
+2027-01-02T21:34:15.7105437Z service.start policy_sensitive_not_authorised
+2027-01-02T21:34:15.7240202Z system.reboot command_rate_limited
+2027-01-02T21:34:21.2395281Z service.start policy_sensitive_not_authorised
+2027-01-02T21:34:21.2527523Z system.reboot command_rate_limited
+2027-01-02T21:34:26.7665757Z service.start policy_sensitive_not_authorised
+2027-01-02T21:34:26.7845025Z system.reboot command_rate_limited
+2027-01-02T21:35:34.7819092Z system.reboot maintenance_window_closed
+2027-01-02T21:35:40.2950223Z system.reboot command_rate_limited
+2027-01-02T21:36:22.5738683Z service.start policy_sensitive_not_authorised
+
+[notes] job_expired: backdated raw envelope (session13). operator_authorisation_unknown_key: forged mint (session13). catalogue_invalid: catalogue-widen hostile (session14; agent kept prior catalogue, system.info still succeeded). operation_channel_unavailable: operations.v1 not negotiated (session12 reboot+start). maintenance_window_closed: empty windows (session17 D1). policy_sensitive_not_authorised: WinRM not allowlisted (17A) + read-only policy (17 D2) + process.terminate classification (see diagnoses). operation_conflict: concurrent reboot (17A) + max_concurrent=1 with scheduled reboot (session5). operation_not_found / operation_not_cancellable: bogus + terminal-op cancels (session8a).

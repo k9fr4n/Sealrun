@@ -1,0 +1,108 @@
+=== preamble ===
+hostname: <lab-host>
+date: 2027-01-02T18:26:32.7841587+00:00
+5.1.26100.33438
+=== volumes ===
+
+DriveLetter FileSystemLabel FileSystem        Size SizeRemaining
+----------- --------------- ----------        ---- -------------
+                            NTFS         933228544     151543808
+                            FAT32        100663296      64526336
+C                           NTFS       67661459456   42710986752
+D                                                0             0
+E           TFDATA          NTFS       21458038784   21396942848
+=== adapters and IP configuration ===
+
+Name InterfaceDescription           Status LinkSpeed
+---- --------------------           ------ ---------
+TEST XenServer PV Network Device #2 Up     100 Gbps 
+MGMT XenServer PV Network Device    Up     100 Gbps
+
+
+InterfaceAlias     : MGMT
+IPv4Address        : {<lab-ip>}
+IPv6Address        : {}
+IPv4DefaultGateway : {MSFT_NetRoute (InstanceID = ":8:8:8:9:55?55;A?8;B8;??8;55;")}
+
+InterfaceAlias     : TEST
+IPv4Address        : {169.254.62.200}
+IPv6Address        : {}
+IPv4DefaultGateway :
+=== services (fixture + system sample) ===
+SealrunLabSvc: not found
+WinRM: Running (Automatic)
+BITS: Stopped (Manual)
+wuauserv: Stopped (Manual)
+=== processes (top by CPU + fixtures) ===
+
+Name            Id         CPU WorkingSet64
+----            --         --- ------------
+MsMpEng       3408 2950,046875    320958464
+System           4  819,296875       180224
+WmiPrvSE      4736   742,78125     43835392
+svchost       3360  449,765625     30490624
+lsass          992  190,015625     28622848
+svchost        908  150,859375     24080384
+svchost       1076    82,71875     16642048
+svchost       3328   71,265625     16932864
+conhost       5808     60,6875     10485760
+conhost       4300   58,390625     10489856
+xenguestagent 3848   50,609375     52518912
+dwm           1208   47,359375     47439872
+csrss          752   37,078125      8056832
+conhost       5848   33,296875     10473472
+svchost       1284   29,921875     25665536
+svchost       3116   28,984375     18710528
+services       972     25,4375     12410880
+svchost       3124    24,96875     63782912
+svchost       1780   23,265625     15970304
+sihost        6516   22,890625     41185280
+svchost       1536   20,546875     24264704
+svchost        700   19,796875     31039488
+svchost       1692    18,96875      8642560
+InetMgr       9804   17,234375     81805312
+LogonUI       1200   17,015625     64217088
+sshd          3296   14,359375     10477568
+svchost       3108     12,1875     21307392
+conhost       2300   11,515625     10481664
+conhost       5080   10,859375     10481664
+svchost       3144   10,671875     15040512
+
+=== installed programs (SealrunLab registry entries) ===
+
+=== pending reboot markers (booleans) ===
+CBS RebootRequired key: False
+WindowsUpdate RebootRequired key: False
+PendingFileRenameOperations present: False
+=== certificates LocalMachine\My ===
+count: 7
+lab cert fingerprint present: (no -LabCertFingerprint supplied)
+=== sessions (quser) ===
+ USERNAME              SESSIONNAME        ID  STATE   IDLE TIME  LOGON TIME
+ <lab-user>                         2  Disc        16:19  02/01/2027 02:02
+=== Defender status (booleans) ===
+
+
+RealTimeProtectionEnabled : True
+AntivirusEnabled          : True
+NISEnabled                : True
+OnAccessProtectionEnabled : True
+ComputerState             : 0
+=== BitLocker status ===
+ERROR: The term 'manage-bde.exe' is not recognized as the name of a cmdlet, function, script file, or operable program. Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+=== TPM presence ===
+
+
+TpmPresent           : False
+TpmReady             : False
+ManufacturerIdTxt    : 
+SpecificationVersion :
+=== WUA pending updates (slow COM search) ===
+pending count: 6
+pending: 55a39e14-fef1-4c60-83b3-b717938b74f0 Windows Malicious Software Removal Tool x64 - v5.148 (KB890830)
+pending: f2bead56-6165-4cb7-84ba-473999e7a684 PowerShell LTS v7.6.11 (x64)
+pending: a32ca1d0-ddd4-486b-b708-d941db4f1195 Update for Windows Security platform - KB5007651 (Version 10.0.29700.1004) - Current Channel (Broad)
+pending: 2f9cc56e-4df9-4030-bd6d-057f78d48dec Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.469.85.0) - Current Channel (Broad)
+pending: 666574af-9e91-4393-8758-839dba9aef9e 2026-12 .NET Framework Security Update (KB5137282)
+pending: 8fa4dfa9-81c9-4311-a65f-a007fdceea71 2026-12 Security Update (KB5143580) (26100.34034)
+=== end ground-truth ===

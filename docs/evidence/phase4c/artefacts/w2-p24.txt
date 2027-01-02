@@ -1,0 +1,33 @@
+P-24/P-05 (session16): wrong-arch MSI exit 1633 with installation unchanged; MSI downgrade refused by LaunchCondition (session15, install-009 log: 'A newer version of Sealrun is already installed'); uninstall 0.1.0 exit 0 retained %ProgramData% (config/state/audit/helper-state) and removed services; reinstall retained identity+audit (audit verify valid, chain continuous across reinstall); services resumed without re-enrolment/re-provisioning; final uninstall + manual %ProgramData% purge removed everything; 0 sealrun firewall rules; no orphaned services. See session16 capture:
+=== P-05 wrong-arch arm64 MSI on amd64 ===
+arm64-msi exit=1633
+PF sealrun exists=True version=sealrun version 0.0.9 (build 9, commit 6ad584eb24f6efc74b87cf75d2a876c96666eb44, windows/amd64)
+=== uninstall 0.0.9 ===
+uninstall exit=0
+PF=True PDconfig=True PDstate=True PDhelperstate=True
+
+(services absent above = removed by uninstall)
+=== reinstall 0.1.0 (retained state pickup) ===
+reinstall exit=0
+sealrun version 0.1.0 (build 1000, commit 6ad584eb24f6efc74b87cf75d2a876c96666eb44, windows/amd64)
+
+Name           Status StartType
+----           ------ ---------
+Sealrun       Stopped Automatic
+SealrunHelper Stopped Automatic
+
+
+
+config retained=True audit retained=True identity retained=True
+=== start services (retained enrolment resume) ===
+
+Name           Status
+----           ------
+Sealrun       Running
+SealrunHelper Running
+
+
+
+{"valid":true,"entries":904,"head_seq":904,"head_hash":"9ec07f7ab28851220b2b102e94f853213694012795e01561cd6eedff495810e0","checkpoints_signed":40,"checkpoints_total":40,"clock_skew_warnings":24}
+audit verify exit=0
+session16 part1 done

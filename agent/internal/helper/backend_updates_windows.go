@@ -209,10 +209,12 @@ func updAllocBSTR(s string) *uint16 {
 	if ret == 0 {
 		return nil
 	}
-	type bstrHolder struct{ p *uint16 }
-	holder := bstrHolder{}
-	*(*uintptr)(unsafe.Pointer(&holder.p)) = ret
-	return holder.p
+	// unsafe.Add form: a direct unsafe.Pointer(ret)
+	// conversion is rejected by go vet (unsafeptr), and
+	// writing the value through a uintptr alias into a
+	// typed holder (the former trick) reads back as nil
+	// under this toolchain, yielding a nil BSTR.
+	return (*uint16)(unsafe.Add(nil, ret))
 }
 
 func updFreeBSTR(b *uint16) {

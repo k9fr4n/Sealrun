@@ -1,0 +1,35 @@
+Serve sessions 5/7 (installed 0.1.0 + patched binaries swapped mid-run; see manifests)
+system.info: status=success err= opstate=None items=None
+service.list: status=failed err=execution_failed opstate=None items=None
+certificates.inventory: status=success err= opstate=None items=None
+system.reboot: status=success err= opstate=scheduled items=None
+updates.pending: status=success err= opstate=None items=None
+service.status: status=success err= opstate=None items=None
+service.restart: status=success err= opstate=None items=None
+service.status: status=success err= opstate=None items=None
+OP system.reboot scheduled/scheduled result=None reason=None detail=None
+service.start: status=success err= opstate=running items=None
+service.list: status=success err= opstate=None items=100
+certificates.inventory: status=success err= opstate=None items=100
+logs.query: status=success err= opstate=None items=0
+updates.pending: status=success err= opstate=None items=None
+software.inventory: status=success err= opstate=None items=8
+service.status: status=success err= opstate=None items=None
+security.posture: status=success err= opstate=None items=None
+OP service.start running/dispatching result=None reason=None detail=None
+OP service.start succeeded/terminal result=succeeded reason=None detail=started
+logs.query: status=success err= opstate=None items=0
+service.restart: status=success err= opstate=None items=None
+service.status: status=success err= opstate=None items=None
+service.stop: status=success err= opstate=running items=None
+service.status: status=success err= opstate=None items=None
+system.reboot: status=failed err=helper_rejected opstate=None items=None
+OP service.stop running/dispatching result=None reason=None detail=None
+OP service.stop succeeded/terminal result=succeeded reason=None detail=stopped
+OP system.reboot failed/terminal result=failed reason=helper_rejected detail=None
+
+Serve sessions 8b/9b/9c/11 (cancel, reboot schedule+cancel, updates attempt)
+logs.query: status=success err= opstate=None items=0
+updates.pending: status=success err= opstate=None items=None
+OP system.reboot running/verifying_boot result=None reason=None detail=None
+OP system.reboot succeeded/terminal result=succeeded reason=None detail=rebooted

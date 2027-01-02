@@ -1,0 +1,174 @@
+=== preamble ===
+hostname: <lab-host>
+date: 2027-01-02T18:24:44.4153991+00:00
+<lab-host>\<lab-user>
+SealrunRoot: C:\Program Files\Sealrun
+DataRoot: C:\ProgramData\Sealrun
+=== service config (Sealrun) ===
+[SC] QueryServiceConfig SUCCESS
+
+SERVICE_NAME: Sealrun
+        TYPE               : 10  WIN32_OWN_PROCESS 
+        START_TYPE         : 2   AUTO_START
+        ERROR_CONTROL      : 1   NORMAL
+        BINARY_PATH_NAME   : "C:\Program Files\Sealrun\sealrun.exe" serve --config "C:\ProgramData\Sealrun\config.yaml"
+        LOAD_ORDER_GROUP   : 
+        TAG                : 0
+        DISPLAY_NAME       : Sealrun Agent
+        DEPENDENCIES       : 
+        SERVICE_START_NAME : NT SERVICE\Sealrun
+[SC] QueryServiceConfig2 SUCCESS
+
+SERVICE_NAME: Sealrun
+        RESET_PERIOD (in seconds)    : 86400
+        REBOOT_MESSAGE               : 
+        COMMAND_LINE                 : "C:\Program Files\Sealrun\sealrun-helper.prev.exe" update-rollback
+        FAILURE_ACTIONS              : RESTART -- Delay = 5000 milliseconds.
+                                       RESTART -- Delay = 15000 milliseconds.
+                                       RUN PROCESS -- Delay = 0 milliseconds.
+=== service config (SealrunHelper) ===
+[SC] QueryServiceConfig SUCCESS
+
+SERVICE_NAME: SealrunHelper
+        TYPE               : 10  WIN32_OWN_PROCESS 
+        START_TYPE         : 2   AUTO_START
+        ERROR_CONTROL      : 1   NORMAL
+        BINARY_PATH_NAME   : "C:\Program Files\Sealrun\sealrun-helper.exe"
+        LOAD_ORDER_GROUP   : 
+        TAG                : 0
+        DISPLAY_NAME       : Sealrun Helper
+        DEPENDENCIES       : 
+        SERVICE_START_NAME : LocalSystem
+[SC] QueryServiceConfig2 SUCCESS
+
+SERVICE_NAME: SealrunHelper
+        RESET_PERIOD (in seconds)    : 86400
+        REBOOT_MESSAGE               : 
+        COMMAND_LINE                 : "C:\Program Files\Sealrun\sealrun-helper.prev.exe" update-rollback
+        FAILURE_ACTIONS              : RESTART -- Delay = 5000 milliseconds.
+                                       RESTART -- Delay = 15000 milliseconds.
+                                       RUN PROCESS -- Delay = 0 milliseconds.
+=== service accounts and SIDs ===
+
+
+Name      : Sealrun
+StartName : NT SERVICE\Sealrun
+State     : Stopped
+StartMode : Auto
+PathName  : "C:\Program Files\Sealrun\sealrun.exe" serve --config "C:\ProgramData\Sealrun\config.yaml"
+
+Name      : SealrunHelper
+StartName : LocalSystem
+State     : Stopped
+StartMode : Auto
+PathName  : "C:\Program Files\Sealrun\sealrun-helper.exe"
+
+
+=== installed files and hashes ===
+7729664 BA7CED21D7AC43E84FD13ABBFE8F14BACE4DD6964E273742820EE86E5A1F7A07 C:\Program Files\Sealrun\sealrun-helper.exe
+17078784 4E5B099084EA1FDEFAC61F4A0B23919F54AE7984827644A88B25682A454461EC C:\Program Files\Sealrun\sealrun.exe
+=== icacls program tree ===
+C:\Program Files\Sealrun NT AUTHORITY\SYSTEM:(OI)(CI)(F)
+                         BUILTIN\Administrators:(OI)(CI)(F)
+                         BUILTIN\Users:(OI)(CI)(RX)
+                         NT SERVICE\Sealrun:(OI)(CI)(RX)
+
+Successfully processed 1 files; Failed processing 0 files
+=== icacls data tree ===
+C:\ProgramData\Sealrun NT AUTHORITY\SYSTEM:(OI)(CI)(F)
+                       BUILTIN\Administrators:(OI)(CI)(F)
+                       NT SERVICE\Sealrun:(S,X,RA)
+
+Successfully processed 1 files; Failed processing 0 files
+C:\ProgramData\Sealrun\helper NT AUTHORITY\SYSTEM:(OI)(CI)(F)
+                              BUILTIN\Administrators:(OI)(CI)(F)
+
+Successfully processed 1 files; Failed processing 0 files
+C:\ProgramData\Sealrun\helper-public NT AUTHORITY\SYSTEM:(OI)(CI)(F)
+                                     BUILTIN\Administrators:(OI)(CI)(F)
+                                     NT SERVICE\Sealrun:(OI)(CI)(RX)
+
+Successfully processed 1 files; Failed processing 0 files
+C:\ProgramData\Sealrun\state NT AUTHORITY\SYSTEM:(OI)(CI)(F)
+                             BUILTIN\Administrators:(OI)(CI)(F)
+                             NT SERVICE\Sealrun:(OI)(CI)(M)
+
+Successfully processed 1 files; Failed processing 0 files
+C:\ProgramData\Sealrun\trust NT AUTHORITY\SYSTEM:(OI)(CI)(F)
+                             BUILTIN\Administrators:(OI)(CI)(F)
+                             NT SERVICE\Sealrun:(OI)(CI)(RX)
+
+Successfully processed 1 files; Failed processing 0 files
+C:\ProgramData\Sealrun\update-handoff NT AUTHORITY\SYSTEM:(OI)(CI)(F)
+                                      BUILTIN\Administrators:(OI)(CI)(F)
+                                      NT SERVICE\Sealrun:(OI)(CI)(M)
+
+Successfully processed 1 files; Failed processing 0 files
+=== helper pipe ACL attempt ===
+no pipe with sealrun in its name under \\.\pipe\
+=== firewall rules referencing sealrun ===
+
+
+=== listening sockets with owning process ===
+0.0.0.0:22 pid=3296 process=sshd
+:::22 pid=3296 process=sshd
+0.0.0.0:135 pid=1076 process=svchost
+:::135 pid=1076 process=svchost
+<lab-ip>:139 pid=4 process=System
+169.254.62.200:139 pid=4 process=System
+:::445 pid=4 process=System
+:::3389 pid=1284 process=svchost
+0.0.0.0:3389 pid=1284 process=svchost
+:::5985 pid=4 process=System
+:::47001 pid=4 process=System
+:::49664 pid=992 process=lsass
+0.0.0.0:49664 pid=992 process=lsass
+0.0.0.0:49665 pid=848 process=wininit
+:::49665 pid=848 process=wininit
+0.0.0.0:49667 pid=2008 process=svchost
+:::49667 pid=2008 process=svchost
+0.0.0.0:49668 pid=2888 process=svchost
+:::49668 pid=2888 process=svchost
+:::49670 pid=2844 process=spoolsv
+0.0.0.0:49670 pid=2844 process=spoolsv
+:::49671 pid=972 process=services
+0.0.0.0:49671 pid=972 process=services
+:::49672 pid=4448 process=svchost
+0.0.0.0:49672 pid=4448 process=svchost
+:::49945 pid=1536 process=svchost
+0.0.0.0:49945 pid=1536 process=svchost
+udp :::123 pid=3288 process=svchost
+udp 0.0.0.0:123 pid=3288 process=svchost
+udp <lab-ip>:137 pid=4 process=System
+udp 169.254.62.200:137 pid=4 process=System
+udp <lab-ip>:138 pid=4 process=System
+udp 169.254.62.200:138 pid=4 process=System
+udp :::500 pid=3132 process=svchost
+udp 0.0.0.0:500 pid=3132 process=svchost
+udp 0.0.0.0:3389 pid=1284 process=svchost
+udp :::3389 pid=1284 process=svchost
+udp 0.0.0.0:4500 pid=3132 process=svchost
+udp :::4500 pid=3132 process=svchost
+udp 0.0.0.0:5353 pid=2100 process=svchost
+udp :::5353 pid=2100 process=svchost
+udp :::5355 pid=2100 process=svchost
+udp 0.0.0.0:5355 pid=2100 process=svchost
+udp :::49813 pid=2100 process=svchost
+udp 127.0.0.1:60444 pid=3152 process=svchost
+=== event log sources ===
+
+
+Name          LogLinks     
+----          --------     
+Sealrun       {Application}
+SealrunHelper {Application}
+=== example files presence ===
+example count: 0
+=== seeded state files ===
+file: C:\ProgramData\Sealrun\helper\state\state.json bytes=59
+{"version":1,"replay_records":[],"idempotency_records":[]}
+
+=== end readback ===
+
+[lab note] Example files verified present by direct listing (script counter read 0):
+config.yaml.example policy.yaml.example operator-trust.json.example update-trust.json.example revocations-emergency.json.example (+ helper/ copies).

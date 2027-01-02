@@ -40,11 +40,20 @@ const (
 	errorServiceNotExist = 1060
 	maxEnumBufferBytes   = 4 << 20
 	maxConfigBufferBytes = 1 << 20
-	initialEnumBuffer    = 64 << 10
-	initialConfigBuffer  = 4 << 10
-	enumEntryStride      = 56 // 64-bit ENUM_SERVICE_STATUS_PROCESSW
-	statusProcessBytes   = 36 // SERVICE_STATUS_PROCESS: nine DWORDs
-	configHeaderBytes    = 8  // dwServiceType and dwStartType lead the config
+	// initialEnumBuffer is deliberately large (1 MiB, a
+	// quarter of the cap) so typical systems complete the
+	// enumeration in a single call. The ERROR_MORE_DATA
+	// retry (resize to the required size and restart with
+	// a fresh resume handle) was observed to crash inside
+	// advapi32 on windows-latest runners (AV read at 0x200
+	// in EnumServicesStatusExW); a single call avoids it.
+	// The resize-and-restart retry remains for larger
+	// enumerations.
+	initialEnumBuffer   = 1 << 20
+	initialConfigBuffer = 4 << 10
+	enumEntryStride     = 56 // 64-bit ENUM_SERVICE_STATUS_PROCESSW
+	statusProcessBytes  = 36 // SERVICE_STATUS_PROCESS: nine DWORDs
+	configHeaderBytes   = 8  // dwServiceType and dwStartType lead the config
 )
 
 var errSCMCall = errors.New("scm call failed")

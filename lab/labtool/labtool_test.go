@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +55,12 @@ func TestInitRootsCatalogueAndPolicies(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s key: %v", role, err)
 		}
-		if info.Mode().Perm() != 0o600 {
+		// Mode bits are not enforced by the Windows
+		// filesystem (files report 0666 regardless of
+		// Chmod; ACLs are the Windows mechanism), so the
+		// 0600 assertion applies only on non-Windows. The
+		// writer's Chmod remains correct for unix.
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 			t.Fatalf("%s key mode %o, want 0600", role, info.Mode().Perm())
 		}
 	}

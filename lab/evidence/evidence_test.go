@@ -47,6 +47,18 @@ func TestValidateAcceptsValidRecord(t *testing.T) {
 }
 
 func TestValidateRejects(t *testing.T) {
+	// A genuinely OS-absolute artefact path: "/etc/passwd" is
+	// not absolute on Windows (no volume), so filepath.IsAbs
+	// in the validator does not fire there. Build the path
+	// with filepath.Abs and normalise separators to "/" so
+	// the result is absolute on both OSes without tripping
+	// the backslash check that runs before the IsAbs check
+	// (a native Windows absolute path uses backslashes).
+	absArtefactPath, err := filepath.Abs(filepath.Join("etc", "passwd"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	absArtefactPath = strings.ReplaceAll(absArtefactPath, `\`, "/")
 	cases := []struct {
 		name   string
 		mutate func(r *Record)
@@ -68,7 +80,7 @@ func TestValidateRejects(t *testing.T) {
 		{"pass without redaction", func(r *Record) { r.RedactionAttested = false }, "redaction_attested"},
 		{"fail without criteria", func(r *Record) { r.Verdict = VerdictFail; r.DeferredCriteria = nil }, "deferred_criteria"},
 		{"blocked without criteria", func(r *Record) { r.Verdict = VerdictBlocked; r.DeferredCriteria = nil }, "deferred_criteria"},
-		{"absolute artefact path", func(r *Record) { r.Artefacts[0].Path = "/etc/passwd" }, "absolute"},
+		{"absolute artefact path", func(r *Record) { r.Artefacts[0].Path = absArtefactPath }, "absolute"},
 		{"escaping artefact path", func(r *Record) { r.Artefacts[0].Path = "../outside.log" }, "escapes"},
 		{"backslash artefact path", func(r *Record) { r.Artefacts[0].Path = `..\outside.log` }, "backslash"},
 		{"backslash separator artefact path", func(r *Record) { r.Artefacts[0].Path = `logs\run.log` }, "backslash"},

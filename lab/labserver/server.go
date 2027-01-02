@@ -1774,13 +1774,23 @@ func (s *server) readUpdateArtefact(name string) ([]byte, bool) {
 		return nil, false
 	}
 	joined := filepath.Join(s.updateDir, filepath.FromSlash(clean))
+	// Lexical containment first, comparing paths in the same
+	// spelling (joined derives from updateDir as supplied).
+	// Do not compare the symlink-resolved dir against this
+	// unresolved joined path: on Windows EvalSymlinks expands
+	// 8.3 short names (e.g. the RUNNER~1 temp dir on GitHub
+	// windows-latest runners) to their long forms and may
+	// return a \\?\ long-path form, so a resolved-vs-
+	// unresolved Rel manufactures ".." segments up to the
+	// common ancestor and refuses plain artefacts. The
+	// resolved-vs-resolved check below canonicalises both
+	// sides consistently.
+	if rel, err := filepath.Rel(s.updateDir, joined); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, false
+	}
 	// The resolved path must remain within the update dir.
 	resolvedDir, err := filepath.EvalSymlinks(s.updateDir)
 	if err != nil {
-		return nil, false
-	}
-	rel, err := filepath.Rel(resolvedDir, joined)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return nil, false
 	}
 	info, err := os.Lstat(joined)

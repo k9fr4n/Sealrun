@@ -91,6 +91,13 @@ type OperationRequest struct {
 	ExecuteAt             time.Time
 	ExecuteAtText         string
 	WindowConfirmed       *bool
+	// WindowEndsAt is the RFC 3339 UTC end instant of the
+	// maintenance window open at admission (issue #72):
+	// required iff operation is install_updates, forbidden
+	// otherwise (mirroring window_confirmed). Text carries
+	// the exact wire form; empty means absent.
+	WindowEndsAt     time.Time
+	WindowEndsAtText string
 }
 
 // Marshal serialises the request as one strict-JSON frame body
@@ -114,6 +121,7 @@ func (r *OperationRequest) Marshal() ([]byte, error) {
 		OperationID           string          `json:"operation_id"`
 		ExecuteAt             string          `json:"execute_at"`
 		WindowConfirmed       *bool           `json:"window_confirmed,omitempty"`
+		WindowEndsAt          string          `json:"window_ends_at,omitempty"`
 	}{
 		Version:               r.Version,
 		RequestID:             r.RequestID,
@@ -129,8 +137,22 @@ func (r *OperationRequest) Marshal() ([]byte, error) {
 		OperationID:           r.OperationID,
 		ExecuteAt:             r.ExecuteAt.UTC().Format(time.RFC3339),
 		WindowConfirmed:       r.WindowConfirmed,
+		WindowEndsAt:          r.windowEndsAtWire(),
 	}
 	return json.Marshal(wire)
+}
+
+// windowEndsAtWire renders the window_ends_at wire value:
+// the exact presented text when decoded, else the formatted
+// instant, else absent (empty).
+func (r *OperationRequest) windowEndsAtWire() string {
+	if r.WindowEndsAtText != "" {
+		return r.WindowEndsAtText
+	}
+	if !r.WindowEndsAt.IsZero() {
+		return r.WindowEndsAt.UTC().Format(time.RFC3339)
+	}
+	return ""
 }
 
 var operationRequestFields = map[string]bool{
@@ -148,6 +170,7 @@ var operationRequestFields = map[string]bool{
 	"operation_id":           true,
 	"execute_at":             true,
 	"window_confirmed":       true,
+	"window_ends_at":         true,
 }
 
 // DecodeOperationRequest strictly decodes one long-operation
@@ -229,6 +252,19 @@ func DecodeOperationRequest(frame []byte) (*OperationRequest, error) {
 	if !ok {
 		return nil, fmt.Errorf("execute_at is not RFC 3339 UTC")
 	}
+	var windowEndsAt time.Time
+	var windowEndsAtText string
+	if raw, present := fields["window_ends_at"]; present {
+		text, okText := strictStringField(raw)
+		if !okText {
+			return nil, fmt.Errorf("window_ends_at is not a string")
+		}
+		parsed, okParsed := parseStrictUTC(text)
+		if !okParsed {
+			return nil, fmt.Errorf("window_ends_at is not RFC 3339 UTC")
+		}
+		windowEndsAt, windowEndsAtText = parsed, text
+	}
 	return &OperationRequest{
 		Version:               version,
 		RequestID:             requestID,
@@ -246,6 +282,8 @@ func DecodeOperationRequest(frame []byte) (*OperationRequest, error) {
 		ExecuteAt:             executeAt,
 		ExecuteAtText:         executeText,
 		WindowConfirmed:       windowConfirmed,
+		WindowEndsAt:          windowEndsAt,
+		WindowEndsAtText:      windowEndsAtText,
 	}, nil
 }
 
@@ -276,6 +314,13 @@ func (r *OperationRequest) ValidateOperationSchema() bool {
 	if r.WindowConfirmed != nil && r.Operation != OperationScheduleReboot {
 		return false
 	}
+	if r.Operation == OperationInstallUpdates {
+		if r.WindowEndsAtText == "" || r.WindowEndsAt.IsZero() {
+			return false
+		}
+	} else if r.WindowEndsAtText != "" {
+		return false
+	}
 	if r.CatalogueVersion < 1 || !IsLowerHex64(r.ParametersSHA256) {
 		return false
 	}
@@ -302,6 +347,10 @@ func (r *OperationRequest) ValidateOperationSchema() bool {
 		}
 	case OperationTerminateProcess:
 		if _, ok := OperationTerminateParams(r.Parameters); !ok {
+			return false
+		}
+	case OperationInstallUpdates:
+		if _, ok := OperationUpdatesParams(r.Parameters); !ok {
 			return false
 		}
 	}
@@ -385,6 +434,10 @@ type OperationResponse struct {
 	Phase          string
 	Percent        *int
 	Detail         *string
+	// Result is the additive terminal result object
+	// (issue #72): present only for a terminal
+	// install_updates record, omitted (nil) otherwise.
+	Result json.RawMessage
 }
 
 // OperationResult is the client-side view of an
@@ -398,22 +451,26 @@ type OperationResult struct {
 	Phase          string
 	Percent        *int
 	Detail         *string
+	// Result mirrors OperationResponse.Result.
+	Result json.RawMessage
 }
 
-// Marshal serialises the response as one frame body with
-// exactly the ten pinned fields.
+// Marshal serialises the response as one frame body: the
+// ten pinned fields, plus the additive result field only
+// when Result is set (terminal install_updates).
 func (r *OperationResponse) Marshal() ([]byte, error) {
 	wire := struct {
-		Version        int64   `json:"version"`
-		RequestID      string  `json:"request_id"`
-		Status         string  `json:"status"`
-		ReasonCode     string  `json:"reason_code"`
-		AuditID        string  `json:"audit_id"`
-		CompletedAt    string  `json:"completed_at"`
-		OperationState string  `json:"operation_state"`
-		Phase          string  `json:"phase"`
-		Percent        *int    `json:"percent"`
-		Detail         *string `json:"detail"`
+		Version        int64           `json:"version"`
+		RequestID      string          `json:"request_id"`
+		Status         string          `json:"status"`
+		ReasonCode     string          `json:"reason_code"`
+		AuditID        string          `json:"audit_id"`
+		CompletedAt    string          `json:"completed_at"`
+		OperationState string          `json:"operation_state"`
+		Phase          string          `json:"phase"`
+		Percent        *int            `json:"percent"`
+		Detail         *string         `json:"detail"`
+		Result         json.RawMessage `json:"result,omitempty"`
 	}{
 		Version:        r.Version,
 		RequestID:      r.RequestID,
@@ -425,6 +482,7 @@ func (r *OperationResponse) Marshal() ([]byte, error) {
 		Phase:          r.Phase,
 		Percent:        r.Percent,
 		Detail:         r.Detail,
+		Result:         r.Result,
 	}
 	return json.Marshal(wire)
 }
@@ -440,6 +498,7 @@ var operationResponseFields = map[string]bool{
 	"phase":           true,
 	"percent":         true,
 	"detail":          true,
+	"result":          true,
 }
 
 var operationStates = map[string]bool{
@@ -461,7 +520,7 @@ func DecodeOperationResponse(frame []byte) (*OperationResponse, error) {
 		return nil, err
 	}
 	fields, ok := objectFields(frame, operationResponseFields)
-	if !ok || len(fields) != len(operationResponseFields) {
+	if !ok || (len(fields) != 10 && len(fields) != len(operationResponseFields)) {
 		return nil, fmt.Errorf("operation response must contain exactly the pinned fields")
 	}
 	version, okV := strictInt64Field(fields["version"])
@@ -521,6 +580,19 @@ func DecodeOperationResponse(frame []byte) (*OperationResponse, error) {
 	if !ok {
 		return nil, fmt.Errorf("completed_at is not RFC 3339 UTC")
 	}
+	// Additive result (issue #72): when present it must be
+	// the strictly validated five-field terminal object
+	// and the operation_state must be terminal.
+	var result json.RawMessage
+	if raw, present := fields["result"]; present {
+		if strings.TrimSpace(string(raw)) == "null" || !ValidateUpdatesTerminalResult(raw) {
+			return nil, fmt.Errorf("result is not a valid terminal updates result")
+		}
+		if !operationStates[state] || state == "admitted" || state == "scheduled" || state == "running" || state == "cancelling" {
+			return nil, fmt.Errorf("result is present on a non-terminal response")
+		}
+		result = append(json.RawMessage(nil), raw...)
+	}
 	return &OperationResponse{
 		Version:        version,
 		RequestID:      requestID,
@@ -532,6 +604,7 @@ func DecodeOperationResponse(frame []byte) (*OperationResponse, error) {
 		Phase:          phase,
 		Percent:        percent,
 		Detail:         detail,
+		Result:         result,
 	}, nil
 }
 

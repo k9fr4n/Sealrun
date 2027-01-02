@@ -34,6 +34,7 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/checks"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/processterminate"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands/updatesinstall"
 	"github.com/sealrun/sealrun-agent/agent/internal/config"
 	"github.com/sealrun/sealrun-agent/agent/internal/helperclient"
 	"github.com/sealrun/sealrun-agent/agent/internal/identity"
@@ -1274,8 +1275,11 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 		},
 		PolicyLoader: func() (*policy.Policy, error) { return policy.Load(policyPath) },
 		BootIDHash:   currentBootIDHash,
-		Stderr:       deps.Stderr,
-		Now:          deps.Now,
+		// Issue #72: agent-side verification re-collection
+		// for updates_install terminal adoption.
+		UpdatesVerify: updatesinstall.NewChecker().VerifyTerminal,
+		Stderr:        deps.Stderr,
+		Now:           deps.Now,
 	})
 	if oerr != nil {
 		return nil, oerr
@@ -1327,6 +1331,7 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 		Operations:            opsManager,
 		OperationRedelivered:  opsExecutor.EnsureAdmissionResultQueued,
 		ProcessIdentityCheck:  processterminate.NewChecker().Check,
+		UpdatesAdmissionCheck: updatesinstall.NewChecker().CheckAdmission,
 		RevocationRevoked:     revocationRevokedFn,
 		SensitiveFresh: func() bool {
 			st := activeRevStore.Load()

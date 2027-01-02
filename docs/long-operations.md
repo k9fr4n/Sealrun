@@ -8,8 +8,8 @@ locks, crash recovery, and the helper operation-registration
 framework. The business commands consume it verbatim:
 `service.start`, `service.stop`, `system.reboot` and
 `system.reboot_cancel` compiled in 4B.2 (issue #70),
-`process.terminate` in 4B.3 (issue #71); `updates.install`
-remains a pinned future entry until 4B.4 compiles it.
+`process.terminate` in 4B.3 (issue #71), `updates.install`
+in 4B.4 (issue #72); no future business entry remains.
 
 The security sentence, proven by the tests named in the README
 production-status table: a long operation is admitted exactly
@@ -333,13 +333,18 @@ orchestration over platform drivers; presentation-driven
 reboot initiation at `execute_at` after the agent's window
 confirmation — the helper has no autonomous timer, and the
 due-check text above already describes that flow accurately).
-`install_updates` stays unavailable: the production
-dispatcher's availability pre-check refuses it exactly like
-the missing-backend path (`helper_rejected`, audited, no
-record) until 4B.4; `terminate_process` compiled in 4B.3
+`install_updates` compiled in 4B.4 (issue #72): a
+production dispatcher without an updates backend still
+refuses it exactly like the missing-backend path
+(`helper_rejected`, audited, no record), while the
+production backend drives it asynchronously (see
+[docs/commands/updates-install.md](commands/updates-install.md));
+`terminate_process` compiled in 4B.3
 (issue #71, above). Responses gain one
 additive field, `detail` (string token or null, always
-present; the operation response now has exactly ten fields),
+present; the operation response has ten fields, plus the
+additive terminal `result` field on terminal
+`install_updates` responses since issue #72),
 carrying the per-command detail enumeration into the terminal
 outcome `{result, reason_code, detail}`. Service-control
 details are `already_running`, `already_stopped`, `started`,

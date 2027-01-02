@@ -307,6 +307,7 @@ func (c *Client) RegisterOperation(ctx context.Context, req helperipc.OperationR
 		Phase:          resp.Phase,
 		Percent:        resp.Percent,
 		Detail:         resp.Detail,
+		Result:         resp.Result,
 	}, nil
 }
 

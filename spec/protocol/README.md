@@ -684,7 +684,17 @@ terminal outcome object is exactly `{result, reason_code,
 detail}`; `detail` is a per-command enumeration token or null
 (issue #70 pins the service-control and reboot enumerations),
 never a new reason code, and the schema still leaves `result`
-unconstrained.
+unconstrained. Per-family result shapes (issue #72): for
+`service_control`, `system_reboot` and `process_terminate`
+the terminal `result` is that outcome object; for
+`updates_install` it is instead the strict five-field object
+`{source, reboot_policy, reboot_pending, reboot_performed,
+items}` with `items` entries exactly `{update_id, category,
+outcome}` (`category` null when absent from the pending
+set). The agent-side operation record keeps the
+`{result, reason_code, detail}` outcome object for every
+family; only the emitted terminal update result is
+family-shaped.
 Batch caps: at most 20 updates and at most 262144 bytes of
 serialised envelope body. A batch assigned on the agent persists its
 `batch_id`/`sent_at` before first transmission, so a retransmitted

@@ -25,6 +25,12 @@ import (
 // No job, catalogue or policy value ever reaches it.
 const pendingCriteria = "(IsInstalled=0 and IsHidden=0)"
 
+// The fixed installed-evidence criteria (issue #72
+// snapshot only): identity presence in the native
+// installed history. Never requested by the
+// updates.pending rendering path.
+const installedCriteria = "(IsInstalled=1 and IsHidden=0)"
+
 // Well-known update category GUIDs (Microsoft WSUS
 // classification identifiers, locale independent).
 const (
@@ -199,6 +205,39 @@ func (b *windowsBackend) List(ctx context.Context, parent context.Context, opts 
 	if truncated {
 		res.aggregated = append(res.aggregated,
 			datacontract.Unavailable{Field: "items", Reason: datacontract.ReasonTruncated})
+	}
+	if opts.wantInstalled && parent.Err() == nil {
+		// Snapshot evidence (issue #72): a second fixed
+		// search for installed identities. Any failure
+		// degrades only the evidence (Known=false at the
+		// snapshot layer), never the pending result.
+		if installedResult, hr := b.api.search(searcher, installedCriteria); hr == 0 && installedResult != nil {
+			defer b.api.release(installedResult)
+			if count, hr := b.api.resultCount(installedResult); hr == 0 && count >= 0 {
+				limit := count
+				if limit > maxSearchItems {
+					limit = maxSearchItems
+				}
+				versions := map[string]string{}
+				for i := int32(0); i < limit; i++ {
+					update, hr := b.api.resultItem(installedResult, i)
+					if hr != 0 || update == nil {
+						continue
+					}
+					guid, revision, hr := b.api.updateIdentity(update)
+					b.api.release(update)
+					if hr != 0 {
+						continue
+					}
+					if id, ok := formatUpdateID(guid, revision); ok {
+						versions[id] = ""
+					}
+				}
+				res.installedVersions = versions
+				res.candidateVersions = map[string]string{}
+				res.installedEvidenceKnown = true
+			}
+		}
 	}
 	return res, nil
 }

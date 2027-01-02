@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
 	"github.com/sealrun/sealrun-agent/agent/internal/transport"
 )
 
@@ -128,6 +129,16 @@ type Manager struct {
 	lastEmitAt      map[string]time.Time
 	lastEmitPercent map[string]*int
 	lastEmitPhase   map[string]string
+
+	// terminalResults carries the raw family-shaped
+	// terminal result for updates_install operations
+	// (issue #72), consulted by buildUpdate. In memory
+	// only: after a restart the executor rebuilds it from
+	// the retained admitting job record plus a helper
+	// re-presentation (see Executor.recoverUpdatesFamily)
+	// and sets it via SetTerminalResult before retrying
+	// undelivered terminals.
+	terminalResults map[string]json.RawMessage
 }
 
 // NewManager loads both files fail-closed. An absent file is
@@ -158,6 +169,7 @@ func NewManager(cfg ManagerConfig) *Manager {
 		lastEmitPercent: map[string]*int{},
 		lastEmitPhase:   map[string]string{},
 		pending:         map[string]QueueEntry{},
+		terminalResults: map[string]json.RawMessage{},
 	}
 	m.records, m.stCorrupt = loadStateFile(cfg.StateDir, cfg.MachineID)
 	m.entries, m.qCorrupt = loadQueueFile(cfg.StateDir, cfg.MachineID)
@@ -616,9 +628,23 @@ func (m *Manager) MarkHelperRegistered(operationID string, at time.Time) (Record
 
 // --- transitions and emission ---
 
-func buildUpdate(rec *Record, seq int64) Update {
+func (m *Manager) buildUpdate(rec *Record, seq int64) Update {
 	result := json.RawMessage("null")
-	if rec.Outcome != nil {
+	if rec.Family == FamilyUpdatesInstall && rec.IsTerminal() {
+		// Family-shaped terminal result (issue #72): the
+		// raw five-field object carried in memory (or
+		// rebuilt after a restart and set via
+		// SetTerminalResult) replaces the outcome object
+		// in the emitted update. The stored record keeps
+		// the {result, reason_code, detail} triple.
+		if raw, ok := m.terminalResults[rec.OperationID]; ok && len(raw) > 0 {
+			result = append(json.RawMessage(nil), raw...)
+		} else if rec.Outcome != nil {
+			if raw, err := json.Marshal(rec.Outcome); err == nil {
+				result = raw
+			}
+		}
+	} else if rec.Outcome != nil {
 		if raw, err := json.Marshal(rec.Outcome); err == nil {
 			result = raw
 		}
@@ -692,6 +718,13 @@ func (m *Manager) enqueueLocked(update Update, kind string, at time.Time) (bool,
 		EnqueuedAt:  formatTime(at),
 		Attempts:    0,
 		Update:      update,
+	}
+	// Defence in depth (issue #72 iteration 3): never
+	// persist an entry the strict queue decoder would
+	// reject on reload — a single poisoned entry would
+	// corrupt the whole queue file.
+	if err := validateUpdate(entry.Update); err != nil {
+		return false, err
 	}
 	withNew := append(cloneEntries(candidate), entry)
 	fits := len(withNew) <= MaxQueueUpdates
@@ -808,7 +841,7 @@ func (m *Manager) fireAggregate(kind string, counts map[string]int) {
 // transitionLockedLocked performs a validated transition on
 // the stored record clone, persists state, then enqueues the
 // transition update. Caller holds mu.
-func (m *Manager) transitionLocked(operationID, toState, toPhase string, percent *int, outcome *Outcome, at time.Time) (Record, error) {
+func (m *Manager) transitionLocked(operationID, toState, toPhase string, percent *int, outcome *Outcome, resultRaw json.RawMessage, at time.Time) (Record, error) {
 	current, ok := m.byID[operationID]
 	if !ok {
 		return Record{}, fmt.Errorf("operations: unknown operation")
@@ -822,7 +855,23 @@ func (m *Manager) transitionLocked(operationID, toState, toPhase string, percent
 	if err := validateOutcomeForTransition(outcome, toState); err != nil {
 		return Record{}, err
 	}
+	if len(resultRaw) > 0 {
+		if current.Family != FamilyUpdatesInstall || !IsTerminalState(toState) ||
+			!helperipc.ValidateUpdatesTerminalResult(resultRaw) {
+			return Record{}, fmt.Errorf("operations: terminal result is invalid for the family")
+		}
+	}
 	terminalTarget := IsTerminalState(toState)
+	// Issue #72 iteration 3: a terminal updates_install
+	// transition without its raw five-field result would
+	// poison the outbound queue with an outcome-shaped
+	// update the per-family decoder rejects. Refuse it
+	// here so every caller goes through
+	// TransitionWithResult (or the executor's fallback
+	// builder).
+	if current.Family == FamilyUpdatesInstall && terminalTarget && len(resultRaw) == 0 {
+		return Record{}, fmt.Errorf("operations: terminal updates_install transition requires a result")
+	}
 	if terminalTarget {
 		if toPhase != "terminal" {
 			return Record{}, fmt.Errorf("operations: terminal phase must be terminal")
@@ -858,7 +907,10 @@ func (m *Manager) transitionLocked(operationID, toState, toPhase string, percent
 	if err := m.persistStateLocked(candidate); err != nil {
 		return Record{}, err
 	}
-	update := buildUpdate(rec, seq)
+	if len(resultRaw) > 0 {
+		m.terminalResults[operationID] = append(json.RawMessage(nil), resultRaw...)
+	}
+	update := m.buildUpdate(rec, seq)
 	if _, err := m.enqueueLocked(update, "transition", at); err != nil {
 		// The transition is durable; a queue failure (full or
 		// corrupt) leaves the update to its derived marker /
@@ -901,7 +953,64 @@ func (m *Manager) Transition(operationID, toState, toPhase string, percent *int,
 	if m.stCorrupt {
 		return Record{}, ErrStateCorrupt
 	}
-	return m.transitionLocked(operationID, toState, toPhase, percent, outcome, at)
+	return m.transitionLocked(operationID, toState, toPhase, percent, outcome, nil, at)
+}
+
+// TransitionWithResult is Transition for updates_install
+// terminal transitions (issue #72): resultRaw is the
+// strict five-field terminal result object carried into
+// the emitted terminal update (the stored record keeps
+// the outcome triple). An invalid result refuses the
+// transition.
+func (m *Manager) TransitionWithResult(operationID, toState, toPhase string, percent *int, outcome *Outcome, resultRaw json.RawMessage, at time.Time) (Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stCorrupt {
+		return Record{}, ErrStateCorrupt
+	}
+	return m.transitionLocked(operationID, toState, toPhase, percent, outcome, resultRaw, at)
+}
+
+// SetTerminalResult installs the raw terminal result for
+// an already-terminal updates_install record (derived
+// rebuild after a restart, before undelivered terminals
+// are retried). The result is strictly validated.
+func (m *Manager) SetTerminalResult(operationID string, raw json.RawMessage) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.byID[operationID]
+	if !ok {
+		return fmt.Errorf("operations: unknown operation")
+	}
+	if rec.Family != FamilyUpdatesInstall || !rec.IsTerminal() {
+		return fmt.Errorf("operations: terminal result only for terminal updates_install records")
+	}
+	if !helperipc.ValidateUpdatesTerminalResult(raw) {
+		return fmt.Errorf("operations: terminal result is invalid")
+	}
+	if m.terminalResults == nil {
+		m.terminalResults = map[string]json.RawMessage{}
+	}
+	m.terminalResults[operationID] = append(json.RawMessage(nil), raw...)
+	return nil
+}
+
+// TerminalUpdateQueued reports whether the record's
+// terminal update is already in the outbound queue.
+func (m *Manager) TerminalUpdateQueued(operationID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.byID[operationID]
+	if !ok || !rec.IsTerminal() {
+		return false
+	}
+	seq := rec.TerminalSeq()
+	for _, entry := range m.entries {
+		if entry.OperationID == operationID && entry.Seq == seq {
+			return true
+		}
+	}
+	return false
 }
 
 // EmitTransition allocates the next sequence for the record's
@@ -929,7 +1038,7 @@ func (m *Manager) EmitTransition(operationID string, at time.Time) (Record, erro
 		return Record{}, err
 	}
 	_ = current
-	update := buildUpdate(rec, seq)
+	update := m.buildUpdate(rec, seq)
 	if _, err := m.enqueueLocked(update, "transition", at); err != nil {
 		_ = err
 	}
@@ -1020,7 +1129,7 @@ func (m *Manager) Progress(operationID, phase string, percent *int, at time.Time
 	if err := m.persistStateLocked(candidate2); err != nil {
 		return false, err
 	}
-	update := buildUpdate(rec2, seq)
+	update := m.buildUpdate(rec2, seq)
 	queued, err := m.enqueueLocked(update, "progress", at)
 	if err != nil {
 		return false, err
@@ -1096,7 +1205,7 @@ func (m *Manager) ApplyHelperState(operationID, state, phase string, percent *in
 		if err := m.persistStateLocked(candidate2); err != nil {
 			return *rec2.Clone(), nil
 		}
-		update := buildUpdate(rec2, seq)
+		update := m.buildUpdate(rec2, seq)
 		if queued, err := m.enqueueLocked(update, "progress", at); err == nil && queued {
 			m.noteEmitLocked(rec2, update)
 		}
@@ -1131,7 +1240,7 @@ func (m *Manager) ApplyHelperState(operationID, state, phase string, percent *in
 			outcome.Detail = &d
 		}
 	}
-	return m.transitionLocked(operationID, state, phase, percent, outcome, at)
+	return m.transitionLocked(operationID, state, phase, percent, outcome, nil, at)
 }
 
 // RetryUndeliveredTerminals enqueues held terminal updates
@@ -1190,7 +1299,7 @@ func (m *Manager) retryTerminalsLocked(at time.Time) int {
 		if queued[[2]any{rec.OperationID, seq}] {
 			continue
 		}
-		update := buildUpdate(rec, seq)
+		update := m.buildUpdate(rec, seq)
 		if ok, err := m.enqueueLocked(update, "transition", at); err == nil && ok {
 			n++
 			m.noteEmitLocked(rec, update)
@@ -1273,7 +1382,7 @@ func (m *Manager) deriveMissingSnapshotsLocked(at time.Time) {
 		if queued[[2]any{rec.OperationID, latest}] {
 			continue
 		}
-		if _, err := m.enqueueLocked(buildUpdate(rec, latest), "transition", at); err != nil {
+		if _, err := m.enqueueLocked(m.buildUpdate(rec, latest), "transition", at); err != nil {
 			continue
 		}
 	}
@@ -1337,6 +1446,13 @@ func (m *Manager) reconcileOne(operationID string, at time.Time, deps ReconcileD
 	}
 	rec, ok := m.Lookup(operationID)
 	if !ok || rec.IsTerminal() {
+		return
+	}
+	// updates_install recovery is executor-owned (issue
+	// #72): it reconstructs the presentation from the
+	// retained admitting job record and reconciles
+	// per-item, before this generic pass runs.
+	if rec.Family == FamilyUpdatesInstall {
 		return
 	}
 	// No dispatch intention: registration cannot be resumed
@@ -1454,21 +1570,21 @@ func (m *Manager) bootProofLocked(rec *Record, at time.Time, currentHash string)
 	changed := currentHash != "" && rec.BootIDSHA256 != nil && currentHash != *rec.BootIDSHA256
 	if changed {
 		if rec.State == StateScheduled {
-			if _, err := m.transitionLocked(rec.OperationID, StateRunning, "verifying_boot", rec.Percent, nil, at); err != nil {
+			if _, err := m.transitionLocked(rec.OperationID, StateRunning, "verifying_boot", rec.Percent, nil, nil, at); err != nil {
 				return Record{}, true, err
 			}
 		}
 		out, err := m.transitionLocked(rec.OperationID, StateSucceeded, "terminal", rec.Percent,
-			&Outcome{Result: "succeeded", Detail: strPtr("rebooted")}, at)
+			&Outcome{Result: "succeeded", Detail: strPtr("rebooted")}, nil, at)
 		return out, true, err
 	}
 	if at.After(executeAt.Add(RebootProofWindow)) {
 		out, err := m.transitionLocked(rec.OperationID, StateOutcomeUnknown, "terminal", rec.Percent,
-			&Outcome{Result: "outcome_unknown", ReasonCode: strPtr("execution_timeout"), Detail: strPtr("reboot_not_proven")}, at)
+			&Outcome{Result: "outcome_unknown", ReasonCode: strPtr("execution_timeout"), Detail: strPtr("reboot_not_proven")}, nil, at)
 		return out, true, err
 	}
 	if rec.State == StateScheduled {
-		out, err := m.transitionLocked(rec.OperationID, StateRunning, "awaiting_return", rec.Percent, nil, at)
+		out, err := m.transitionLocked(rec.OperationID, StateRunning, "awaiting_return", rec.Percent, nil, nil, at)
 		return out, true, err
 	}
 	// Already awaiting_return inside the window: stays.

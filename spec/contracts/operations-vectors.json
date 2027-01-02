@@ -1,5 +1,5 @@
 {
- "description": "Phase-4B long-operation contract vectors (issues #69/#70/#71): policy v3 grammar, maintenance-window evaluation, the six pinned registry entries (service.start, service.stop, system.reboot and system.reboot_cancel compiled in production since #70; process.terminate compiled in production since #71; updates.install still an inert future entry), the widened command-ID grammar, and jobs pipeline rows for steps 20c-20f plus the #70 service-control rows executed by name in agent/internal/jobs. Rejections in policy rows are policy_invalid.",
+ "description": "Phase-4B long-operation contract vectors (issues #69/#70/#71/#72): policy v3 grammar, maintenance-window evaluation, the six pinned registry entries (service.start, service.stop, system.reboot and system.reboot_cancel compiled in production since #70; process.terminate compiled in production since #71; updates.install compiled in production since #72), the widened command-ID grammar, and jobs pipeline rows for steps 20c-20f plus the #70 service-control rows executed by name in agent/internal/jobs. Rejections in policy rows are policy_invalid.",
  "policy": [
   {
    "name": "v3-full",

@@ -345,20 +345,30 @@ func cloneSchema(s Schema) Schema {
 	out.Required = append([]string{}, s.Required...)
 	out.Properties = make(map[string]Property, len(s.Properties))
 	for name, prop := range s.Properties {
-		if prop.Enum != nil {
-			enum := make([]json.RawMessage, len(prop.Enum))
-			for i, raw := range prop.Enum {
-				enum[i] = slices.Clone(raw)
-			}
-			prop.Enum = enum
-		}
-		prop.Minimum = clonePointer(prop.Minimum)
-		prop.Maximum = clonePointer(prop.Maximum)
-		prop.MinLength = clonePointer(prop.MinLength)
-		prop.MaxLength = clonePointer(prop.MaxLength)
-		out.Properties[name] = prop
+		out.Properties[name] = cloneProperty(prop)
 	}
 	return out
+}
+
+func cloneProperty(prop Property) Property {
+	if prop.Enum != nil {
+		enum := make([]json.RawMessage, len(prop.Enum))
+		for i, raw := range prop.Enum {
+			enum[i] = slices.Clone(raw)
+		}
+		prop.Enum = enum
+	}
+	prop.Minimum = clonePointer(prop.Minimum)
+	prop.Maximum = clonePointer(prop.Maximum)
+	prop.MinLength = clonePointer(prop.MinLength)
+	prop.MaxLength = clonePointer(prop.MaxLength)
+	prop.MinItems = clonePointer(prop.MinItems)
+	prop.MaxItems = clonePointer(prop.MaxItems)
+	if prop.Items != nil {
+		items := cloneProperty(*prop.Items)
+		prop.Items = &items
+	}
+	return prop
 }
 
 func clonePointer[T any](p *T) *T {
@@ -372,7 +382,7 @@ func clonePointer[T any](p *T) *T {
 var productionContracts = mustContracts(systemInfoContract(), serviceRestartContract(),
 	systemResourcesContract(), storageVolumesContract(), networkInterfacesContract(),
 	serviceListContract(), serviceStatusContract(), processListContract(), softwareInventoryContract(), updatesPendingContract(), securityPostureContract(), certificatesInventoryContract(), sessionListContract(), logsQueryContract(),
-	serviceStartContract(), serviceStopContract(), systemRebootContract(), rebootCancelContract(), processTerminateContract())
+	serviceStartContract(), serviceStopContract(), systemRebootContract(), rebootCancelContract(), processTerminateContract(), updatesInstallContract())
 
 // ProductionContracts returns the commands compiled into the agent.
 func ProductionContracts() *Contracts { return productionContracts }
@@ -519,6 +529,54 @@ func processTerminateContract() Contract {
 		},
 		Defaults: map[string]json.RawMessage{
 			"force": json.RawMessage(`false`),
+		},
+	}
+}
+
+// updatesInstallContract is the issue #72 production entry:
+// a sensitive, exact-list long operation. update_ids uses
+// the additive array property type (string items 1..256,
+// 1..200 items); reboot_policy and max_duration_minutes
+// carry pinned defaults materialised before hashing.
+// Timeout (120s) bounds admission only, never the
+// operation duration.
+func updatesInstallContract() Contract {
+	itemMin, itemMax := 1, 256
+	minItems, maxItems := 1, 200
+	durationMin, durationMax := 15.0, 720.0
+	return Contract{
+		ID:                  UpdatesInstallCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskSensitive,
+		DataSensitivity:     SensitivityOperational,
+		Platforms:           []string{"linux", "windows"},
+		HelperOperation:     "install_updates",
+		TimeoutCapSeconds:   120,
+		OutputCapBytes:      131072,
+		RateIntervalSeconds: 3600,
+		OperationFamily:     OperationFamilyUpdatesInstall,
+		RateBurst:           1,
+		Parameters: Schema{
+			Type: "object",
+			Properties: map[string]Property{
+				"update_ids": {
+					Type:     "array",
+					Items:    &Property{Type: "string", MinLength: &itemMin, MaxLength: &itemMax},
+					MinItems: &minItems,
+					MaxItems: &maxItems,
+				},
+				"reboot_policy": {Type: "string", Enum: []json.RawMessage{
+					json.RawMessage(`"never"`),
+					json.RawMessage(`"if_required_in_window"`),
+					json.RawMessage(`"schedule_separately"`),
+				}},
+				"max_duration_minutes": {Type: "integer", Minimum: &durationMin, Maximum: &durationMax},
+			},
+			Required: []string{"update_ids"},
+		},
+		Defaults: map[string]json.RawMessage{
+			"reboot_policy":        json.RawMessage(`"never"`),
+			"max_duration_minutes": json.RawMessage(`240`),
 		},
 	}
 }

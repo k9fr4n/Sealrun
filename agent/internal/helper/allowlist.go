@@ -36,7 +36,14 @@ type Allowlist struct {
 	// bounds it; invalid or duplicate entries fail the load.
 	Processes           map[string]bool
 	AllowForceTerminate bool
-	CatalogueVersion    *uint64 // nil = unpinned
+	// UpdateCategories is the optional exact category
+	// allowlist for install_updates (issue #72): absent
+	// means empty (no category may be installed).
+	// AllowUpdateReboot gates any reboot policy other
+	// than never; absent means false.
+	UpdateCategories  map[string]bool
+	AllowUpdateReboot bool
+	CatalogueVersion  *uint64 // nil = unpinned
 	// Signed-update policy mirror (amendment C): the helper
 	// enforces these independently of the agent configuration.
 	// Absent fields default to manual mode, no pin, and the
@@ -60,6 +67,8 @@ var allowlistFields = map[string]bool{
 	"allowed_services":             true,
 	"allowed_processes":            true,
 	"allow_force_terminate":        true,
+	"allowed_update_categories":    true,
+	"allow_update_reboot":          true,
 	"catalogue_version":            true,
 	"update_mode":                  true,
 	"update_pinned_build":          true,
@@ -153,8 +162,35 @@ func LoadAllowlist(path string) (*Allowlist, error) {
 	}
 	allow := &Allowlist{
 		MachineID: machineID, Operations: operations, Services: services,
-		Processes:  map[string]bool{},
-		UpdateMode: "manual", UpdateHealthWindowSeconds: DefaultUpdateHealthWindowSeconds,
+		Processes:        map[string]bool{},
+		UpdateCategories: map[string]bool{},
+		UpdateMode:       "manual", UpdateHealthWindowSeconds: DefaultUpdateHealthWindowSeconds,
+	}
+	if raw, present := fields["allowed_update_categories"]; present {
+		rawCategories, arrOK := splitRawArray(raw)
+		if !arrOK {
+			return nil, fail("allowed_update_categories is not an array")
+		}
+		for _, entryRaw := range rawCategories {
+			category, strOK := strictStringField(entryRaw)
+			if !strOK || !helperipc.UpdatesCategoryValid(category) {
+				return nil, fail("allowed_update_categories contains a non-enum value")
+			}
+			if allow.UpdateCategories[category] {
+				return nil, fail("allowed_update_categories contains a duplicate")
+			}
+			allow.UpdateCategories[category] = true
+		}
+	}
+	if raw, present := fields["allow_update_reboot"]; present {
+		switch string(bytes.TrimSpace(raw)) {
+		case "true":
+			allow.AllowUpdateReboot = true
+		case "false":
+			allow.AllowUpdateReboot = false
+		default:
+			return nil, fail("allow_update_reboot is not a boolean")
+		}
 	}
 	if raw, present := fields["allowed_processes"]; present {
 		rawProcesses, arrOK := splitRawArray(raw)
@@ -254,6 +290,48 @@ func (a *Allowlist) AllowsTerminate(processName string, force bool, machineID st
 		return false
 	}
 	if force && !a.AllowForceTerminate {
+		return false
+	}
+	if machineID != a.MachineID {
+		return false
+	}
+	if a.CatalogueVersion != nil && catalogueVersion != *a.CatalogueVersion {
+		return false
+	}
+	return true
+}
+
+// CategoryAllowed reports whether one update category is
+// in allowed_update_categories.
+func (a *Allowlist) CategoryAllowed(category string) bool {
+	if a == nil {
+		return false
+	}
+	return a.UpdateCategories[category]
+}
+
+// AllowsUpdates reports whether an install_updates
+// request passes the helper allowlist veto (issue #72):
+// the operation must be listed, every supplied category
+// must be allowed (registration supplies none — categories
+// are enforced at installation start against the helper
+// re-collection), a reboot policy other than never needs
+// allow_update_reboot, and machine/catalogue pin must
+// match. Agent policy and this allowlist must both say
+// yes; neither substitutes for the other.
+func (a *Allowlist) AllowsUpdates(categories []string, rebootPolicy, machineID string, catalogueVersion uint64) bool {
+	if a == nil {
+		return false
+	}
+	if !a.Operations[helperipc.OperationInstallUpdates] {
+		return false
+	}
+	for _, category := range categories {
+		if !a.UpdateCategories[category] {
+			return false
+		}
+	}
+	if rebootPolicy != helperipc.RebootPolicyNever && rebootPolicy != "" && !a.AllowUpdateReboot {
 		return false
 	}
 	if machineID != a.MachineID {

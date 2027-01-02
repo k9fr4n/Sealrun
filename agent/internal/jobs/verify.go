@@ -49,6 +49,7 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/catalogue"
 	"github.com/sealrun/sealrun-agent/agent/internal/cataloguesync"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands/processterminate"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands/updatesinstall"
 	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
 	"github.com/sealrun/sealrun-agent/agent/internal/operations"
 	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
@@ -789,6 +790,19 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 			return r
 		}
+		// Issue #72 iteration 3: a restart during a
+		// non-terminal updates_install operation is
+		// refused here, before reservation (the
+		// reciprocal of the step-20f cross-family rule).
+		if p.operations != nil {
+			for _, active := range p.operations.List() {
+				if active.Family == operations.FamilyUpdatesInstall && !active.IsTerminal() {
+					r := reject(rejection.CodeOperationConflict, 12)
+					r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+					return r
+				}
+			}
+		}
 	}
 	// service.start / service.stop only (issue #70): the same
 	// strict extraction and shared grammar as service.restart,
@@ -834,6 +848,30 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 			return r
 		}
 		if termParams.Force && !pol.ProcessAllowForce() {
+			r := reject(rejection.CodePolicySensitiveNotAuthorised, 12)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
+		}
+	}
+	// updates.install only (issue #72): strict typed
+	// parameters via the shared helperipc validators
+	// (identifier grammar, uniqueness, list bounds, reboot
+	// policy enumeration, duration range), then the policy
+	// bounds: list length at most
+	// updates.max_updates_per_operation, a non-empty
+	// allowed_categories, and updates.allow_reboot for any
+	// reboot policy other than never. All three precede
+	// any platform read or authorisation check.
+	if payload.CommandID == catalogue.UpdatesInstallCommandID {
+		updParams, ok := helperipc.OperationUpdatesParams(payload.Parameters)
+		if !ok {
+			r := reject(rejection.CodeParametersInvalid, 12)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
+		}
+		if len(updParams.UpdateIDs) > pol.UpdatesMaxPerOperation() ||
+			len(pol.UpdatesAllowedCategories()) == 0 ||
+			(updParams.RebootPolicy != helperipc.RebootPolicyNever && !pol.UpdatesAllowReboot()) {
 			r := reject(rejection.CodePolicySensitiveNotAuthorised, 12)
 			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 			return r
@@ -1007,6 +1045,8 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		// family lock — all before reservation, so a remediable
 		// refusal never burns the single-use authorisation.
 		executeAt := now.UTC().Truncate(time.Second)
+		var updatesEndText string
+		var updatesContext json.RawMessage
 		if isLong {
 			if logReject, code := p.longOperationGate(contract, payload, pol, now); logReject {
 				r := reject(code, 20)
@@ -1051,6 +1091,93 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 					return r
 				}
 			}
+			// Step 20f (issue #72): admission
+			// re-collection and classification for
+			// updates.install, after the channel, window
+			// and lock checks and before authorisation
+			// reservation, so no refusal here consumes
+			// the authorisation. A nil hook fails closed
+			// execution_failed.
+			if contract.OperationFamily == catalogue.OperationFamilyUpdatesInstall {
+				windowEnd, windowOK := updatesWindowEnd(pol, now)
+				if !windowOK {
+					r := reject(rejection.CodeMaintenanceWindowClosed, 20)
+					r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+					r.opKeyID = verified.KeyID
+					return r
+				}
+				updatesEndText = windowEnd
+				updParams, paramsOK := helperipc.OperationUpdatesParams(payload.Parameters)
+				if !paramsOK {
+					r := reject(rejection.CodeParametersInvalid, 20)
+					r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+					r.opKeyID = verified.KeyID
+					return r
+				}
+				if p.updatesAdmissionCheck == nil {
+					r := reject(rejection.CodeExecutionFailed, 20)
+					r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+					r.detail = updatesinstall.OutcomeSourceUnavailable
+					r.opKeyID = verified.KeyID
+					return r
+				}
+				outputCap := contract.OutputCapBytes
+				if catCmd.MaxOutputBytes > 0 && catCmd.MaxOutputBytes < outputCap {
+					outputCap = catCmd.MaxOutputBytes
+				}
+				res := p.updatesAdmissionCheck(context.Background(), updatesinstall.AdmissionInput{
+					Params:            updParams,
+					AllowedCategories: pol.UpdatesAllowedCategories(),
+					WindowEndsAt:      windowEnd,
+					OutputCapBytes:    outputCap,
+					MarshalFrame: func(w string) ([]byte, error) {
+						return (&helperipc.OperationRequest{
+							Version:               helperipc.Version,
+							RequestID:             updatesDummyUUID,
+							Operation:             helperipc.OperationInstallUpdates,
+							Parameters:            append(json.RawMessage(nil), payload.Parameters...),
+							JobID:                 payload.JobID,
+							MachineID:             payload.MachineID,
+							CommandID:             payload.CommandID,
+							CatalogueVersion:      snap.Version,
+							ParametersSHA256:      canonicalDigest,
+							OperatorAuthorisation: append(json.RawMessage(nil), payload.OperatorAuthorisation...),
+							DeadlineAt:            now.Add(30 * time.Second),
+							OperationID:           updatesDummyUUID,
+							ExecuteAt:             now,
+							WindowEndsAtText:      w,
+						}).Marshal()
+					},
+				})
+				switch res.Outcome {
+				case updatesinstall.OutcomeInstallable, updatesinstall.OutcomeAdmissionOnly:
+					updatesContext = res.ContextJSON(windowEnd)
+				case updatesinstall.OutcomeCategoryForbidden:
+					r := reject(rejection.CodePolicySensitiveNotAuthorised, 20)
+					r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+					r.opKeyID = verified.KeyID
+					return r
+				case updatesinstall.OutcomeOutputTooLarge:
+					r := reject(rejection.CodeOutputTooLarge, 20)
+					r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+					r.opKeyID = verified.KeyID
+					return r
+				default:
+					// source_unavailable,
+					// all_not_applicable and
+					// registration_too_large refuse
+					// execution_failed with the
+					// internal outcome in the log
+					// detail only.
+					r := reject(rejection.CodeExecutionFailed, 20)
+					r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+					if res.Outcome != "" {
+						r.detail = res.Outcome
+					}
+					r.opKeyID = verified.KeyID
+					return r
+				}
+			}
 		}
 		if failure := operatorauth.ReserveVerified(verified, p.operatorReplay, now); failure != nil {
 			r := reject(failure.Code, 14)
@@ -1066,6 +1193,10 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 		vs := p.verifiedSensitive(payload, env, snap, canonicalBytes, canonicalDigest, verified, now, pol, catCmd)
 		if isLong {
 			vs.OperationExecuteAt = executeAt
+		}
+		if updatesEndText != "" {
+			vs.UpdatesWindowEndsAt = updatesEndText
+			vs.UpdatesContext = updatesContext
 		}
 		v.verifiedSensitive = vs
 		return v
@@ -1261,6 +1392,32 @@ func (p *Poller) longOperationGate(contract catalogue.Contract, payload *jobPayl
 	if p.operations.ActiveCount() >= pol.OperationsMaxConcurrent() {
 		return true, rejection.CodeOperationConflict
 	}
+	// Cross-family rule (issue #72): updates_install
+	// refuses while a service_control operation or a
+	// system_reboot operation (scheduled counts: every
+	// non-terminal record) is active. The reciprocal rule
+	// is enforced helper-side at registration.
+	if contract.OperationFamily == catalogue.OperationFamilyUpdatesInstall {
+		for _, rec := range p.operations.List() {
+			if rec.IsTerminal() {
+				continue
+			}
+			if rec.Family == operations.FamilyServiceControl || rec.Family == operations.FamilySystemReboot {
+				return true, rejection.CodeOperationConflict
+			}
+		}
+	}
+	// Reciprocal admission rule (issue #72 iteration 3):
+	// service_control and system_reboot refuse while any
+	// updates_install operation is non-terminal.
+	if contract.OperationFamily == catalogue.OperationFamilyServiceControl ||
+		contract.OperationFamily == catalogue.OperationFamilySystemReboot {
+		for _, rec := range p.operations.List() {
+			if rec.Family == operations.FamilyUpdatesInstall && !rec.IsTerminal() {
+				return true, rejection.CodeOperationConflict
+			}
+		}
+	}
 	if p.operations.LockHeld(operations.LockKeyFor(contract.OperationFamily, payload.Parameters)) {
 		return true, rejection.CodeOperationConflict
 	}
@@ -1272,6 +1429,55 @@ func (p *Poller) longOperationGate(contract catalogue.Contract, payload *jobPayl
 // value must be a plain non-negative integer. The catalogue
 // schema of the owning issue bounds the range further; a
 // larger-than-policy delay is the caller's policy refusal.
+// updatesDummyUUID stands in for the request and
+// operation identifiers when the registration frame
+// length is measured before the operation exists: only
+// the encoded length matters, and its form is the pinned
+// 36-character identifier shape.
+const updatesDummyUUID = "00000000-0000-4000-8000-000000000000"
+
+// updatesWindowEnd returns the RFC 3339 UTC end instant
+// of the latest maintenance window containing now, for
+// updates.install admission (issue #72).
+func updatesWindowEnd(pol *policy.Policy, now time.Time) (string, bool) {
+	utc := now.UTC()
+	var best time.Time
+	found := false
+	for _, window := range pol.MaintenanceWindows() {
+		if !window.Contains(utc) {
+			continue
+		}
+		hour, minute, ok := parseHHMM(window.End)
+		if !ok {
+			continue
+		}
+		end := time.Date(utc.Year(), utc.Month(), utc.Day(), hour, minute, 0, 0, time.UTC)
+		if !found || end.After(best) {
+			best, found = end, true
+		}
+	}
+	if !found {
+		return "", false
+	}
+	return best.Format(time.RFC3339), true
+}
+
+func parseHHMM(s string) (hour, minute int, ok bool) {
+	if len(s) != 5 || s[2] != ':' {
+		return 0, 0, false
+	}
+	digit := func(c byte) bool { return '0' <= c && c <= '9' }
+	if !digit(s[0]) || !digit(s[1]) || !digit(s[3]) || !digit(s[4]) {
+		return 0, 0, false
+	}
+	hour = int(s[0]-'0')*10 + int(s[1]-'0')
+	minute = int(s[3]-'0')*10 + int(s[4]-'0')
+	if hour > 23 || minute > 59 {
+		return 0, 0, false
+	}
+	return hour, minute, true
+}
+
 func rebootDelaySeconds(raw json.RawMessage) (int64, bool) {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {

@@ -96,7 +96,7 @@ func TestProcessTerminateTerminalUpdateShape(t *testing.T) {
 	if !ok || rec.State != StateSucceeded || rec.Percent != nil {
 		t.Fatalf("record = %+v ok=%v, want succeeded with null percent", rec, ok)
 	}
-	raw, err := json.Marshal(buildUpdate(&rec, rec.TerminalSeq()))
+	raw, err := json.Marshal(fx.manager.buildUpdate(&rec, rec.TerminalSeq()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestProcessTerminateAuditMinimisation(t *testing.T) {
 	if !ok {
 		t.Fatal("operation record missing")
 	}
-	rawUpdate, err := json.Marshal(buildUpdate(&rec, rec.TerminalSeq()))
+	rawUpdate, err := json.Marshal(fx.manager.buildUpdate(&rec, rec.TerminalSeq()))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,10 +3,11 @@
 // service-control orchestration and schedule_reboot to
 // presentation-driven initiation. terminate_process routes
 // to the terminate backend (issue #71). install_updates
-// stays unavailable (its owning issue 4B.4): the
-// availability pre-check in handleOperation refuses it
-// exactly like a missing backend — audited helper_rejected
-// with no record created.
+// routes to the asynchronous updates backend (issue #72)
+// when one is installed; without one the availability
+// pre-check in handleOperation refuses it exactly like a
+// missing backend — audited helper_rejected with no
+// record created.
 package helper
 
 import (
@@ -37,6 +38,7 @@ type productionOperationBackend struct {
 	control   *serviceControlBackend
 	reboot    rebootInitiator
 	terminate *terminateBackend
+	updates   *updatesBackend
 }
 
 func newProductionOperationBackend(control *serviceControlBackend, reboot rebootInitiator) *productionOperationBackend {
@@ -45,6 +47,21 @@ func newProductionOperationBackend(control *serviceControlBackend, reboot reboot
 
 func newProductionOperationBackendWithTerminate(control *serviceControlBackend, reboot rebootInitiator, terminate *terminateBackend) *productionOperationBackend {
 	return &productionOperationBackend{control: control, reboot: reboot, terminate: terminate}
+}
+
+func newProductionOperationBackendWithUpdates(control *serviceControlBackend, reboot rebootInitiator, terminate *terminateBackend, updates *updatesBackend) *productionOperationBackend {
+	return &productionOperationBackend{control: control, reboot: reboot, terminate: terminate, updates: updates}
+}
+
+// bind attaches the server's operation store, allowlist
+// and clock to the updates backend (issue #72), invoked
+// from Config.BindOperationBackend after the store loads.
+func (d *productionOperationBackend) bind(s *Server) {
+	if d == nil || d.updates == nil || s == nil {
+		return
+	}
+	d.updates.bind(s.opsStore, s.allowlist, s.nowFn)
+	s.updatesCanceller = d.updates
 }
 
 // Available reports whether the production dispatcher serves
@@ -58,6 +75,8 @@ func (d *productionOperationBackend) Available(operation string) bool {
 		return true
 	case helperipc.OperationTerminateProcess:
 		return d.terminate != nil
+	case helperipc.OperationInstallUpdates:
+		return d.updates != nil
 	}
 	return false
 }
@@ -77,6 +96,11 @@ func (d *productionOperationBackend) Backend(ctx context.Context, rec operationR
 			return operationBackendResult{}, fmt.Errorf("terminate backend unavailable")
 		}
 		return d.terminate.Invoke(ctx, rec)
+	case helperipc.OperationInstallUpdates:
+		if d.updates == nil {
+			return operationBackendResult{}, fmt.Errorf("updates backend unavailable")
+		}
+		return d.updates.Invoke(ctx, rec)
 	default:
 		return operationBackendResult{}, fmt.Errorf("operation backend unavailable for %q", rec.Operation)
 	}

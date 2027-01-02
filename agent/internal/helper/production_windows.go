@@ -52,14 +52,18 @@ func ProductionConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	opsBackend := newProductionOperationBackendWithTerminate(
+	updatesBackend := newUpdatesBackend(newNativeUpdatesDriver())
+	updatesBackend.reboot = windowsShutdownInitiator{}
+	opsBackend := newProductionOperationBackendWithUpdates(
 		newServiceControlBackend(&windowsServiceDriver{api: windowsSCMAPI{}}),
 		windowsShutdownInitiator{},
 		newTerminateBackend(newTerminateDriver()),
+		updatesBackend,
 	)
 	return &Config{
 		OperationBackend:          opsBackend.Backend,
 		OperationBackendAvailable: opsBackend.Available,
+		BindOperationBackend:      opsBackend.bind,
 		AnchorsPath:               filepath.Join(configDir, paths.HelperAnchorsFileName),
 		MirrorPath:                filepath.Join(configDir, paths.HelperMirrorFileName),
 		RevocationEmergencyPath:   filepath.Join(configDir, paths.RevocationsEmergencyFileName),

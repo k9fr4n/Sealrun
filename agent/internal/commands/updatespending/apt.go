@@ -243,6 +243,33 @@ func (b *linuxBackend) aptResult(ctx context.Context, opts requestOptions, res b
 	if newestOK {
 		res.cacheUpdatedAt, res.cacheKnown = newest, true
 	}
+	if opts.wantInstalled {
+		// Snapshot evidence (issue #72): installed and
+		// candidate versions keyed by bare package name
+		// (the pending identifier form), from the same
+		// walk that produced the pending records.
+		res.installedVersions = make(map[string]string, len(installed))
+		for key, entry := range installed {
+			name := key
+			if parts := strings.SplitN(key, "\x00", 2); len(parts) == 2 {
+				name = parts[0]
+			}
+			if current, exists := res.installedVersions[name]; !exists || entry.version > current {
+				res.installedVersions[name] = entry.version
+			}
+		}
+		res.candidateVersions = make(map[string]string, len(candidates))
+		for key, entry := range candidates {
+			name := key
+			if parts := strings.SplitN(key, "\x00", 2); len(parts) == 2 {
+				name = parts[0]
+			}
+			if current, exists := res.candidateVersions[name]; !exists || entry.version > current {
+				res.candidateVersions[name] = entry.version
+			}
+		}
+		res.installedEvidenceKnown = true
+	}
 	var rawTruncated bool
 	res.records, rawTruncated = pendingRecords(installed, candidates, opts)
 	if rawTruncated {

@@ -113,8 +113,13 @@ type record struct {
 
 // requestOptions carries the title switch to the backend.
 // When false, backends do not read titles into records.
+// wantInstalled additionally collects installed/candidate
+// version evidence for the snapshot API (issue #72); the
+// updates.pending rendering path never sets it, so its
+// backend call sequence is unchanged.
 type requestOptions struct {
 	includeTitles bool
+	wantInstalled bool
 }
 
 // backendResult is one backend collection outcome. An
@@ -131,6 +136,15 @@ type backendResult struct {
 	rebootPending  *bool
 	timedOut       bool
 	aggregated     []datacontract.Unavailable
+	// Installed-evidence extension (issue #72 snapshot
+	// only): installedVersions maps a package name (Linux)
+	// or update identity (Windows) to its installed version
+	// (empty on Windows, where presence is the evidence);
+	// candidateVersions maps the same key to the candidate
+	// version the cache states.
+	installedVersions      map[string]string
+	candidateVersions      map[string]string
+	installedEvidenceKnown bool
 }
 
 // setReboot records the Linux marker outcome.

@@ -155,6 +155,12 @@ type Config struct {
 	// Server.operationBackend directly.
 	OperationBackend          operationBackendFunc
 	OperationBackendAvailable func(operation string) bool
+	// BindOperationBackend, when set, is invoked once in
+	// NewServer after the operation store and allowlist
+	// load (issue #72): production wiring uses it to bind
+	// the dispatcher's updates backend to this server's
+	// store without the backend holding a stale Server.
+	BindOperationBackend func(*Server)
 	// Now is the injected clock; nil means time.Now.
 	Now func() time.Time
 	// ReadTimeout bounds frame arrival after accept
@@ -207,8 +213,13 @@ type Server struct {
 	// pre-check (issue #70): nil means every operation the
 	// backend callable accepts is available (test fakes).
 	operationBackendAvailable func(operation string) bool
-	windowMu                  sync.Mutex
-	windowConfirmations       map[string]time.Time
+	// updatesCanceller cancels a running install_updates
+	// driver goroutine when a refresh failure terminalises
+	// its record (issue #72 iteration 3); set by the
+	// production dispatcher's bind hook.
+	updatesCanceller    interface{ CancelOperation(operationID string) }
+	windowMu            sync.Mutex
+	windowConfirmations map[string]time.Time
 
 	broken     bool // audit/state failure: stop accepting
 	brokenErr  error
@@ -327,6 +338,9 @@ func NewServer(cfg Config) (*Server, error) {
 	s.windowConfirmations = map[string]time.Time{}
 	if cfg.StatePath != "" {
 		s.opsStore = loadOperationStore(filepath.Join(filepath.Dir(cfg.StatePath), paths.HelperOperationsStateFileName), s.nowFn)
+	}
+	if cfg.BindOperationBackend != nil {
+		cfg.BindOperationBackend(s)
 	}
 	// Mirrored operator revocation state (issue #45
 	// amendment D): verified at startup against the

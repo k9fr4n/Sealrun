@@ -254,7 +254,7 @@ func (b *linuxBackend) aptResult(ctx context.Context, opts requestOptions, res b
 			if parts := strings.SplitN(key, "\x00", 2); len(parts) == 2 {
 				name = parts[0]
 			}
-			if current, exists := res.installedVersions[name]; !exists || entry.version > current {
+			if current, exists := res.installedVersions[name]; !exists || evidenceVersionGreater(entry.version, current) {
 				res.installedVersions[name] = entry.version
 			}
 		}
@@ -264,7 +264,7 @@ func (b *linuxBackend) aptResult(ctx context.Context, opts requestOptions, res b
 			if parts := strings.SplitN(key, "\x00", 2); len(parts) == 2 {
 				name = parts[0]
 			}
-			if current, exists := res.candidateVersions[name]; !exists || entry.version > current {
+			if current, exists := res.candidateVersions[name]; !exists || evidenceVersionGreater(entry.version, current) {
 				res.candidateVersions[name] = entry.version
 			}
 		}
@@ -277,6 +277,28 @@ func (b *linuxBackend) aptResult(ctx context.Context, opts requestOptions, res b
 			datacontract.Unavailable{Field: "items", Reason: datacontract.ReasonTruncated})
 	}
 	return res, nil
+}
+
+// evidenceVersionGreater reports whether candidate wins
+// over current under a total order, so a fold over a map
+// yields the same pick in any iteration order: a valid
+// Debian version beats an invalid one; among valid
+// versions the Debian-greatest wins, with Debian-equal
+// distinct strings broken lexicographically; among
+// invalid versions the lexicographically greater wins.
+func evidenceVersionGreater(candidate, current string) bool {
+	_, candidateOK := compareDebianVersion(candidate, candidate)
+	_, currentOK := compareDebianVersion(current, current)
+	if candidateOK && currentOK {
+		if cmp, _ := compareDebianVersion(candidate, current); cmp != 0 {
+			return cmp > 0
+		}
+		return candidate > current
+	}
+	if candidateOK != currentOK {
+		return candidateOK
+	}
+	return candidate > current
 }
 
 // readInstalled parses the dpkg status file for installed

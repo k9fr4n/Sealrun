@@ -1466,13 +1466,23 @@ func (s *Server) recordAllowlistAllows(rec *operationRecord) bool {
 		if !ok {
 			return false
 		}
-		return s.allowlist.AllowsTerminate(parsed.ProcessName, parsed.Force, rec.MachineID, rec.CatalogueVersion)
+		if !s.allowlist.AllowsTerminate(parsed.ProcessName, parsed.Force, rec.MachineID, rec.CatalogueVersion) {
+			return false
+		}
+		return !helperipc.ProcessNameDenied(parsed.ProcessName)
 	}
 	serviceName := ""
 	if rec.Operation == helperipc.OperationStartService || rec.Operation == helperipc.OperationStopService {
 		serviceName, _ = helperipc.OperationServiceName(rec.Parameters)
 	}
-	return s.allowlist.AllowsOperation(rec.Operation, serviceName, rec.MachineID, rec.CatalogueVersion)
+	if !s.allowlist.AllowsOperation(rec.Operation, serviceName, rec.MachineID, rec.CatalogueVersion) {
+		return false
+	}
+	if (rec.Operation == helperipc.OperationStartService || rec.Operation == helperipc.OperationStopService) &&
+		helperipc.ServiceDenied(serviceName) {
+		return false
+	}
+	return true
 }
 
 // failRefreshAllowlist terminalises a refresh whose

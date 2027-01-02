@@ -625,3 +625,21 @@ func TestProcessListCommandID(t *testing.T) {
 		t.Errorf("ID = %q", got)
 	}
 }
+
+func TestProcessListWithheldFieldsNeverLeakCanary(t *testing.T) {
+	rec := processRecord(9)
+	rec.owner, rec.ownerKnown = "CANARY-OWNER-9f27", true
+	rec.commandLine, rec.commandLineKnown = "/opt/CANARY-CMDLINE-9f27 --token secret", true
+	backend := &fakeBackend{records: []record{rec}}
+	data := execData(t, fixedCommand(backend), `{}`)
+	raw, _ := json.Marshal(data)
+	if strings.Contains(string(raw), "CANARY") {
+		t.Error("withheld owner/command_line canary leaked into the serialised result")
+	}
+	if data.Items[0].Owner != nil || data.Items[0].CommandLine != nil {
+		t.Errorf("withheld fields populated: %+v", data.Items[0])
+	}
+	if got := backend.options(); got.includeOwner || got.includeCommandLine {
+		t.Errorf("backend options = %+v, want both false (withheld means never queried)", got)
+	}
+}

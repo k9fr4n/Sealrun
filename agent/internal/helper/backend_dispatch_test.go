@@ -209,19 +209,23 @@ func TestLinuxRebootInitiatorCall(t *testing.T) {
 // ---------- fake service SCM API (Windows driver) ----------
 
 type fakeServiceSCM struct {
-	mu             sync.Mutex
-	openMasks      []uint32
-	svcMasks       []uint32
-	states         []uint32
-	win32Exits     []uint32
-	startType      uint32
-	openMgrCode    uint32
-	openSvcCode    uint32
-	queryCode      uint32
-	configCode     uint32
-	startCode      uint32
-	stopCode       uint32
-	openedServices []string
+	mu              sync.Mutex
+	openMasks       []uint32
+	svcMasks        []uint32
+	states          []uint32
+	win32Exits      []uint32
+	startType       uint32
+	openMgrCode     uint32
+	denyConfigOpen  bool
+	configErrCode   uint32
+	configErrHandle uintptr
+	closedHandles   []uintptr
+	openSvcCode     uint32
+	queryCode       uint32
+	configCode      uint32
+	startCode       uint32
+	stopCode        uint32
+	openedServices  []string
 }
 
 func (f *fakeServiceSCM) OpenManager(access uint32) (uintptr, uint32) {
@@ -238,6 +242,16 @@ func (f *fakeServiceSCM) OpenService(_ uintptr, name string, access uint32) (uin
 	defer f.mu.Unlock()
 	f.svcMasks = append(f.svcMasks, access)
 	f.openedServices = append(f.openedServices, name)
+	if f.denyConfigOpen && access&scServiceQueryConfig != 0 {
+		return 0, scErrAccessDenied
+	}
+	if f.configErrCode != 0 && access&scServiceQueryConfig != 0 {
+		handle := f.configErrHandle
+		if handle == 0 {
+			handle = 201
+		}
+		return handle, f.configErrCode
+	}
 	if f.openSvcCode != 0 {
 		return 0, f.openSvcCode
 	}
@@ -279,7 +293,11 @@ func (f *fakeServiceSCM) StartService(_ uintptr) uint32 {
 	defer f.mu.Unlock()
 	return f.startCode
 }
-func (f *fakeServiceSCM) CloseHandle(uintptr) {}
+func (f *fakeServiceSCM) CloseHandle(handle uintptr) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closedHandles = append(f.closedHandles, handle)
+}
 
 func TestWindowsServiceDriverFakeSCM(t *testing.T) {
 	ctx := context.Background()
@@ -293,9 +311,8 @@ func TestWindowsServiceDriverFakeSCM(t *testing.T) {
 		if len(f.openMasks) != 1 || f.openMasks[0] != scManagerConnect {
 			t.Fatalf("manager masks = %v", f.openMasks)
 		}
-		wantMask := uint32(scServiceQuery | scServiceQueryConfig)
-		if len(f.svcMasks) != 1 || f.svcMasks[0] != wantMask {
-			t.Fatalf("service masks = %v, want [%#x]", f.svcMasks, wantMask)
+		if len(f.svcMasks) != 2 || f.svcMasks[0] != uint32(scServiceQuery) || f.svcMasks[1] != uint32(scServiceQueryConfig) {
+			t.Fatalf("service masks = %v, want [status-only %#x config-only %#x]", f.svcMasks, scServiceQuery, scServiceQueryConfig)
 		}
 	})
 	t.Run("snapshot disabled and failed-state mapping", func(t *testing.T) {
@@ -512,5 +529,35 @@ func TestMapWindowsControlState(t *testing.T) {
 	}
 	if got := mapWindowsControlState(scStateStopped, 1064); got != "stopped" {
 		t.Errorf("stopped+specific = %q, want stopped", got)
+	}
+}
+
+func TestWindowsServiceDriverSnapshotConfigDeniedStillReturnsStatus(t *testing.T) {
+	f := &fakeServiceSCM{states: []uint32{scStateRunning}, denyConfigOpen: true}
+	snap := (&windowsServiceDriver{api: f}).Snapshot(context.Background(), "svc")
+	if snap.State != "running" || snap.Denied || snap.Err || snap.NotFound {
+		t.Fatalf("snap = %+v, want running status despite config-open denial", snap)
+	}
+	if snap.Disabled {
+		t.Fatalf("snap = %+v, want Disabled false when config is unavailable", snap)
+	}
+}
+
+func TestWindowsServiceDriverSnapshotClosesConfigHandleOnError(t *testing.T) {
+	f := &fakeServiceSCM{states: []uint32{scStateRunning}, configErrCode: scErrAccessDenied, configErrHandle: 201}
+	snap := (&windowsServiceDriver{api: f}).Snapshot(context.Background(), "svc")
+	if snap.State != "running" || snap.Disabled {
+		t.Fatalf("snap = %+v, want running status with Disabled false", snap)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	found := false
+	for _, h := range f.closedHandles {
+		if h == 201 {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("config handle 201 returned with an error was not closed: %v", f.closedHandles)
 	}
 }

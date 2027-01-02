@@ -273,3 +273,40 @@ func TestLinuxDriverTrustedOnlyFlags(t *testing.T) {
 		t.Fatal("UpdatePackages body carries no package ids")
 	}
 }
+
+func TestLinuxInstalledEvidencePresentRule(t *testing.T) {
+	cases := []struct {
+		name        string
+		resolvedID  string
+		candidate   string
+		wantPresent bool
+	}{
+		{"empty resolved version and empty candidate", "openssl;;amd64;repo", "", false},
+		{"empty resolved version with candidate", "openssl;;amd64;repo", "1.0", false},
+		{"unparseable candidate", "openssl;1.0;amd64;repo", "beta", false},
+		{"unparseable resolved version", "openssl;beta;amd64;repo", "1.0", false},
+		{"best equals candidate", "openssl;1.0;amd64;repo", "1.0", true},
+		{"best above candidate", "openssl;2.0;amd64;repo", "1.0", true},
+		{"best below candidate", "openssl;0.9;amd64;repo", "1.0", false},
+		{"candidate empty best known", "openssl;1.0;amd64;repo", "", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := newFakePKTransport()
+			fake.resolved = []dbusPackage{{ID: tc.resolvedID}}
+			ev, ok := pkDriver(fake).InstalledEvidence(context.Background(), []updatesNativeItem{
+				{ID: "openssl", CandidateVersion: tc.candidate},
+			})
+			if !ok {
+				t.Fatal("evidence not ok")
+			}
+			got, found := ev["openssl"]
+			if !found {
+				t.Fatalf("no evidence for openssl: %v", ev)
+			}
+			if got.Present != tc.wantPresent {
+				t.Errorf("Present = %v, want %v (evidence %+v)", got.Present, tc.wantPresent, got)
+			}
+		})
+	}
+}

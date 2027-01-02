@@ -247,3 +247,33 @@ func TestValidateParametersDepthLimit(t *testing.T) {
 		t.Errorf("BOM params code = %q", rejection.CodeOf(err))
 	}
 }
+
+func TestValidateParametersArrayItemEnum(t *testing.T) {
+	schema := Schema{
+		Type: "object",
+		Properties: map[string]Property{
+			"tags": {
+				Type: "array",
+				Items: &Property{
+					Type: "string",
+					Enum: []json.RawMessage{json.RawMessage(`"a"`), json.RawMessage(`"b"`)},
+				},
+			},
+		},
+		Required:             []string{"tags"},
+		AdditionalProperties: false,
+	}
+	if err := ValidateParameters(schema, json.RawMessage(`{"tags":["a","b"]}`)); err != nil {
+		t.Errorf("allowed enum items rejected: %v", err)
+	}
+	err := ValidateParameters(schema, json.RawMessage(`{"tags":["a","c"]}`))
+	if err == nil {
+		t.Fatal("array item outside items.enum accepted, want parameters_invalid")
+	}
+	if got := rejection.CodeOf(err); got != rejection.CodeParametersInvalid {
+		t.Errorf("code = %q, want %q", got, rejection.CodeParametersInvalid)
+	}
+	if strings.Contains(err.Error(), `"c"`) || strings.Contains(err.Error(), "c]") {
+		t.Errorf("error echoes item value: %v", err)
+	}
+}

@@ -267,3 +267,25 @@ func TestProcessListRateLimitBurst(t *testing.T) {
 		t.Fatalf("events = %+v, want one command_rate_limited", events)
 	}
 }
+
+// TestProcessListPipelineOrderPolicyBeforeSchema is the
+// double-gate row: a job failing both the step-11 policy
+// gate and step-12 parameter schema returns the earlier
+// pinned step-11 code and executes nothing.
+func TestProcessListPipelineOrderPolicyBeforeSchema(t *testing.T) {
+	t.Run("command not allowed beats invalid parameters", func(t *testing.T) {
+		e := newEnv(t)
+		recorder := setupProcessList(t, e, "sensitive-data", true, true)
+		writeProcessPolicy(t, e, "read-only", "sensitive-data", true, true, []string{"system.info"})
+		e.serveEnvelopes(t, processListEnvelope(t, e, map[string]any{"limit": 0}, nil))
+		pollOnceExpect(t, e)
+		assertProcessRefusal(t, e, recorder, rejection.CodePolicyCommandNotAllowed)
+	})
+	t.Run("data cap beats invalid parameters", func(t *testing.T) {
+		e := newEnv(t)
+		recorder := setupProcessList(t, e, "operational", true, true)
+		e.serveEnvelopes(t, processListEnvelope(t, e, map[string]any{"limit": 0}, nil))
+		pollOnceExpect(t, e)
+		assertProcessRefusal(t, e, recorder, rejection.CodePolicyDataNotAllowed)
+	})
+}

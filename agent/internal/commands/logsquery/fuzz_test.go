@@ -114,3 +114,23 @@ func FuzzBuildXPath(f *testing.F) {
 		}
 	})
 }
+
+func FuzzParseEventXML(f *testing.F) {
+	f.Add([]byte(sampleEventXML))
+	f.Add([]byte(""))
+	f.Add([]byte("<Event><System></System></Event>"))
+	f.Add([]byte{0xff, 0xfe, '<', 'E'})
+	f.Add([]byte("<Event><System><Level>2</Level>"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		parsed, ok := parseEventXML(data)
+		if !ok {
+			return
+		}
+		if parsed.ts.IsZero() {
+			t.Fatal("accepted event with zero timestamp")
+		}
+		if len(parsed.provider) > len(data) || len(parsed.eventID) > len(data) {
+			t.Fatalf("field longer than input: %+v", parsed)
+		}
+	})
+}

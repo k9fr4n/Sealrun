@@ -639,3 +639,20 @@ func TestSoftwareInventoryFold(t *testing.T) {
 		t.Errorf("fold disagreement with EqualFold")
 	}
 }
+
+func TestSoftwareInstallPathWithheldNeverLeaksCanary(t *testing.T) {
+	win := winRecord("WinApp")
+	win.installPath, win.installPathKnown = `C:\CANARY-PATH-9f27\run.exe`, true
+	backend := &fakeBackend{records: []record{win}}
+	data := execData(t, fixedCommand(backend), `{}`)
+	raw, _ := json.Marshal(data)
+	if strings.Contains(string(raw), "CANARY") {
+		t.Error("withheld install_path canary leaked into the serialised result")
+	}
+	if data.Items[0].InstallPath != nil {
+		t.Errorf("install_path populated while not requested: %+v", data.Items[0])
+	}
+	if backend.lastOpts.includeInstallPaths {
+		t.Error("backend asked to read install paths while not requested")
+	}
+}

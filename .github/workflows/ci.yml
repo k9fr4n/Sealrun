@@ -351,17 +351,18 @@ jobs:
           "$(go env GOPATH)/bin/staticcheck" ./...
 
   # Bounded fuzz campaign (production security tests): each
-  # target runs a pinned 10-second campaign on Linux, 16
-  # targets total, so the step adds at most about three
-  # minutes of fuzzing plus build time. Seed corpora are
-  # committed under each package's testdata/fuzz directory
-  # and replayed as ordinary tests in the test job; a crash
+  # target runs a pinned 10-second campaign on Linux, 91
+  # targets total, so the step adds about fifteen
+  # minutes of fuzzing plus build time. Seeds are the
+  # in-code f.Add calls in each fuzz target, replayed as
+  # ordinary tests in the test job (a testdata/fuzz corpus
+  # is committed only where one exists); a crash
   # found here fails the job and its minimised input is
   # committed to the corpus, never deleted to go green.
   fuzz:
     name: fuzz (bounded campaigns)
     runs-on: ubuntu-latest
-    # 30m cap: 83 sequential 10s fuzz campaigns plus per-target compile
+    # 30m cap: 91 sequential 10s fuzz campaigns plus per-target compile
     # overhead exceed 15m (that cap cancelled a zero-failure run).
     timeout-minutes: 30
     steps:
@@ -396,11 +397,16 @@ jobs:
           fuzz_one agent/internal/commands/systemresources FuzzParseStat
           fuzz_one agent/internal/commands/systemresources FuzzParseLoadavg
           fuzz_one agent/internal/commands/systemresources FuzzParseMeminfo
+          fuzz_one agent/internal/commands/systemresources FuzzResourcesParams
+          fuzz_one agent/internal/commands/systeminfo FuzzParseOSRelease
+          fuzz_one agent/internal/commands/systeminfo FuzzParseUptimeBoot
           fuzz_one agent/internal/commands/storagevolumes FuzzParseMountinfo
+          fuzz_one agent/internal/commands/storagevolumes FuzzVolumesParams
           fuzz_one agent/internal/commands/networkinterfaces FuzzParseRoutes
           fuzz_one agent/internal/commands/networkinterfaces FuzzParseResolvConf
           fuzz_one agent/internal/commands/networkinterfaces FuzzParseAdapters
           fuzz_one agent/internal/commands/networkinterfaces FuzzAdaptersStructured
+          fuzz_one agent/internal/commands/networkinterfaces FuzzNetworkParams
           fuzz_one agent/internal/commands/serviceinventory FuzzParseDBusMessage
           fuzz_one agent/internal/commands/serviceinventory FuzzParseListUnitsBody
           fuzz_one agent/internal/commands/serviceinventory FuzzParseSCMEnumBuffer
@@ -438,6 +444,7 @@ jobs:
           fuzz_one agent/internal/commands/logsquery FuzzParseLogsParams
           fuzz_one agent/internal/commands/logsquery FuzzDecodeCursor
           fuzz_one agent/internal/commands/logsquery FuzzBuildXPath
+          fuzz_one agent/internal/commands/logsquery FuzzParseEventXML
           fuzz_one agent/internal/transport FuzzCommandCapabilities
           fuzz_one agent/internal/jobs FuzzJobEnvelopeDecode
           fuzz_one agent/internal/jobs FuzzJobBatchDecode
@@ -467,6 +474,8 @@ jobs:
           fuzz_one agent/internal/updateverify FuzzDecodePayload
           fuzz_one agent/internal/helperipc FuzzUpdatesParamsDecode
           fuzz_one agent/internal/helper FuzzParseDBusPackages
+          fuzz_one agent/internal/commands/updatesinstall FuzzParseAdmissionContext
+          fuzz_one agent/internal/commands/updatesinstall FuzzDecodeProbeStringArray
           fuzz_one agent/internal/operations FuzzTerminalResultDecode
 
   linux-packages:

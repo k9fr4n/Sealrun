@@ -132,10 +132,16 @@ from the other side).
 
 Required privileges are stripped to the pinned minimum:
 the agent requires only `SeChangeNotifyPrivilege`; the
-helper requires `SeChangeNotifyPrivilege` and
-`SeImpersonatePrivilege` (the latter solely to verify the
-named-pipe client's identity, never to execute as the
-client). Neither service holds `SeDebugPrivilege`,
+helper requires `SeChangeNotifyPrivilege`,
+`SeImpersonatePrivilege` (solely to verify the named-pipe
+client's identity, never to execute as the client) and, from
+issue #70, `SeShutdownPrivilege` — assigned as a user right
+but enabled on the helper's token only around the single
+reboot-initiation call and disabled immediately after, on
+every path. The shutdown privilege is machine-wide while
+enabled; that residual is stated in
+[`docs/THREAT_MODEL.md`](THREAT_MODEL.md) §4.7. Neither
+service holds `SeDebugPrivilege`,
 `SeTcbPrivilege`, `SeLoadDriverPrivilege`,
 `SeTakeOwnershipPrivilege`, `SeBackupPrivilege`, or
 `SeRestorePrivilege`. The smoke test asserts the

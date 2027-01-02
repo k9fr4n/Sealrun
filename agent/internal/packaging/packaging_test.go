@@ -142,9 +142,16 @@ func TestPolkitRuleExact(t *testing.T) {
 	}
 	want := "// /usr/share/polkit-1/rules.d/50-sealrun-helper.rules\n" +
 		"polkit.addRule(function(action, subject) {\n" +
-		"    if (action.id == \"org.freedesktop.systemd1.manage-units\" &&\n" +
-		"        subject.user == \"sealrun-helper\" &&\n" +
-		"        action.lookup(\"verb\") == \"restart\") {\n" +
+		"    if (subject.user != \"sealrun-helper\") {\n" +
+		"        return;\n" +
+		"    }\n" +
+		"    if (action.id == \"org.freedesktop.systemd1.manage-units\") {\n" +
+		"        var verb = action.lookup(\"verb\");\n" +
+		"        if (verb == \"start\" || verb == \"stop\" || verb == \"restart\") {\n" +
+		"            return polkit.Result.YES;\n" +
+		"        }\n" +
+		"    }\n" +
+		"    if (action.id == \"org.freedesktop.login1.reboot\") {\n" +
 		"        return polkit.Result.YES;\n" +
 		"    }\n" +
 		"});\n"

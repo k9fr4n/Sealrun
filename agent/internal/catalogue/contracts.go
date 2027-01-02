@@ -371,7 +371,8 @@ func clonePointer[T any](p *T) *T {
 
 var productionContracts = mustContracts(systemInfoContract(), serviceRestartContract(),
 	systemResourcesContract(), storageVolumesContract(), networkInterfacesContract(),
-	serviceListContract(), serviceStatusContract(), processListContract(), softwareInventoryContract(), updatesPendingContract(), securityPostureContract(), certificatesInventoryContract(), sessionListContract(), logsQueryContract())
+	serviceListContract(), serviceStatusContract(), processListContract(), softwareInventoryContract(), updatesPendingContract(), securityPostureContract(), certificatesInventoryContract(), sessionListContract(), logsQueryContract(),
+	serviceStartContract(), serviceStopContract(), systemRebootContract(), rebootCancelContract())
 
 // ProductionContracts returns the commands compiled into the agent.
 func ProductionContracts() *Contracts { return productionContracts }
@@ -396,5 +397,112 @@ func systemInfoContract() Contract {
 		RateIntervalSeconds: 10,
 		RateBurst:           5,
 		Parameters:          Schema{Type: "object", Properties: map[string]Property{}, Required: []string{}},
+	}
+}
+
+// The four phase-4B service-control and reboot commands (issue
+// #70), compiled into the production registry at the 4B.1 pins.
+// Timeout is the admission timeout, never the operation
+// duration; output caps bound the serialised admission data.
+func serviceNameSchema() (Schema, int, int) {
+	minLength, maxLength := 1, ServiceRestartServiceNameMaxLength
+	return Schema{
+		Type: "object",
+		Properties: map[string]Property{
+			"service_name": {Type: "string", MinLength: &minLength, MaxLength: &maxLength},
+		},
+		Required: []string{"service_name"},
+	}, minLength, maxLength
+}
+
+func serviceStartContract() Contract {
+	schema, _, _ := serviceNameSchema()
+	return Contract{
+		ID:                  ServiceStartCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskSensitive,
+		DataSensitivity:     SensitivityOperational,
+		Platforms:           []string{"linux", "windows"},
+		HelperOperation:     "start_service",
+		TimeoutCapSeconds:   120,
+		OutputCapBytes:      16384,
+		RateIntervalSeconds: 60,
+		OperationFamily:     OperationFamilyServiceControl,
+		RateBurst:           1,
+		Parameters:          schema,
+	}
+}
+
+func serviceStopContract() Contract {
+	schema, _, _ := serviceNameSchema()
+	return Contract{
+		ID:                  ServiceStopCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskSensitive,
+		DataSensitivity:     SensitivityOperational,
+		Platforms:           []string{"linux", "windows"},
+		HelperOperation:     "stop_service",
+		TimeoutCapSeconds:   120,
+		OutputCapBytes:      16384,
+		RateIntervalSeconds: 60,
+		OperationFamily:     OperationFamilyServiceControl,
+		RateBurst:           1,
+		Parameters:          schema,
+	}
+}
+
+func systemRebootContract() Contract {
+	minimum, maximum := 60.0, 604800.0
+	return Contract{
+		ID:                  SystemRebootCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskSensitive,
+		DataSensitivity:     SensitivityOperational,
+		Platforms:           []string{"linux", "windows"},
+		HelperOperation:     "schedule_reboot",
+		TimeoutCapSeconds:   30,
+		OutputCapBytes:      16384,
+		RateIntervalSeconds: 60,
+		OperationFamily:     OperationFamilySystemReboot,
+		RateBurst:           1,
+		Parameters: Schema{
+			Type: "object",
+			Properties: map[string]Property{
+				"delay_seconds": {Type: "integer", Minimum: &minimum, Maximum: &maximum},
+				"reason_code": {Type: "string", Enum: []json.RawMessage{
+					json.RawMessage(`"maintenance"`),
+					json.RawMessage(`"updates"`),
+					json.RawMessage(`"operator_request"`),
+				}},
+			},
+			Required: []string{},
+		},
+		Defaults: map[string]json.RawMessage{
+			"delay_seconds": json.RawMessage(`300`),
+			"reason_code":   json.RawMessage(`"operator_request"`),
+		},
+	}
+}
+
+func rebootCancelContract() Contract {
+	minLength, maxLength := 1, 36
+	return Contract{
+		ID:                  RebootCancelCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskOperate,
+		DataSensitivity:     SensitivityOperational,
+		Platforms:           []string{"linux", "windows"},
+		HelperOperation:     RebootCancelHelperOperation,
+		TimeoutCapSeconds:   30,
+		OutputCapBytes:      16384,
+		RateIntervalSeconds: 10,
+		RateBurst:           5,
+		Parameters: Schema{
+			Type: "object",
+			Properties: map[string]Property{
+				"operation_id": {Type: "string", MinLength: &minLength, MaxLength: &maxLength},
+			},
+			Required: []string{"operation_id"},
+		},
 	}
 }

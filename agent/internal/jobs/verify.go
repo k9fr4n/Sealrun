@@ -137,7 +137,11 @@ type verdict struct {
 	// redelivered marks a step-20c proven-identical
 	// redelivery of an admitting long-operation job: counted
 	// accepted without any NextStage hand-over.
-	redelivered       bool
+	redelivered bool
+	// operateCancel marks a verified reboot-cancel job for
+	// the poller-level OperateNext stage (issue #70
+	// iteration 2), bypassing the Store/runner path.
+	operateCancel     bool
 	verifiedSensitive *operatorauth.VerifiedSensitive
 	opKeyID           string // operator key id for stderr, when known
 	// catVersion is the snapshot version for audit: set only
@@ -252,6 +256,70 @@ func (p *Poller) processBatch(ctx context.Context, envelopes [][]byte) batchOutc
 			}
 			p.addAccepted()
 			p.addSensitiveAccepted()
+			continue
+		}
+		if v.operateCancel {
+			// Operate stage (issue #70 iteration 2): the hook
+			// owns jobstate persistence and any helper contact.
+			// Rejected outcomes audit exactly once here (the
+			// hook writes no rejection audit); failed/success
+			// outcomes are audited by the executor's terminal /
+			// cancellation entries, so the poller writes none.
+			if p.operateNext == nil {
+				p.logLine(fmt.Sprintf("operate cancel job %s verified but no operate next stage is wired; not executed", v.payload.JobID))
+				p.addDeferred(1)
+				continue
+			}
+			outcome, err := p.operateNext.ReceiveOperateCancel(ctx, operations.OperateCancelInput{
+				JobID:            v.job.JobID,
+				MachineID:        v.job.MachineID,
+				CommandID:        v.job.CommandID,
+				Parameters:       append([]byte(nil), v.job.Parameters...),
+				CatalogueVersion: v.job.CatalogueVersion,
+				Nonce:            v.job.Nonce,
+				PayloadSHA256:    v.job.PayloadSHA256,
+				SignerKeyID:      v.job.SignerKeyID,
+				IssuedAt:         v.job.IssuedAt,
+				ExpiresAt:        v.job.ExpiresAt,
+				ReceivedAt:       v.job.ReceivedAt,
+			})
+			if err != nil {
+				p.logLine(fmt.Sprintf("operate cancel job %s deferred (next stage unavailable)", v.payload.JobID))
+				p.addDeferred(1)
+				continue
+			}
+			switch outcome.Kind {
+			case operations.CancelOutcomeRejected:
+				code := outcome.Code
+				switch code {
+				case rejection.CodeOperationNotFound, rejection.CodeOperationNotCancellable, rejection.CodeParametersInvalid, rejection.CodeJobReplay:
+				default:
+					code = rejection.CodeExecutionFailed
+				}
+				p.addRejected(code)
+				if code == rejection.CodeJobReplay {
+					p.addDuplicate()
+				}
+				rej := verdict{
+					code:       code,
+					step:       21,
+					payload:    v.payload,
+					catVersion: v.catVersion,
+					now:        v.now,
+					job:        v.job,
+				}
+				if err := p.audit.Write(rej.auditEvent(realStart)); err != nil {
+					p.logLine("audit_unavailable (job rejection could not be recorded)")
+					p.addDeferred(uint64(len(envelopes) - i - 1))
+					return batchOutcome{outcome: "audit_unavailable"}
+				}
+				p.logRejection(rej)
+			case operations.CancelOutcomeCancelled, operations.CancelOutcomeFailed, operations.CancelOutcomeRedelivered:
+				p.addAccepted()
+			default:
+				p.logLine(fmt.Sprintf("operate cancel job %s deferred (unknown next-stage outcome)", v.payload.JobID))
+				p.addDeferred(1)
+			}
 			continue
 		}
 		admission, err := p.store.Admit(ctx, v.job)
@@ -710,6 +778,53 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
 			return r
 		}
+		// Issue #70: a restart for a service with a
+		// non-terminal service_control operation is refused
+		// operation_conflict here, before authorisation
+		// verification or reservation, so the restart never
+		// interleaves with a running start/stop.
+		if p.operations != nil && p.operations.LockHeld(operations.LockKeyFor(operations.FamilyServiceControl, payload.Parameters)) {
+			r := reject(rejection.CodeOperationConflict, 12)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
+		}
+	}
+	// service.start / service.stop only (issue #70): the same
+	// strict extraction and shared grammar as service.restart,
+	// then the shared sensitive_services allowlist, then the
+	// compiled critical-service denylist, in that order. The
+	// denylist deliberately does not apply to service.restart.
+	if payload.CommandID == catalogue.ServiceStartCommandID || payload.CommandID == catalogue.ServiceStopCommandID {
+		serviceName, ok := serviceRestartName(payload.Parameters)
+		if !ok || !helperipc.ServiceNameValid(serviceName) {
+			r := reject(rejection.CodeParametersInvalid, 12)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
+		}
+		if !pol.SensitiveServiceAllowed(serviceName) {
+			r := reject(rejection.CodePolicySensitiveNotAuthorised, 12)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
+		}
+		if helperipc.ServiceDenied(serviceName) {
+			r := reject(rejection.CodePolicySensitiveNotAuthorised, 12)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
+		}
+	}
+	// system.reboot_cancel only (issue #70): operation_id
+	// must be in lowercase hyphenated UUIDv4 form, checked at
+	// step 12 (before the authorisation-presence and rate
+	// steps), mirroring the service.status grammar placement.
+	// Existence and scheduled-state checks happen at execution
+	// in the mapping layer, where redelivery dedupe lives.
+	if payload.CommandID == catalogue.RebootCancelCommandID {
+		operationID, ok := helperipc.OperationIDParam(payload.Parameters)
+		if !ok || !helperipc.IsUUIDv4(operationID) {
+			r := reject(rejection.CodeParametersInvalid, 12)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
+		}
 	}
 	// service.status only: the same strict single-field
 	// extraction and shared bare-name grammar as
@@ -910,7 +1025,21 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 	v.step = 12
 	v.catVersion = snap.Version
 	v.job = p.verifiedJob(payload, env, snap, pol, catCmd, now)
+	if contract, known := p.contracts().Lookup(catCmd.ID); known && isOperateCancelContract(contract) {
+		v.operateCancel = true
+	}
 	return v
+}
+
+// isOperateCancelContract reports whether c is the single
+// pinned operate-with-helper exception (issue #70 iteration
+// 2): operate risk, the cancel_reboot helper operation, and
+// no operation family. Dispatch keys on the compiled
+// contract, never on a command-ID string literal.
+func isOperateCancelContract(c catalogue.Contract) bool {
+	return c.Risk == catalogue.RiskOperate &&
+		c.HelperOperation == catalogue.RebootCancelHelperOperation &&
+		c.OperationFamily == ""
 }
 
 // verifiedSensitive builds the step-21 hand-over value.

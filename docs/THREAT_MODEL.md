@@ -107,6 +107,38 @@ The heartbeat carries two bounded counters and nothing else;
 operation state stores digests and lock hashes, never target
 names. See [`docs/long-operations.md`](long-operations.md).
 
+Service start/stop and scheduled reboot (issue #70) add
+concrete walls and residuals to that paragraph: a fourth
+compiled wall, the critical-service denylist, refuses
+start/stop for Sealrun's own units, `dbus`/`systemd-*` on
+Linux and the core Windows service set (case-insensitive
+for the denylist only) even when both allowlists name the
+target and a genuinely valid authorisation binds it; it is
+checked agent-side and again helper-side and cannot be
+edited by catalogue, policy or allowlist file — but it
+deliberately does not yet apply to `service.restart`
+(documented asymmetry pending a separate decision).
+`w32time` is not denylisted, so an authorised stop can
+disturb clock synchronisation; that clock risk is accepted
+and stated. Polkit bounds a compromised helper only to
+unit start/stop/restart plus logind reboot (verb-level,
+not unit-level: polkit cannot read the allowlists), and
+the Windows shutdown privilege is machine-wide while it is
+enabled around the single initiation call, though no force
+flag or free-text message exists. Boot-identity proof
+establishes that the machine rebooted, not that Sealrun's
+initiation was the sole cause if an administrator rebooted
+concurrently inside the window; the outcome is still
+honestly `succeeded`/`rebooted` because the authorised
+effect occurred. Cancellation has three walls (catalogue,
+policy, helper state check) and no operator authorisation
+by design: it can only withdraw a not-yet-executed,
+already-authorised reboot, and stopping the agent vetoes
+execution-time window confirmation. `outcome_unknown` is
+terminal and never retried automatically. Installed
+proofs under real polkit/SCM grants and across a real
+reboot are deferred to 4C.2.
+
 ## 5. Accepted residual powers of a compromised server
 
 These powers are **accepted and documented**, not denied. Reducing them is a design objective; pretending they do not exist would be false.

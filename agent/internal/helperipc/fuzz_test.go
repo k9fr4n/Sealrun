@@ -42,7 +42,7 @@ func FuzzHelperIPCResponseDecode(f *testing.F) {
 
 const fuzzOperationFrame = `{"version":1,"request_id":"00000000-0000-4000-8000-0000000000e1","operation":"start_service","parameters":{"service_name":"sshd"},"job_id":"00000000-0000-4000-8000-0000000000b1","machine_id":"00000000-0000-4000-8000-0000000000aa","command_id":"service.start","catalogue_version":1,"parameters_sha256":"0000000000000000000000000000000000000000000000000000000000000000","operator_authorisation":{},"deadline_at":"2026-01-01T00:01:00Z","operation_id":"00000000-0000-4000-8000-0000000000c1","execute_at":"2026-01-01T00:00:00Z"}`
 
-const fuzzOperationResponseFrame = `{"version":1,"request_id":"00000000-0000-4000-8000-0000000000e1","status":"ok","reason_code":"","audit_id":"00000000-0000-4000-8000-0000000000f1","completed_at":"2026-01-01T00:00:00Z","operation_state":"running","phase":"queued","percent":null}`
+const fuzzOperationResponseFrame = `{"version":1,"request_id":"00000000-0000-4000-8000-0000000000e1","status":"ok","reason_code":"","audit_id":"00000000-0000-4000-8000-0000000000f1","completed_at":"2026-01-01T00:00:00Z","operation_state":"running","phase":"queued","percent":null,"detail":"started"}`
 
 // FuzzOperationRequestDecode exercises the long-operation
 // request and response decoders (issue #69).

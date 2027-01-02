@@ -604,6 +604,7 @@ type env struct {
 	readOnlyFresh     func() bool
 	// Phase-4B long-operation wiring; nil keeps merged behaviour.
 	operations           *operations.Manager
+	operateNext          operations.OperateNext
 	operationRedelivered func(ctx context.Context, jobID string) error
 }
 
@@ -773,6 +774,7 @@ func (e *env) buildPollerClient(t *testing.T, client *transport.Client) *Poller 
 		OperatorAnchorLoader:  e.operatorAnchorLoader,
 		OperatorReplay:        e.operatorReplay,
 		SensitiveNext:         e.sensitiveNext,
+		OperateNext:           e.operateNext,
 		RevocationRevoked:     e.revocationRevoked,
 		SensitiveFresh:        e.sensitiveFresh,
 		ReadOnlyFresh:         e.readOnlyFresh,

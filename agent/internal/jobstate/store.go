@@ -318,10 +318,31 @@ func (s *Store) callPersistHook(point string, rec *Record) (err error, crashed b
 	return err, false
 }
 
-// persistLocked atomically writes rec: temp file in jobs/, write,
-// fsync, rename over the target, fsync the directory where the OS
-// supports it. Caller holds s.mu. Returns the byte size written.
+// persistLocked atomically writes rec with a bounded retry on
+// transient filesystem errors (CI correction round 3: a single
+// transient failure — e.g. a Windows sharing violation on the
+// rename under antivirus load — must not latch the store
+// degraded and wedge every later redelivery). Simulated-crash
+// hook errors are never retried. Caller holds s.mu.
 func (s *Store) persistLocked(rec *Record) (int64, error) {
+	var size int64
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		size, err = s.persistOnceLocked(rec)
+		if err == nil || errors.Is(err, errCrashSimulated) {
+			return size, err
+		}
+		if attempt < 2 {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	return size, err
+}
+
+// persistOnceLocked is one atomic-write attempt: temp file in
+// jobs/, write, fsync, rename over the target, fsync the
+// directory where the OS supports it. Caller holds s.mu.
+func (s *Store) persistOnceLocked(rec *Record) (int64, error) {
 	data := MarshalRecord(rec)
 	if data == nil {
 		return 0, invalid("record %s cannot be serialised", rec.JobID)
@@ -459,9 +480,10 @@ func (s *Store) DecideAndPersist(in Input, maxInFlight int) (Decision, error) {
 	if err := s.validateInput(in); err != nil {
 		return Decision{}, err
 	}
-	if s.degraded {
-		return Decision{Kind: DecisionDegraded}, nil
-	}
+	// Duplicate/nonce decisions are read-only (no new
+	// acceptance is persisted), so they resolve even while
+	// degraded: a redelivery of a known job must never wedge
+	// into the degraded refusal loop (CI correction round 3).
 	if rec, ok := s.byID[in.JobID]; ok {
 		clone := rec.clone()
 		switch {
@@ -475,6 +497,9 @@ func (s *Store) DecideAndPersist(in Input, maxInFlight int) (Decision, error) {
 	}
 	if _, ok := s.byNonce[in.Nonce]; ok {
 		return Decision{Kind: DecisionNonceReuse}, nil
+	}
+	if s.degraded {
+		return Decision{Kind: DecisionDegraded}, nil
 	}
 	received, running := s.inFlightLocked()
 	if maxInFlight > 0 && received+running >= maxInFlight+10 {

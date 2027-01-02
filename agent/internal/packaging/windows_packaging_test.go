@@ -77,9 +77,12 @@ func TestWindowsPinnedServiceAndAclConstants(t *testing.T) {
 		`8051010000000000010000000300000014000000010000008813000001000000983A00000300000000000000`,
 		`Name="FailureCommand" Type="string" Value="&quot;[ProgramFiles64Folder]Sealrun\sealrun-helper.prev.exe&quot; update-rollback"`,
 		// RequiredPrivileges multi-sz hex prefixes
-		// (UTF-16LE "SeChangeNotify…" / "SeImpersonate…").
+		// (UTF-16LE "SeChangeNotify…" / "SeImpersonate…" /
+		// "SeShutdown…" — the last added by issue #70 for
+		// reboot initiation).
 		`530065004300680061006E0067006500`,
 		`5300650049006D0070006500720073006F006E00610074006500`,
+		`53006500530068007500740064006F0077006E00`,
 	} {
 		if !strings.Contains(services, want) {
 			t.Errorf("services.wxs missing pinned %s", want)

@@ -44,7 +44,7 @@ func decodeCommands(t *testing.T, format int, commands ...map[string]any) (*Cata
 
 func TestProductionContractsExact(t *testing.T) {
 	contracts := ProductionContracts()
-	if got := contracts.IDs(); !reflect.DeepEqual(got, []string{"certificates.inventory", "logs.query", "network.interfaces", "process.list", "security.posture", "service.list", "service.restart", "service.status", "session.list", "software.inventory", "storage.volumes", "system.info", "system.resources", "updates.pending"}) {
+	if got := contracts.IDs(); !reflect.DeepEqual(got, []string{"certificates.inventory", "logs.query", "network.interfaces", "process.list", "security.posture", "service.list", "service.restart", "service.start", "service.status", "service.stop", "session.list", "software.inventory", "storage.volumes", "system.info", "system.reboot", "system.reboot_cancel", "system.resources", "updates.pending"}) {
 		t.Fatalf("IDs = %v", got)
 	}
 	for _, tc := range []struct {
@@ -65,6 +65,10 @@ func TestProductionContractsExact(t *testing.T) {
 		{"certificates.inventory", RiskReadOnly, SensitivitySensitiveData, "", 30, 131072, 300},
 		{"session.list", RiskReadOnly, SensitivitySensitiveData, "", 10, 32768, 30},
 		{"logs.query", RiskReadOnly, SensitivitySensitiveData, "", 30, 131072, 30},
+		{"service.start", RiskSensitive, SensitivityOperational, "start_service", 120, 16384, 60},
+		{"service.stop", RiskSensitive, SensitivityOperational, "stop_service", 120, 16384, 60},
+		{"system.reboot", RiskSensitive, SensitivityOperational, "schedule_reboot", 30, 16384, 60},
+		{"system.reboot_cancel", RiskOperate, SensitivityOperational, "cancel_reboot", 30, 16384, 10},
 	} {
 		c, ok := contracts.Lookup(tc.id)
 		if !ok || c.SchemaVersion != 1 || c.Risk != tc.risk || c.DataSensitivity != tc.data ||
@@ -72,6 +76,45 @@ func TestProductionContractsExact(t *testing.T) {
 			c.OutputCapBytes != tc.output || c.RateIntervalSeconds != tc.rate ||
 			!reflect.DeepEqual(c.Platforms, []string{"linux", "windows"}) {
 			t.Errorf("%s = %+v", tc.id, c)
+		}
+	}
+	// Issue #70 pins: families, bursts, and the completed
+	// reboot schema with materialised defaults.
+	for id, want := range map[string]struct {
+		family string
+		burst  int
+	}{
+		"service.start":        {OperationFamilyServiceControl, 1},
+		"service.stop":         {OperationFamilyServiceControl, 1},
+		"system.reboot":        {OperationFamilySystemReboot, 1},
+		"system.reboot_cancel": {"", 5},
+	} {
+		c, ok := contracts.Lookup(id)
+		if !ok || c.OperationFamily != want.family || c.RateBurst != want.burst {
+			t.Errorf("%s family/burst = %q/%d, want %q/%d", id, c.OperationFamily, c.RateBurst, want.family, want.burst)
+		}
+	}
+	reboot, _ := contracts.Lookup("system.reboot")
+	delay := reboot.Parameters.Properties["delay_seconds"]
+	reason := reboot.Parameters.Properties["reason_code"]
+	if reboot.Parameters.Required == nil || len(reboot.Parameters.Required) != 0 ||
+		delay.Type != "integer" || delay.Minimum == nil || *delay.Minimum != 60 ||
+		delay.Maximum == nil || *delay.Maximum != 604800 ||
+		reason.Type != "string" || len(reason.Enum) != 3 {
+		t.Fatalf("system.reboot schema = %+v", reboot.Parameters)
+	}
+	if got := string(contracts.WithDefaults("system.reboot", json.RawMessage(`{}`))); got != `{"delay_seconds":300,"reason_code":"operator_request"}` {
+		t.Errorf("reboot defaults materialise = %s", got)
+	}
+	if got := string(contracts.WithDefaults("system.reboot", json.RawMessage(`{"delay_seconds":60}`))); got != `{"delay_seconds":60,"reason_code":"operator_request"}` {
+		t.Errorf("reboot partial defaults = %s", got)
+	}
+	// Format 1 declaring any of the four is invalid (only
+	// system.info and service.restart grandfather).
+	for _, id := range []string{"service.start", "service.stop", "system.reboot", "system.reboot_cancel"} {
+		c, _ := contracts.Lookup(id)
+		if err := format1Defaults(&Command{ID: id}, c); err == nil {
+			t.Errorf("format 1 declaration of %s accepted", id)
 		}
 	}
 }

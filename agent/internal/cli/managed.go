@@ -585,14 +585,12 @@ func (m *managedStore) worker(job jobs.VerifiedJob) {
 // re-execute; context cancellation abandons the sequence at its
 // durable state (startup recovery converges from it).
 func (m *managedStore) complete(ctx context.Context, job jobs.VerifiedJob, outcome runner.JobOutcome) {
-	persistFailed := false
 	// Phase 1: terminal record.
 	for {
 		err := m.store.PersistTerminal(job.JobID, convertResult(outcome.Result), outcome.CatalogueVersion)
 		if err == nil {
 			break
 		}
-		persistFailed = true
 		if ctx.Err() != nil {
 			return
 		}
@@ -600,9 +598,11 @@ func (m *managedStore) complete(ctx context.Context, job jobs.VerifiedJob, outco
 			return
 		}
 	}
-	if persistFailed {
-		m.store.ClearDegraded()
-	}
+	// A successful terminal persist proves the store writes
+	// again: lift any degradation latched by an earlier
+	// transient failure (e.g. MarkRunning), not only failures
+	// seen by this loop (CI correction round 3).
+	m.store.ClearDegraded()
 	if m.afterTerminalHook != nil {
 		m.afterTerminalHook()
 	}
@@ -1279,6 +1279,10 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 	if oerr != nil {
 		return nil, oerr
 	}
+	// Issue #70 iteration 2: the registry cancel entry stays
+	// inert/fail-closed (step-9 implemented check only);
+	// managed cancel execution goes through the poller-level
+	// OperateNext hook wired below, never the registry Execute.
 	opsExecutor.Recover()
 	activeOperations.Store(opsManager)
 	dispatcher := &operations.Dispatcher{
@@ -1318,6 +1322,7 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 		OperatorAnchorLoader:  anchorLoader,
 		OperatorReplay:        operatorReplay,
 		SensitiveNext:         dispatcher,
+		OperateNext:           opsExecutor,
 		Operations:            opsManager,
 		OperationRedelivered:  opsExecutor.EnsureAdmissionResultQueued,
 		RevocationRevoked:     revocationRevokedFn,

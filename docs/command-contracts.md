@@ -6,8 +6,11 @@ The contracts every phase 4A command consumes. The binary implements
 `service.list`, `service.status`, `process.list`,
 `software.inventory`, `updates.pending`, `security.posture`,
 `certificates.inventory`, `session.list` and
-`logs.query`; no
-`operate` command exists outside test code. The
+`logs.query`, plus the phase-4B service-control and reboot
+commands `service.start`, `service.stop`, `system.reboot` and
+`system.reboot_cancel` (issue #70, documented at the end of
+this page); `system.reboot_cancel` is the single compiled
+`operate` command. The
 [security posture](security-posture.md) command documents
 its per-platform evidence in its own page, as do the
 [certificates and sessions](certificates-sessions.md)
@@ -43,8 +46,12 @@ and authorises nothing.
 | `certificates.inventory` | 1 | `read-only` | `sensitive-data` | none | 30 s | 128 KiB | 300 s |
 | `session.list` | 1 | `read-only` | `sensitive-data` | none | 10 s | 32 KiB | 30 s |
 | `logs.query` | 1 | `read-only` | `sensitive-data` | none | 30 s | 128 KiB | 30 s |
+| `service.start` | 1 | `sensitive` | `operational` | `start_service` | 120 s | 16 KiB | 60 s |
+| `service.stop` | 1 | `sensitive` | `operational` | `stop_service` | 120 s | 16 KiB | 60 s |
+| `system.reboot` | 1 | `sensitive` | `operational` | `schedule_reboot` | 30 s | 16 KiB | 60 s |
+| `system.reboot_cancel` | 1 | `operate` | `operational` | `cancel_reboot` | 30 s | 16 KiB | 10 s |
 
-All fourteen run on Linux and Windows. Dispatch of `service.restart` stays
+All eighteen run on Linux and Windows. Dispatch of `service.restart` stays
 additionally bounded by the helper IPC deadline. The registry is
 compiled in and immutable.
 
@@ -72,15 +79,14 @@ I): the pinned ID `system.reboot_cancel` is valid, no
 previously valid ID changes, and previously invalid underscore
 IDs become syntactically valid inert unknowns.
 
-Pinned future 4B entries (not compiled in 4B.1; timeouts are
-admission timeouts, never operation durations):
+Remaining pinned future 4B entries (not compiled in; timeouts are
+admission timeouts, never operation durations). The first four
+rows of the original 4B.1 table — `service.start`,
+`service.stop`, `system.reboot`, `system.reboot_cancel` — are
+compiled in the production registry above since issue #70:
 
 | `id` | schema | risk | data | platforms | helper | family | admission timeout | output cap | rate interval | burst |
 |---|---:|---|---|---|---|---|---:|---:|---:|---:|
-| `service.start` | 1 | `sensitive` | `operational` | linux, windows | `start_service` | `service_control` | 120 s | 16 KiB | 60 s | 1 |
-| `service.stop` | 1 | `sensitive` | `operational` | linux, windows | `stop_service` | `service_control` | 120 s | 16 KiB | 60 s | 1 |
-| `system.reboot` | 1 | `sensitive` | `operational` | linux, windows | `schedule_reboot` | `system_reboot` | 30 s | 16 KiB | 60 s | 1 |
-| `system.reboot_cancel` | 1 | `operate` | `operational` | linux, windows | `cancel_reboot` | null | 30 s | 16 KiB | 10 s | 5 |
 | `process.terminate` | 1 | `sensitive` | `sensitive-data` | linux, windows | `terminate_process` | `process_terminate` | 60 s | 16 KiB | 30 s | 1 |
 | `updates.install` | 1 | `sensitive` | `operational` | linux, windows | `install_updates` | `updates_install` | 120 s | 128 KiB | 3600 s | 1 |
 
@@ -1824,3 +1830,160 @@ version 2 policies.
 | new agent, server without `events_v1` opt-in | checks evaluate locally; events queue under the cap rules; nothing is sent and the heartbeat shape is unchanged |
 
 Vectors are in [`spec/contracts/`](../spec/contracts/).
+
+## Phase 4B service control and reboot (issue #70)
+
+Four commands consume the long-operation contract in
+[docs/long-operations.md](long-operations.md). All are
+catalogue format 2 only: a format 1 declaration of any of
+the four is `catalogue_invalid` (only `system.info` and
+`service.restart` are grandfathered). Heartbeat capabilities
+`command.service.start.v1`, `command.service.stop.v1`,
+`command.system.reboot.v1` and
+`command.system.reboot_cancel.v1` announce compiled code and
+authorise nothing; `operations.v1` plus server opt-in still
+gate every long admission.
+
+### `service.start` and `service.stop`
+
+Sensitive `service_control` operations (burst 1, 60-second
+refill, 120-second admission timeout). Parameters are
+exactly `{service_name}` with the shared bare-name grammar
+(`^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,127}$`, never a display
+name, suffix, slash or leading dash); violations are
+`parameters_invalid` at pipeline step 12. Gating, in order:
+`allowed_commands`, mode `operate`, data sensitivity, exact
+`sensitive_services` membership (the list is **shared with
+`service.restart`**: allowlisting a service exposes it to
+restart, start and stop alike), then the compiled
+critical-service denylist — both latter refusals are
+`policy_sensitive_not_authorised` with the authorisation
+unconsumed. The denylist (agent pipeline step 12b and again
+helper-side at registration, where it is `helper_rejected`)
+is: Linux `sealrun`, `sealrun-helper`,
+`sealrun-update-rollback`, `dbus` and every `systemd-`
+prefix name; Windows, case-insensitively for the denylist
+only, `Sealrun`, `SealrunHelper`, `RpcSs`, `RpcEptMapper`,
+`DcomLaunch`, `LSM`, `PlugPlay`, `Power`, `ProfSvc`, `SamSs`,
+`SENS`, `gpsvc`, `UserManager`, `EventLog`, `Dhcp`,
+`Dnscache`, `LanmanServer`,
+`LanmanWorkstation`, `Netlogon`, `NTDS`, `Kdc`,
+`TrustedInstaller`, `wuauserv`, `WinDefend`, `mpssvc`, `BFE`,
+`CryptSvc`. `w32time` is deliberately not denylisted (clock
+risk documented in the threat model). The denylist does
+**not** apply to `service.restart`; that asymmetry is a
+recorded follow-up decision, not an oversight to widen
+silently.
+
+Admission returns the six-field operation envelope with
+state `running`, `cancellable: false`. Progress phases are
+`queued`, `dispatching`, `waiting_state`, `verifying`,
+`terminal`, with `percent: null` always. The terminal update
+`result` is exactly `{result, reason_code, detail}`; the
+`detail` enumeration is `already_running`, `already_stopped`,
+`started`, `stopped`, `service_not_found`, `service_masked`
+(Linux), `service_disabled` (Windows start),
+`service_start_failed`, `service_stop_failed`,
+`os_authorisation_denied`, `service_state_timeout`. The
+prior-state table (already-target succeeds with no control
+call, masked/disabled fail with no control call,
+transitional entry waits with no second control call,
+settled non-target dispatches once normally (after a helper
+restart, a waiting-state-phase record settled opposite may
+receive one further call within the deadline, while a
+dispatching-phase record never re-dispatches), deadline expiry
+while transitional is terminal `outcome_unknown` —
+never re-dispatched, never force-killed) is specified in
+the issue and proven against fake drivers in
+`TestServiceControlPriorStateTable`. If the helper
+allowlist is tightened after admission, the execution-time
+re-check on refresh terminalises the operation `failed`
+with reason `helper_rejected` and detail
+`os_authorisation_denied`. A `service.restart`
+job naming a service with a non-terminal `service_control`
+operation is refused `operation_conflict` at step 12,
+before its authorisation is verified or reserved.
+
+### `system.reboot`
+
+Sensitive `system_reboot` operation (burst 1, 30-second
+admission timeout). Parameters are closed:
+`delay_seconds` integer 60..604800 (default 300) and
+`reason_code` one of `maintenance`, `updates`,
+`operator_request` (default `operator_request`); defaults
+are materialised into the canonical effective parameters
+before hashing, so omitting a default and spelling it are
+the same authorisation. There is no free-text field and no
+server-supplied execute time: `execute_at` is admission
+time plus the effective delay, must fall inside a policy
+v3 maintenance window (empty windows refuse
+`maintenance_window_closed`), and the effective delay must
+not exceed policy `reboot.max_delay_seconds` (refused
+`policy_sensitive_not_authorised`, never clamped). Default
+policy therefore refuses reboot twice over: no window is
+configured until the administrator writes one deliberately.
+The reboot singleton is held until terminal or cancelled;
+a second reboot is `operation_conflict` — cancel first,
+then admit anew (replacement is forbidden).
+
+At admission the agent records only the SHA-256 of the
+boot identity (Linux `/proc/sys/kernel/random/boot_id`
+contents; Windows `BootTime` from `NtQuerySystemInformation`
+rendered as decimal 100-ns intervals since 1601). Execution
+is presentation-driven: at `execute_at` the agent
+re-loads policy, confirms the window still contains
+`execute_at`, and only then presents `window_confirmed` to
+the helper, which re-checks its allowlist and initiates
+(logind `Reboot(false)` on Linux; `InitiateSystemShutdownEx`
+with mapped reason flags and no OS free delay on Windows).
+If the window no longer contains `execute_at`, the agent
+terminates the operation `failed` /
+`maintenance_window_closed` with detail `window_closed`
+itself. Stopping the agent is therefore an effective local
+veto on a scheduled reboot — the intended power balance.
+After return, a changed boot identity proves the reboot:
+`succeeded` with detail `rebooted`. Unchanged inside the
+1800-second proof window the operation stays
+`running`/`awaiting_return` (silence then is expected, not
+failure); unchanged past it is terminal `outcome_unknown`
+with `execution_timeout` and detail `reboot_not_proven`,
+unless helper proof converts it. Terminal `detail` values:
+`rebooted`, `cancelled`, `window_closed`,
+`os_authorisation_denied`, `initiation_failed`,
+`reboot_not_proven`.
+
+### `system.reboot_cancel`
+
+The single `operate` command with helper access (burst 5,
+10-second refill, no operation family). Parameters are
+exactly `{operation_id}` in lowercase hyphenated UUIDv4
+form (`parameters_invalid` otherwise, checked at step 12).
+It requires `allowed_commands` membership, mode `operate`
+(else `policy_operate_not_authorised`) and the data gate;
+an attached operator authorisation is
+`operator_authorisation_mismatch`. There is no window and
+no concurrency slot. Standalone local execution is refused
+`operation_channel_unavailable` like the long commands:
+operation state is a managed-mode contract, and local
+administrator cancellation outside the protocol (stop the
+agent, remove the window or allowlisting, or use OS
+tooling directly) always remains possible.
+
+Outcomes: unknown `operation_id` refuses
+`operation_not_found`; a non-reboot or non-`scheduled`
+operation refuses `operation_not_cancellable`; a helper
+refusal (the initiation race at `execute_at`) also maps to
+`operation_not_cancellable` and the reboot proceeds; an
+ambiguous helper outcome ends the operation
+`outcome_unknown`/`execution_failed` and the job fails
+`execution_failed`. Cancellation and initiation serialise
+on the helper: exactly one winner persists. On success the
+operation persists `scheduled` -> `cancelling` ->
+`cancelled` and the job result data is exactly
+`{schema_version: 1, operation_id, state: "cancelled",
+cancelled_at}` with `cancelled_at` an RFC 3339 UTC
+seconds timestamp. A redelivered cancel job returns the
+stored result with no second helper call; a second
+distinct cancel after success is
+`operation_not_cancellable`. The original reboot
+authorisation is consumed at admission and never refunded.

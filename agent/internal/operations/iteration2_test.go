@@ -238,6 +238,10 @@ func TestAwaitingReturnBootProofSweep(t *testing.T) {
 		if rec.State != StateOutcomeUnknown {
 			t.Fatalf("past window: state=%s want outcome_unknown", rec.State)
 		}
+		if rec.Outcome == nil || rec.Outcome.ReasonCode == nil || *rec.Outcome.ReasonCode != rejection.CodeExecutionTimeout ||
+			rec.Outcome.Detail == nil || *rec.Outcome.Detail != "reboot_not_proven" {
+			t.Fatalf("past window outcome = %+v, want execution_timeout/reboot_not_proven", rec.Outcome)
+		}
 	})
 	t.Run("changed hash succeeds", func(t *testing.T) {
 		fx, opID, executeAt := setup(t)
@@ -320,14 +324,14 @@ func TestCancelDigestHonestMapping(t *testing.T) {
 	opID := fx.helper.calls[0].OperationID
 	// Parameters naming a different operation -> not_found.
 	other := makeVerifiedJob(t, "system.reboot_cancel", `{"operation_id":"`+seqUUID(999)+`"}`, 46, testNow)
-	if err := fx.exec.CancelScheduledReboot(context.Background(), opID, other); rejection.CodeOf(err) != rejection.CodeOperationNotFound {
+	if _, err := fx.exec.CancelScheduledReboot(context.Background(), opID, cancelJobOf(other)); rejection.CodeOf(err) != rejection.CodeOperationNotFound {
 		t.Fatalf("mismatched target err=%v want operation_not_found", err)
 	}
 	// Matching parameters but a digest that does not bind them
 	// -> parameters_invalid.
 	bad := makeVerifiedJob(t, "system.reboot_cancel", `{"operation_id":"`+opID+`"}`, 47, testNow)
 	bad.ParametersSHA256 = fmt.Sprintf("%064x", 12345)
-	if err := fx.exec.CancelScheduledReboot(context.Background(), opID, bad); rejection.CodeOf(err) != rejection.CodeParametersInvalid {
+	if _, err := fx.exec.CancelScheduledReboot(context.Background(), opID, cancelJobOf(bad)); rejection.CodeOf(err) != rejection.CodeParametersInvalid {
 		t.Fatalf("digest mismatch err=%v want parameters_invalid", err)
 	}
 }

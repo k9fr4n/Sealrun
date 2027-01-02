@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -23,17 +24,22 @@ import (
 )
 
 const longServiceSchema = `{"type":"object","properties":{"service_name":{"type":"string","min_length":1,"max_length":128}},"required":["service_name"],"additional_properties":false}`
-const longRebootSchema = `{"type":"object","properties":{"delay_seconds":{"type":"integer","minimum":0,"maximum":604800}},"required":[],"additional_properties":false}`
+const longRebootSchema = `{"type":"object","properties":{"delay_seconds":{"type":"integer","minimum":60,"maximum":604800},"reason_code":{"type":"string","enum":["maintenance","updates","operator_request"]}},"required":[],"additional_properties":false}`
 
 func longFormat2Command(id, risk, sensitivity, schema string, timeout, output int) string {
 	return fmt.Sprintf(`{"id":%q,"platforms":["linux","windows"],"risk":%q,"max_timeout_seconds":%d,"parameters":%s,"schema_version":1,"data_sensitivity":%q,"max_output_bytes":%d}`,
 		id, risk, timeout, schema, sensitivity, output)
 }
 
+const longCancelSchema = `{"type":"object","properties":{"operation_id":{"type":"string","min_length":1,"max_length":36}},"required":["operation_id"],"additional_properties":false}`
+
 func longCommandsRaw() string {
 	return "[" + strings.Join([]string{
 		longFormat2Command("service.start", "sensitive", "operational", longServiceSchema, 120, 16384),
+		longFormat2Command("service.stop", "sensitive", "operational", longServiceSchema, 120, 16384),
+		longFormat2Command("service.restart", "sensitive", "operational", longServiceSchema, 120, 16384),
 		longFormat2Command("system.reboot", "sensitive", "operational", longRebootSchema, 30, 16384),
+		longFormat2Command("system.reboot_cancel", "operate", "operational", longCancelSchema, 30, 16384),
 		longFormat2Command("updates.install", "sensitive", "operational", schemaEmpty, 120, 131072),
 	}, ",") + "]"
 }
@@ -46,12 +52,20 @@ type longSetup struct {
 
 func setupLong(t *testing.T, e *env, policyYAML string, optedIn bool) *longSetup {
 	t.Helper()
-	contracts, err := catalogue.NewContracts(catalogue.FutureContracts()...)
+	// Issue #70: service.start/system.reboot are production
+	// contracts now; combine production with the remaining
+	// future entries so updates.install stays available.
+	entries := catalogue.FutureContracts()
+	for _, id := range catalogue.ProductionContracts().IDs() {
+		c, _ := catalogue.ProductionContracts().Lookup(id)
+		entries = append(entries, c)
+	}
+	contracts, err := catalogue.NewContracts(entries...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.contracts = contracts
-	for _, id := range []string{"service.start", "system.reboot", "updates.install"} {
+	for _, id := range []string{"service.start", "service.stop", "service.restart", "system.reboot", "system.reboot_cancel", "updates.install"} {
 		if _, ok := e.registry.Lookup(id); !ok {
 			if err := e.registry.Register(fakeCommand{id: id}); err != nil {
 				t.Fatal(err)
@@ -165,7 +179,7 @@ func TestLongOperationPipelineVectors(t *testing.T) {
 	scenarios := map[string]func(t *testing.T) string{
 		"fresh-no-optin": func(t *testing.T) string {
 			e := newEnv(t)
-			setup := setupLong(t, e, "version: 3\nmode: operate\nallowed_commands: [service.start]\n", false)
+			setup := setupLong(t, e, "version: 3\nmode: operate\nallowed_commands: [service.start]\nsensitive_services: [sshd, other]\n", false)
 			now := e.nowFn()
 			auth := longAuth(t, e, jobID(1), "service.start", `{"service_name":"sshd"}`, longTestAuthID, "long-nonce-1", now.Add(-30*time.Second), now.Add(300*time.Second))
 			e.serveEnvelopes(t, longJob(t, e, jobID(1), "service.start", `{"service_name":"sshd"}`, auth, 1))
@@ -182,8 +196,8 @@ func TestLongOperationPipelineVectors(t *testing.T) {
 			// Tuesday 02:00-04:00, so execute_at (now) is closed.
 			setupLong(t, e, "version: 3\nmode: operate\nallowed_commands: [system.reboot]\noperations:\n  maintenance_windows:\n    - days: [tue]\n      start: \"02:00\"\n      end: \"04:00\"\n", true)
 			now := e.nowFn()
-			auth := longAuth(t, e, jobID(1), "system.reboot", `{"delay_seconds":0}`, longTestAuthID, "long-nonce-1", now.Add(-30*time.Second), now.Add(300*time.Second))
-			e.serveEnvelopes(t, longJob(t, e, jobID(1), "system.reboot", `{"delay_seconds":0}`, auth, 1))
+			auth := longAuth(t, e, jobID(1), "system.reboot", `{"delay_seconds":3600,"reason_code":"operator_request"}`, longTestAuthID, "long-nonce-1", now.Add(-30*time.Second), now.Add(300*time.Second))
+			e.serveEnvelopes(t, longJob(t, e, jobID(1), "system.reboot", `{"delay_seconds":3600,"reason_code":"operator_request"}`, auth, 1))
 			pollOnceExpect(t, e)
 			authUnconsumed(t, e, longTestAuthID, "long-nonce-1")
 			return lastRejectionCode(t, e)
@@ -192,15 +206,15 @@ func TestLongOperationPipelineVectors(t *testing.T) {
 			e := newEnv(t)
 			setupLong(t, e, "version: 3\nmode: operate\nallowed_commands: [system.reboot]\noperations:\n  maintenance_windows:\n    - days: [tue]\n      start: \"02:00\"\n      end: \"23:00\"\nreboot:\n  max_delay_seconds: 3600\n", true)
 			now := e.nowFn()
-			auth := longAuth(t, e, jobID(1), "system.reboot", `{"delay_seconds":7200}`, longTestAuthID, "long-nonce-1", now.Add(-30*time.Second), now.Add(300*time.Second))
-			e.serveEnvelopes(t, longJob(t, e, jobID(1), "system.reboot", `{"delay_seconds":7200}`, auth, 1))
+			auth := longAuth(t, e, jobID(1), "system.reboot", `{"delay_seconds":7200,"reason_code":"operator_request"}`, longTestAuthID, "long-nonce-1", now.Add(-30*time.Second), now.Add(300*time.Second))
+			e.serveEnvelopes(t, longJob(t, e, jobID(1), "system.reboot", `{"delay_seconds":7200,"reason_code":"operator_request"}`, auth, 1))
 			pollOnceExpect(t, e)
 			authUnconsumed(t, e, longTestAuthID, "long-nonce-1")
 			return lastRejectionCode(t, e)
 		},
 		"fresh-conflict": func(t *testing.T) string {
 			e := newEnv(t)
-			setup := setupLong(t, e, "version: 3\nmode: operate\nallowed_commands: [service.start]\noperations:\n  max_concurrent: 4\n", true)
+			setup := setupLong(t, e, "version: 3\nmode: operate\nallowed_commands: [service.start]\nsensitive_services: [sshd, other]\noperations:\n  max_concurrent: 4\n", true)
 			now := e.nowFn()
 			// A running operation on the same service holds the lock.
 			params := `{"service_name":"sshd"}`
@@ -228,7 +242,7 @@ func TestLongOperationPipelineVectors(t *testing.T) {
 		},
 		"fresh-rate-limited": func(t *testing.T) string {
 			e := newEnv(t)
-			setup := setupLong(t, e, "version: 3\nmode: operate\nallowed_commands: [service.start]\n", true)
+			setup := setupLong(t, e, "version: 3\nmode: operate\nallowed_commands: [service.start]\nsensitive_services: [sshd, other]\n", true)
 			now := e.nowFn()
 			p := e.buildPoller(t)
 			auth1 := longAuth(t, e, jobID(1), "service.start", `{"service_name":"sshd"}`, longTestAuthID, "long-nonce-1", now.Add(-30*time.Second), now.Add(300*time.Second))
@@ -258,6 +272,64 @@ func TestLongOperationPipelineVectors(t *testing.T) {
 			e, _ := setupRedelivery(t, `{"service_name":"sshd"}`, `{"service_name":"other"}`)
 			return lastRejectionCode(t, e)
 		},
+		"service-start-denylisted": func(t *testing.T) string {
+			e := newEnv(t)
+			// The named service is allowlisted in policy but
+			// denylisted compiled-in for this GOOS (dbus on
+			// Linux, RpcSs on Windows; sealrun elsewhere):
+			// the denylist wins (issue #70).
+			deniedName := "sealrun"
+			if runtime.GOOS == "linux" {
+				deniedName = "dbus"
+			} else if runtime.GOOS == "windows" {
+				deniedName = "RpcSs"
+			}
+			setupLong(t, e, fmt.Sprintf("version: 3\nmode: operate\nallowed_commands: [service.start]\nsensitive_services: [%s]\n", deniedName), true)
+			now := e.nowFn()
+			params := fmt.Sprintf(`{"service_name":%q}`, deniedName)
+			auth := longAuth(t, e, jobID(1), "service.start", params, longTestAuthID, "long-nonce-1", now.Add(-30*time.Second), now.Add(300*time.Second))
+			e.serveEnvelopes(t, longJob(t, e, jobID(1), "service.start", params, auth, 1))
+			pollOnceExpect(t, e)
+			authUnconsumed(t, e, longTestAuthID, "long-nonce-1")
+			return lastRejectionCode(t, e)
+		},
+		"reboot-cancel-bad-operation-id": func(t *testing.T) string {
+			e := newEnv(t)
+			setupLong(t, e, "version: 3\nmode: operate\nallowed_commands: [system.reboot_cancel]\n", true)
+			e.serveEnvelopes(t, longJob(t, e, jobID(1), "system.reboot_cancel", `{"operation_id":"not-a-uuid"}`, nil, 1))
+			pollOnceExpect(t, e)
+			return lastRejectionCode(t, e)
+		},
+		"service-restart-conflict": func(t *testing.T) string {
+			e := newEnv(t)
+			setup := setupLong(t, e, "version: 3\nmode: operate\nallowed_commands: [service.restart]\nsensitive_services: [sshd]\noperations:\n  max_concurrent: 4\n", true)
+			now := e.nowFn()
+			params := `{"service_name":"sshd"}`
+			digest, _, _ := operatorauth.ParametersDigest(json.RawMessage(params))
+			rec, err := setup.manager.CreateRecord(operations.CreateInput{
+				OperationID: "88888888-8888-4888-8888-888888888888", Family: operations.FamilyServiceControl,
+				CommandID: "service.start", JobID: "99999999-9999-4999-8999-999999999999",
+				CatalogueVersion: 1, ParametersSHA256: digest,
+				AuthorisationID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+				State:           operations.StateAdmitted, Phase: "queued",
+				ExecuteAt: now, AdmittedAt: now,
+				LockKeySHA256: operations.LockKeySHA256(operations.LockKeyFor(operations.FamilyServiceControl, json.RawMessage(params))),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := setup.manager.Transition(rec.OperationID, operations.StateRunning, "queued", nil, nil, now); err != nil {
+				t.Fatal(err)
+			}
+			auth := longAuth(t, e, jobID(1), "service.restart", params, longTestAuthID, "long-nonce-1", now.Add(-30*time.Second), now.Add(300*time.Second))
+			e.serveEnvelopes(t, longJob(t, e, jobID(1), "service.restart", params, auth, 1))
+			pollOnceExpect(t, e)
+			authUnconsumed(t, e, longTestAuthID, "long-nonce-1")
+			if len(setup.next.jobs) != 0 {
+				t.Fatal("conflicted restart must not reach the next stage")
+			}
+			return lastRejectionCode(t, e)
+		},
 	}
 	for _, row := range file.Pipeline {
 		scenario, ok := scenarios[row.Name]
@@ -282,7 +354,7 @@ func TestLongOperationPipelineVectors(t *testing.T) {
 func setupRedelivery(t *testing.T, storedParams, presentedParams string) (*env, *longSetup) {
 	t.Helper()
 	e := newEnv(t)
-	setup := setupLong(t, e, "version: 3\nmode: operate\nallowed_commands: [service.start]\n", true)
+	setup := setupLong(t, e, "version: 3\nmode: operate\nallowed_commands: [service.start]\nsensitive_services: [sshd, other]\n", true)
 	now := e.nowFn()
 	storedDigest, _, _ := operatorauth.ParametersDigest(json.RawMessage(storedParams))
 	opID := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
@@ -341,8 +413,8 @@ func TestLongOperationFreshAdmissionExecuteAt(t *testing.T) {
 	e := newEnv(t)
 	setup := setupLong(t, e, "version: 3\nmode: operate\nallowed_commands: [system.reboot]\noperations:\n  maintenance_windows:\n    - days: [tue]\n      start: \"02:00\"\n      end: \"23:00\"\n", true)
 	now := e.nowFn()
-	auth := longAuth(t, e, jobID(1), "system.reboot", `{"delay_seconds":3600}`, longTestAuthID, "long-nonce-1", now.Add(-30*time.Second), now.Add(300*time.Second))
-	e.serveEnvelopes(t, longJob(t, e, jobID(1), "system.reboot", `{"delay_seconds":3600}`, auth, 1))
+	auth := longAuth(t, e, jobID(1), "system.reboot", `{"delay_seconds":3600,"reason_code":"operator_request"}`, longTestAuthID, "long-nonce-1", now.Add(-30*time.Second), now.Add(300*time.Second))
+	e.serveEnvelopes(t, longJob(t, e, jobID(1), "system.reboot", `{"delay_seconds":3600,"reason_code":"operator_request"}`, auth, 1))
 	pollOnceExpect(t, e)
 	if len(setup.next.jobs) != 1 {
 		t.Fatalf("next stage jobs=%d, audit=%v", len(setup.next.jobs), e.faudit.snapshot())

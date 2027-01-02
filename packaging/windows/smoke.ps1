@@ -157,7 +157,7 @@ function Assert-ServiceSettings([string]$Stage) {
     $helperPath = "`"$PfRoot\sealrun-helper.exe`""
     $expect = @{
         'Sealrun'       = @{ Display = 'Sealrun Agent'; StartName = 'NT SERVICE\Sealrun'; Path = $agentPath; Privs = @('SeChangeNotifyPrivilege') }
-        'SealrunHelper' = @{ Display = 'Sealrun Helper'; StartName = 'LocalSystem'; Path = $helperPath; Privs = @('SeChangeNotifyPrivilege', 'SeImpersonatePrivilege') }
+        'SealrunHelper' = @{ Display = 'Sealrun Helper'; StartName = 'LocalSystem'; Path = $helperPath; Privs = @('SeChangeNotifyPrivilege', 'SeImpersonatePrivilege', 'SeShutdownPrivilege') }
     }
     foreach ($name in $expect.Keys) {
         $e = $expect[$name]

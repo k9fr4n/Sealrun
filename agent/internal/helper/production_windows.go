@@ -52,24 +52,30 @@ func ProductionConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	opsBackend := newProductionOperationBackend(
+		newServiceControlBackend(&windowsServiceDriver{api: windowsSCMAPI{}}),
+		windowsShutdownInitiator{},
+	)
 	return &Config{
-		AnchorsPath:             filepath.Join(configDir, paths.HelperAnchorsFileName),
-		MirrorPath:              filepath.Join(configDir, paths.HelperMirrorFileName),
-		RevocationEmergencyPath: filepath.Join(configDir, paths.RevocationsEmergencyFileName),
-		UpdateTrustPath:         paths.HelperUpdateTrustPath(configDir),
-		UpdateMirrorPath:        paths.HelperUpdateMirrorPath(configDir),
-		UpdateStatePath:         paths.HelperUpdateStatePath(stateDir),
-		UpdateStatusPath:        paths.HelperUpdateStatusPath(publicDir),
-		HandoffDir:              handoffDir,
-		InstallDir:              installDir,
-		ApprovalPath:            paths.UpdateApprovalPath(agentConfigDir),
-		AllowlistPath:           filepath.Join(configDir, paths.HelperAllowlistFileName),
-		StatePath:               filepath.Join(stateDir, paths.HelperStateFileName),
-		AuditPath:               filepath.Join(stateDir, paths.HelperAuditFileName),
-		AuditPublicKeyPath:      publicKeyPath,
-		PipeName:                helperipc.WindowsPipePath,
-		AgentSID:                agentSID,
-		ExpectedImageName:       "sealrun.exe",
-		Controller:              newSCMController(),
+		OperationBackend:          opsBackend.Backend,
+		OperationBackendAvailable: opsBackend.Available,
+		AnchorsPath:               filepath.Join(configDir, paths.HelperAnchorsFileName),
+		MirrorPath:                filepath.Join(configDir, paths.HelperMirrorFileName),
+		RevocationEmergencyPath:   filepath.Join(configDir, paths.RevocationsEmergencyFileName),
+		UpdateTrustPath:           paths.HelperUpdateTrustPath(configDir),
+		UpdateMirrorPath:          paths.HelperUpdateMirrorPath(configDir),
+		UpdateStatePath:           paths.HelperUpdateStatePath(stateDir),
+		UpdateStatusPath:          paths.HelperUpdateStatusPath(publicDir),
+		HandoffDir:                handoffDir,
+		InstallDir:                installDir,
+		ApprovalPath:              paths.UpdateApprovalPath(agentConfigDir),
+		AllowlistPath:             filepath.Join(configDir, paths.HelperAllowlistFileName),
+		StatePath:                 filepath.Join(stateDir, paths.HelperStateFileName),
+		AuditPath:                 filepath.Join(stateDir, paths.HelperAuditFileName),
+		AuditPublicKeyPath:        publicKeyPath,
+		PipeName:                  helperipc.WindowsPipePath,
+		AgentSID:                  agentSID,
+		ExpectedImageName:         "sealrun.exe",
+		Controller:                newSCMController(),
 	}, nil
 }

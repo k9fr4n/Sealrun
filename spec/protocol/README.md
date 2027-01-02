@@ -679,7 +679,12 @@ Each update is exactly `operation_id`, `job_id`, `command_id`,
 terminal; the outcome object shape is enforced by the agent's
 strict decoder and fuzz targets — the schema leaves `result`
 unconstrained like the §13 union fields, which the pinned
-keyword subset cannot express as a null-or-object union).
+keyword subset cannot express as a null-or-object union). The
+terminal outcome object is exactly `{result, reason_code,
+detail}`; `detail` is a per-command enumeration token or null
+(issue #70 pins the service-control and reboot enumerations),
+never a new reason code, and the schema still leaves `result`
+unconstrained.
 Batch caps: at most 20 updates and at most 262144 bytes of
 serialised envelope body. A batch assigned on the agent persists its
 `batch_id`/`sent_at` before first transmission, so a retransmitted

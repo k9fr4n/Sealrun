@@ -1043,7 +1043,7 @@ func intPtrEqual(a, b *int) bool {
 // through the validated transition table; a same-state phase
 // or percent change persists and emits progress. Percent
 // regression is refused (the caller keeps the prior values).
-func (m *Manager) ApplyHelperState(operationID, state, phase string, percent *int, reasonCode string, at time.Time) (Record, error) {
+func (m *Manager) ApplyHelperState(operationID, state, phase string, percent *int, reasonCode string, detail string, at time.Time) (Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.stCorrupt {
@@ -1115,6 +1115,20 @@ func (m *Manager) ApplyHelperState(operationID, state, phase string, percent *in
 				code = "execution_failed"
 			}
 			outcome.ReasonCode = &code
+		}
+		// Detail token: a valid presented token is adopted,
+		// an invalid one is dropped (null), never stored.
+		// A cancelled system_reboot adoption with no token
+		// carries the pinned "cancelled" detail.
+		d := detail
+		if !isDetailToken(d) {
+			d = ""
+		}
+		if d == "" && state == StateCancelled && current.Family == FamilySystemReboot {
+			d = "cancelled"
+		}
+		if isDetailToken(d) {
+			outcome.Detail = &d
 		}
 	}
 	return m.transitionLocked(operationID, state, phase, percent, outcome, at)
@@ -1272,6 +1286,7 @@ type HelperPresentation struct {
 	Phase      string
 	Percent    *int
 	ReasonCode string
+	Detail     string
 }
 
 // ReconcileDeps carries the injected recovery seams:
@@ -1397,7 +1412,7 @@ func (m *Manager) applyPresentation(operationID string, pres *HelperPresentation
 			percent = rec.Percent
 		}
 	}
-	return m.ApplyHelperState(operationID, pres.State, pres.Phase, percent, pres.ReasonCode, at)
+	return m.ApplyHelperState(operationID, pres.State, pres.Phase, percent, pres.ReasonCode, pres.Detail, at)
 }
 
 // BootProof applies the system_reboot boot-identity proof for
@@ -1444,12 +1459,12 @@ func (m *Manager) bootProofLocked(rec *Record, at time.Time, currentHash string)
 			}
 		}
 		out, err := m.transitionLocked(rec.OperationID, StateSucceeded, "terminal", rec.Percent,
-			&Outcome{Result: "succeeded"}, at)
+			&Outcome{Result: "succeeded", Detail: strPtr("rebooted")}, at)
 		return out, true, err
 	}
 	if at.After(executeAt.Add(RebootProofWindow)) {
 		out, err := m.transitionLocked(rec.OperationID, StateOutcomeUnknown, "terminal", rec.Percent,
-			&Outcome{Result: "outcome_unknown", ReasonCode: strPtr("execution_failed")}, at)
+			&Outcome{Result: "outcome_unknown", ReasonCode: strPtr("execution_timeout"), Detail: strPtr("reboot_not_proven")}, at)
 		return out, true, err
 	}
 	if rec.State == StateScheduled {

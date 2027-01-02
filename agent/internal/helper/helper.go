@@ -144,6 +144,17 @@ type Config struct {
 	// fail-closed controller (production Linux/Windows
 	// wiring passes the real platform controller).
 	Controller ServiceController
+	// OperationBackend is the long-operation backend seam
+	// (issue #70 production dispatcher); nil leaves every
+	// first registration fail-closed with no record, exactly
+	// as before. OperationBackendAvailable, when set,
+	// additionally refuses operations it reports unavailable
+	// with the same no-record semantics (used to keep
+	// terminate_process/install_updates fail-closed until
+	// their owning issues). Tests may instead set
+	// Server.operationBackend directly.
+	OperationBackend          operationBackendFunc
+	OperationBackendAvailable func(operation string) bool
 	// Now is the injected clock; nil means time.Now.
 	Now func() time.Time
 	// ReadTimeout bounds frame arrival after accept
@@ -190,10 +201,14 @@ type Server struct {
 	// dedicated operations-state.json beside state.json, the
 	// test-only backend seam (nil in production), and the
 	// in-memory schedule_reboot window confirmations.
-	opsStore            *operationStore
-	operationBackend    operationBackendFunc
-	windowMu            sync.Mutex
-	windowConfirmations map[string]time.Time
+	opsStore         *operationStore
+	operationBackend operationBackendFunc
+	// operationBackendAvailable is the optional availability
+	// pre-check (issue #70): nil means every operation the
+	// backend callable accepts is available (test fakes).
+	operationBackendAvailable func(operation string) bool
+	windowMu                  sync.Mutex
+	windowConfirmations       map[string]time.Time
 
 	broken     bool // audit/state failure: stop accepting
 	brokenErr  error
@@ -276,6 +291,8 @@ func NewServer(cfg Config) (*Server, error) {
 	} else {
 		s.controller = &FailClosedController{Stderr: s.stderr}
 	}
+	s.operationBackend = cfg.OperationBackend
+	s.operationBackendAvailable = cfg.OperationBackendAvailable
 	if err := s.checkIdentity(); err != nil {
 		return nil, err
 	}

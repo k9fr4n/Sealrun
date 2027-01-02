@@ -531,3 +531,57 @@ func TestUpdatesCrossFamilyConflict(t *testing.T) {
 	}
 	_ = rec
 }
+
+func TestUpdatesWindowsPerItemRebootOutcomeHonesty(t *testing.T) {
+	if got := updatesSucceededItemOutcome(false); got != "installed" {
+		t.Errorf("succeeded+global-only = %q, want installed", got)
+	}
+	if got := updatesSucceededItemOutcome(true); got != "reboot_required" {
+		t.Errorf("succeeded+own flag = %q, want reboot_required", got)
+	}
+	if !updatesAggregateReboot(true, []bool{false}) {
+		t.Error("aggregate with global flag must be true")
+	}
+	if !updatesAggregateReboot(false, []bool{false, true}) {
+		t.Error("aggregate with an item flag must be true")
+	}
+	if updatesAggregateReboot(false, []bool{false, false}) {
+		t.Error("aggregate without any flag must be false")
+	}
+	if updatesAggregateReboot(false, nil) {
+		t.Error("aggregate with no items and no global flag must be false")
+	}
+}
+
+// TestUpdatesBackendBatchRebootFlagFoldsToPending proves
+// the batch-level reboot flag returned by InstallBatch is
+// folded into the operation-level pending decision even
+// when every per-item outcome is plain "installed": the
+// global signal restores operation-level RebootPending
+// without rewriting the item's own outcome label.
+func TestUpdatesBackendBatchRebootFlagFoldsToPending(t *testing.T) {
+	driver := &fakeUpdatesDriver{
+		collectOK:     true,
+		pendingBefore: []updatesNativeItem{{ID: "openssl", Category: "security", CandidateVersion: "3.0.0", EulaAccepted: true}},
+		evidence:      map[string]updatesInstalledEvidence{"openssl": {Present: true, Version: "3.0.0"}},
+		batchOutcomes: map[string]string{"openssl": "installed"},
+		batchReboot:   true,
+		batchOK:       true,
+	}
+	rig := newUpdatesRig(t, driver, updatesAllowlist([]string{"security"}, true))
+	rec := rig.draft(t, []string{"openssl"}, "never", rig.now.Add(2*time.Hour))
+	result := rig.driveToEnd(t, rec)
+	if result.State != "succeeded" {
+		t.Fatalf("state = %s items=%+v", result.State, result.UpdatesItems)
+	}
+	if got := outcomeOf(t, result, "openssl"); got != "installed" {
+		t.Fatalf("per-item outcome = %s, want installed (global flag must not rewrite it)", got)
+	}
+	if result.UpdatesRebootPending == nil || !*result.UpdatesRebootPending {
+		t.Fatalf("operation-level reboot pending = %v, want true (batch flag folded)", result.UpdatesRebootPending)
+	}
+	// The terminal result is what the caller folds into
+	// the persisted record (applyBackendResult adopts
+	// UpdatesRebootPending), exactly as the existing
+	// reboot-policy tests assert at this level.
+}

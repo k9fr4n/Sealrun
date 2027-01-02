@@ -653,3 +653,16 @@ func renderFound(t *testing.T, list []found) {
 		}
 	}
 }
+
+func TestMACWithheldNeverLeaksCanary(t *testing.T) {
+	f := baseFound("eth0", 2)
+	f.mac = []byte{0xde, 0xad, 0xbe, 0xef, 0x00, 0x01}
+	data := executeData(t, foundCommand([]found{f}), `{"include_mac_address":false,"include_ip_addresses":true}`)
+	raw, _ := json.Marshal(data)
+	if strings.Contains(string(raw), "de:ad:be:ef:00:01") {
+		t.Error("withheld MAC canary leaked into the serialised result")
+	}
+	if data.Interfaces[0].MACAddress != nil {
+		t.Errorf("mac_address populated while not requested: %+v", data.Interfaces[0])
+	}
+}

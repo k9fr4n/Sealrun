@@ -412,3 +412,17 @@ func TestSessionExecuteRegistryClamp(t *testing.T) {
 		t.Errorf("items = %d entries = %+v, want truncated prefix under clamp", len(data.Items), data.Envelope.Unavailable)
 	}
 }
+
+func TestSessionIdentityWithheldNeverLeaksCanary(t *testing.T) {
+	rec := sess("1", "console", "active")
+	rec.identity, rec.identityKnown = "CANARY-IDENTITY-9f27", true
+	backend := &fakeBackend{result: knownResult([]record{rec})}
+	data := execData(t, fixedCommand(backend), `{}`)
+	raw, _ := json.Marshal(data)
+	if strings.Contains(string(raw), "CANARY") {
+		t.Error("withheld identity canary leaked into the serialised result")
+	}
+	if data.Items[0].Identity != nil {
+		t.Errorf("identity populated while suppressed: %+v", data.Items[0])
+	}
+}

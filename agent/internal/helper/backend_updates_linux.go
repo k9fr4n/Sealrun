@@ -145,10 +145,12 @@ func (d *linuxUpdatesDriver) InstalledEvidence(ctx context.Context, items []upda
 			}
 		}
 		candidate := candidates[name]
-		present := true
-		if candidate != "" && best != "" {
-			if cmp, cmpOK := updCompareDebianVersion(best, candidate); cmpOK && cmp < 0 {
-				present = false
+		present := false
+		if best != "" {
+			if candidate == "" {
+				present = true
+			} else if cmp, cmpOK := updCompareDebianVersion(best, candidate); cmpOK && cmp >= 0 {
+				present = true
 			}
 		}
 		out[name] = updatesInstalledEvidence{Present: present, Version: best}

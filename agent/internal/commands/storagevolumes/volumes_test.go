@@ -306,3 +306,17 @@ func FuzzParseMountinfo(f *testing.F) {
 		}
 	})
 }
+
+func TestMountPathWithheldNeverLeaksCanary(t *testing.T) {
+	f := linuxFixture{Mountinfo: "1 0 8:1 / /canary-mount-9f27 rw - ext4 d rw\n"}
+	got := execute(t, fixedCommand("linux", linuxEnumerator(f.api(nil))), `{}`)
+	raw, _ := json.Marshal(got)
+	if strings.Contains(string(raw), "canary-mount-9f27") {
+		t.Error("withheld mount path canary leaked into the serialised result")
+	}
+	for _, v := range got.Volumes {
+		if v.MountPoint != nil {
+			t.Errorf("mount_point populated while not requested: %+v", v)
+		}
+	}
+}

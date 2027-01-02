@@ -353,6 +353,13 @@ func (b *updatesBackend) drive(ctx context.Context, snapshot operationRecord) (o
 		return b.terminalize(work, "failed", rejection.CodeMaintenanceWindowClosed, "deadline_exceeded"), true
 	}
 	installable := unresolvedItems(work.Items)
+	// batchRebootRequired is the driver-reported batch
+	// aggregate, hoisted so the reboot decision below can
+	// fold it in. It is driver-uniform: the Windows driver
+	// returns global||any-per-item, while the Linux driver
+	// returns a flag mirroring its per-item SYSTEM-restart
+	// set, so folding is idempotent there.
+	batchRebootRequired := false
 	if len(installable) > 0 {
 		if !now.Before(bound) {
 			b.markUnresolved(work, "failed")
@@ -382,7 +389,7 @@ func (b *updatesBackend) drive(ctx context.Context, snapshot operationRecord) (o
 			}
 		}
 		b.persistProgress(work, "downloading")
-		outcomes, batchRebootRequired, batchOK := b.driver.InstallBatch(opCtx, installable, func(phase string) {
+		outcomes, batchReboot, batchOK := b.driver.InstallBatch(opCtx, installable, func(phase string) {
 			if phase == "downloading" || phase == "installing" {
 				b.persistProgress(work, phase)
 			}
@@ -391,7 +398,7 @@ func (b *updatesBackend) drive(ctx context.Context, snapshot operationRecord) (o
 			b.markUnresolved(work, "outcome_unknown")
 			return b.terminalize(work, "outcome_unknown", rejection.CodeExecutionFailed, "outcome_unknown"), true
 		}
-		_ = batchRebootRequired
+		batchRebootRequired = batchReboot
 		for i := range work.Items {
 			if work.Items[i].Outcome != nil {
 				continue
@@ -421,8 +428,11 @@ func (b *updatesBackend) drive(ctx context.Context, snapshot operationRecord) (o
 		b.persistProgress(work, "verifying")
 	}
 
-	// Reboot decision.
-	anyRebootRequired := false
+	// Reboot decision. The batch aggregate folds into
+	// the operation-level decision without rewriting
+	// per-item outcome labels (which stay honest to each
+	// item's own flag).
+	anyRebootRequired := batchRebootRequired
 	for _, item := range work.Items {
 		if item.Outcome != nil && *item.Outcome == "reboot_required" {
 			anyRebootRequired = true
@@ -702,6 +712,32 @@ func driverDetail(items []updateItemState, rebootPending, rebootPerformed bool) 
 		}
 		return "all_installed"
 	}
+}
+
+// updatesSucceededItemOutcome maps one succeeded native
+// item to its per-item outcome from that item's own reboot
+// flag only: a global reboot requirement never rewrites an
+// item whose own flag is false.
+func updatesSucceededItemOutcome(itemReboot bool) string {
+	if itemReboot {
+		return "reboot_required"
+	}
+	return "installed"
+}
+
+// updatesAggregateReboot folds the batch-global reboot
+// flag and the per-item flags into the aggregate: true
+// when either the global flag or any item flag is set.
+func updatesAggregateReboot(global bool, itemFlags []bool) bool {
+	if global {
+		return true
+	}
+	for _, flag := range itemFlags {
+		if flag {
+			return true
+		}
+	}
+	return false
 }
 
 func strPtrUpd(s string) *string { return &s }

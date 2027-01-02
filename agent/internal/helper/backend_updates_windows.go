@@ -688,6 +688,7 @@ func (d *windowsUpdatesDriver) InstallBatch(_ context.Context, items []updatesNa
 		if rb, rbHR := updGetBool(installResult, updSlotInstallResultReboot); rbHR == 0 {
 			rebootRequired = rb
 		}
+		var itemRebootFlags []bool
 		for i, item := range installItems {
 			var itemResult unsafe.Pointer
 			hr := updCallSlot(installResult, updSlotInstallResultItem, uintptr(installResult), uintptr(uint32(i)), uintptr(unsafe.Pointer(&itemResult)))
@@ -698,17 +699,15 @@ func (d *windowsUpdatesDriver) InstallBatch(_ context.Context, items []updatesNa
 			code, _ := updGetInt32(itemResult, updSlotItemResultCode)
 			rb, _ := updGetBool(itemResult, updSlotItemResultReboot)
 			updRelease(itemResult)
+			itemRebootFlags = append(itemRebootFlags, rb)
 			switch {
 			case code == updResultSucceeded || code == updResultSucceededErr:
-				if rb || rebootRequired {
-					outcomes[item.ID] = "reboot_required"
-				} else {
-					outcomes[item.ID] = "installed"
-				}
+				outcomes[item.ID] = updatesSucceededItemOutcome(rb)
 			default:
 				outcomes[item.ID] = "failed"
 			}
 		}
+		return outcomes, updatesAggregateReboot(rebootRequired, itemRebootFlags), true
 	}
 	return outcomes, rebootRequired, true
 }

@@ -1,6 +1,6 @@
 # Sealrun Threat Model
 
-Status: phase 0, design document. This model describes what Sealrun promises, what it does not promise, and under which assumptions. Any change to the protocol or the agent that modifies one of these properties must update this document in the same pull request.
+Status: phase 4C hardening review (issue #74), covering the promise as implemented through phase 4B. This model describes what Sealrun promises, what it does not promise, and under which assumptions. Any change to the protocol or the agent that modifies one of these properties must update this document in the same pull request.
 
 ## 1. Security promise
 
@@ -207,6 +207,100 @@ assuming every control holds.
 | Local unprivileged attacker | Probe local files within OS permissions | Write policy, anchors, quarantine or anti-rollback state; use the helper IPC beyond peer authentication and typed operations; turn detection or download paths into file disclosure | Pinned ownership/permissions (0700 state and quarantine conventions), helper peer authentication, typed bounded IPC | The agent service account itself remains the documented boundary: its compromise can deny service and race quarantine files (above), but cannot forge trust |
 | Clock manipulation | Distort local time within whatever the OS permits an attacker to change | Extend a manifest, rescue, authorisation or freshness window past its signed bounds without detection | Signed windows read on the local clock only, ±120 s skew wording inherited for operator authorisations, expiry as defence in depth over persistent anti-replay state | As in section 3 assumption 4: a sufficiently wrong clock refuses or delays work (fail-closed); it cannot manufacture validity |
 | Residual powers when every control holds | The server learns which allowlisted products were installed where and when (operation outcomes); publisher code runs with privilege by design; a deployment authority can approve a bad version that policy and an operator then accept | — | Stated as the price of the feature for the go/no-go acceptance (design criterion 8), alongside data minimisation: identifiers and hashes only ever leave the machine | These powers are accepted only if the maintainer accepts them in writing at the gate; until then deployment stays unimplemented |
+
+### 4.9 Phase 4 hardening evidence (issue #74)
+
+Phase 4 widened Sealrun plainly. Phase 3 shipped two commands
+(`system.info`, `service.restart`); phase 4A/4B compiled in
+twenty commands — thirteen read-only inventory/log queries,
+six sensitive long operations and one operate-risk reboot
+cancellation — plus catalogue format 2, policy versions 2/3,
+a signed long-operation channel, declarative checks with
+signed outbound events, and six additional helper operations
+behind the privileged helper. Section 4.9 is the hostile-matrix
+evidence for that widened surface: what a compromised server
+can and cannot do after phase 4, decided by named tests. It
+adds no surface: no new command, helper operation, capability,
+catalogue or policy field, endpoint, or reason code (the
+closed set stays at 57). Fake, fixture and injected-fault
+proof is not installed-system proof; installed-system rows
+(real systemd/SCM grants, live polkit, a real reboot, real
+PackageKit / Windows Update installation, the Windows race
+detector) are deferred to 4C.2, and final documentation to
+4C.3. The Windows race detector is likewise deferred to 4C.2:
+the race step runs the pinned Linux package list from
+`.github/workflows/ci.yml`, while fuzz seed corpora replay as
+ordinary tests on both platforms.
+
+| Family | Compromised server can / cannot | Deciding tests (new in #74, then cited suites) | Residual |
+|---|---|---|---|
+| F1 Capabilities, catalogue, policy | Job-key holder: propose jobs at pace, replay within anti-replay bounds; cannot invent or widen a command, downgrade sensitivity/risk, enlarge caps/timeouts/platforms, or make a catalogue-signed job verify (catalogue key never verifies jobs). Catalogue-key holder: declare or withhold commands only inside the compiled registry caps (catalogue may only tighten); cannot create schema, raise a cap, or substitute for policy or operator authorisation. Pipeline order is fixed: step-11 policy refusals beat step-12 schema refusals, and neither executes anything. | New: `TestValidateParametersArrayItemEnum` (array `items.enum` now enforced per item, no value echoed), `TestProcessListPipelineOrderPolicyBeforeSchema`. Cited: `TestProductionContractsExact` and the jobs pipeline suites. | The operator/job/catalogue/update roots remain single points of trust by design (section 4.4); withholding a newer catalogue is accepted (section 5). |
+| F2 Read-only inventory (13 commands) | Job-key holder can repeatedly trigger every read-only command local policy allows and read everything those commands return — this exfiltration is bounded arithmetically below. Cannot exceed item/byte/timeout caps, widen a schema, use cross-command cursors, refresh caches, elevate, or obtain a helper call. Catalogue-key holder cannot raise any cap above the compiled registry. | New: `TestReadOnlyExfiltrationBoundSustainedRefill`, `TestAptSnapshotEvidenceDebianGreatestAcrossArches` (Debian-greatest, not lexicographic, evidence pick), `FuzzParseOSRelease`, `FuzzParseUptimeBoot`, `FuzzNetworkParams`, `FuzzVolumesParams`, `FuzzResourcesParams`. Cited: the per-command suites and the pre-existing fuzz targets (`FuzzParseMountinfo`, `FuzzParseDebianStream`, `FuzzSoftwareParams`, and peers in `ci.yml`). | Read-only inventory is the intended exfiltration surface; the bound is the mitigation, not its removal. Live-data pagination caveat stands as documented per command. |
+| F3 Sensitive-data gates | Job-key holder cannot obtain any gated field without local policy cap plus field opt-in plus explicit request all holding; requesting a gated field without its opt-in refuses where the command pins refusal and never silently redacts. Catalogue-key holder cannot downgrade a command's sensitivity to smuggle a field past the cap. Withheld fields are not read from the source where the backend seam exposes that. | New canaries (fake source carries the token; withheld result and its serialisation carry no trace): `TestProcessListWithheldFieldsNeverLeakCanary`, `TestSessionIdentityWithheldNeverLeaksCanary`, `TestSoftwareInstallPathWithheldNeverLeaksCanary`, `TestMountPathWithheldNeverLeaksCanary`, `TestMACWithheldNeverLeaksCanary`. Cited: `TestProcessListOwnerAndCommandLineOptInRendering`, `TestSessionIdentitySuppressionAndFailure`, `TestSoftwareInventoryInstallPathRules`, `TestMACRendering`, and the volumes contract vectors. | Opted-in fields are fully exposed to any job the policy admits; the opt-in is the boundary. |
+| F4 Bounded logs | Job-key holder can query only policy-allowlisted sources, metadata-only by default; message text needs cap, source allowlist and opt-in together, and is then bounded and sanitised. No parameter value becomes a path, channel or query expression. Cannot invert or widen the window beyond the pinned bounds. | New: `FuzzParseEventXML` (Windows event parser). Cited: the `logsquery` suites (`FuzzParseSyslogLine`, `FuzzParseLogsParams`, parser and window tests). | Message text, when opted in, is readable by the server by design; canary discipline covers audit and errors, not the authorised result channel. |
+| F5 Checks and events | Catalogue-key holder can declare checks only from the closed type set, and default policy runs none; a flapping check coalesces inside the bounded signed queue. Job-key holder cannot forge, reorder or cross-machine-acknowledge events to delete queued records, and withholding acknowledgements saturates at pinned caps rather than growing without bound. | No new row in #74; cited: the `checks` suites and fuzz targets (`FuzzAckDecode`, `FuzzQueueDecode`, `FuzzStateDecode`) in `ci.yml`. | Check results are a declared, bounded polling oracle by design; the queue's pinned loss semantics under saturation stand. |
+| F6 Long operations and channel | Job-key holder can flood admissions (bounded by burst 1 per sensitive command, family locks and bounded state/queue files), withhold acknowledgements (admissions then block instead of outcomes being lost), or replay a captured job (recognised only on exact binding; nothing re-executes). Cannot cancel running service, termination or install operations. Crash after dispatch intention without proof terminates `outcome_unknown` and is never re-emitted. | New: `TestHelperPurgeOperationRecordsTerminalOnly` (30-day pruning removes only terminal records; at-boundary and non-terminal records retained). Cited: `TestPurgeAcknowledgedTerminalsOnly` and the operations crash-injection suites. | Withholding acknowledgements is a denial-of-service the design accepts and bounds (section 5). |
+| F7 Service control and reboot | Job-key holder cannot start, stop, restart or reboot anything without a single-use operator authorisation bound to the exact service/action, nor re-execute a recorded intention outside its window. Catalogue-key holder cannot widen allowlists or windows. The compiled denylist now also wins at helper refresh time (see F10). Reboot scheduling needs a maintenance window (start inclusive, end exclusive) and the helper re-checks before dispatch. | New: the start_service row of `TestHelperRefreshDenylistRefusesPersistedRecord`, `TestWindowsServiceDriverSnapshotConfigDeniedStillReturnsStatus`, `TestWindowsBackendConfigOpenDeniedKeepsStatus` (a missing query-config grant no longer loses the whole status snapshot, helper- and agent-side). Cited: `TestPolicyV3GettersAndWindows` (window start inside, end outside) and the service-control suites. | `service.restart` remains outside the denylist by documented asymmetry; `w32time` clock risk stands (see 4.7). Real polkit/SCM behaviour is 4C.2. |
+| F8 Process termination | Job-key holder cannot terminate a substituted, renamed, re-sessioned or PID-reused process: identity is re-read by the helper immediately before each signal, and a swap between checks is `process_identity_mismatch` with nothing signalled. Cannot force without the force binding, signal a group/tree, or touch critical/protected processes even when allowlisted. | New: the terminate_process row of `TestHelperRefreshDenylistRefusesPersistedRecord` (denylist wins at refresh, backend never invoked). Cited: `TestTerminatePreSignalRereadMismatchRefusesSignal` and `TestHelperTerminateIdentityMismatchCrossesWire`. | Same-second PID reuse with identical name/session remains indistinguishable (stated in 4.7); real-Linux start times currently refuse fail-closed. |
+| F9 Approved patch installation | Job-key holder cannot substitute, reorder, add or duplicate identifiers against the authorisation digest, choose a source/URL/script, exceed the policy list bound, install outside the window, or reboot outside the pinned policy. Catalogue-key holder gains no install authority. Per-item outcomes report only the item's own reboot flag; the driver batch aggregate (global flag folded with per-item flags) in turn folds into the operation-level reboot-pending decision without rewriting per-item labels. Unprovable evidence is `not_applicable`/`outcome_unknown`, never assumed success. | New: `TestUpdatesInstallAuthorisationBindsExactList` (reorder/substitute → `operator_authorisation_mismatch`; duplicate → `parameters_invalid` at the typed step), `TestLinuxInstalledEvidencePresentRule` (empty/unparseable evidence is not present), `TestUpdatesWindowsPerItemRebootOutcomeHonesty`, `TestUpdatesBackendBatchRebootFlagFoldsToPending` (batch flag folds into operation-level pending, per-item outcome stays `installed`), and `FuzzDecodeProbeStringArray` whose minimised crash seed is committed under `testdata/fuzz/FuzzDecodeProbeStringArray` (the decoder's array-length bound was off by the 4-byte header and panicked on truncated input; fixed with the fuzzer). Cited: the `updatesinstall` and helper updates suites. | A native mechanism can still hang to its bounded timeout and leave `outcome_unknown`; real PackageKit/Windows Update transactions are 4C.2. |
+| F10 Helper IPC | A fake or compromised agent gains nothing beyond the typed allowlist: the helper re-verifies authorisation binding, allowlists and replay state itself, refuses expired or mismatched presentations fail-closed, and now re-applies the compiled denylists at refresh before any backend contact. No network listener exists to attack; peer authentication and typed framing stand as pinned in phase 3. | New: `TestHelperRefreshDenylistRefusesPersistedRecord` (persisted denylisted start/terminate records terminalise `failed`/`helper_rejected` on refresh with zero backend invocations). Cited: `TestHelperRefreshAllowlistRecheckService`, `TestHelperTerminateRefreshAllowlistRecheck`, and the helper pipeline suites. | A compromised helper itself is out of promise for that machine (section 4.6); the denylist and allowlist bound what even a validly presented request can do. |
+| F11 Cross-cutting | No shell, interpreter or process-spawning path exists in the agent outside the pinned native seams under `agent/cmd/sealrun-smokeprovision` (test fixture only); hostile parameter strings are inert data or refusals. The module graph is unchanged (`go.mod`/`go.sum` untouched by #74; stdlib plus `gopkg.in/yaml.v3` only). Audit/refusal paths carry reason codes only, never parameter values. Rate limiting is a sustained token bucket, not a one-shot burst. | New fuzz targets (91 total in `ci.yml`, up from 83; 10 s per target, 30-minute job cap): `FuzzParseOSRelease`, `FuzzParseUptimeBoot`, `FuzzNetworkParams`, `FuzzVolumesParams`, `FuzzResourcesParams`, `FuzzParseAdmissionContext`, `FuzzDecodeProbeStringArray` (Linux), `FuzzParseEventXML`. Cited: `commands/noexec_test.go`, `cli/purity_test.go`, the audit-chain suites, and the pinned Linux race list in `ci.yml`. | Fakes and fixtures bound behaviour, not the installed machine: see the 4C.2 deferrals below. |
+
+Data-exposure bound (F2, `TestReadOnlyExfiltrationBoundSustainedRefill`).
+The limiter is a token bucket (`ratelimit.AllowBurst`): capacity
+`RateBurst`, one token refilled per `RateIntervalSeconds`, so the
+sustained ceiling per read-only command is
+`OutputCapBytes × (RateBurst + 3600/RateIntervalSeconds)` bytes
+per hour — for example `logs.query` 125 × 131072 = 16,384,000
+bytes/hour. Summed over the thirteen production read-only
+contracts at registry caps (a deliberately permissive policy
+that allows every read-only command), the per-command sustained
+sum is 99,827,712 bytes/hour (~95.2 MiB/hour). That sum is not
+achievable under any valid policy: the shared sliding-hour
+read-only cap (default and maximum 120 executions/hour, applied
+in jobs `admitRate`; `TestReadOnlyHourlyCapFromPolicy` pins the
+mechanism) tightens the ceiling to 20,185,088 bytes/hour
+(~19.25 MiB/hour), filling the 120 executions with the largest
+caps first. A stock default policy, which enables only the
+commands an administrator lists, exposes strictly less; raising
+exposure requires local policy changes and is exactly the local
+veto section 1 promises. The same arithmetic with all
+read-only commands allowed is the permissive-policy bound
+stated here; there is no policy setting that raises any cap,
+interval or burst above the compiled registry.
+
+Deferred, explicitly: installed-system proof (real service
+control under live polkit/SCM grants, real reboot, real patch
+installation, live D-Bus/systemd hosts, Windows race-detector
+execution) to 4C.2; the Windows race campaign likewise to 4C.2
+per the amended acceptance criteria, with seed corpora
+replaying on both platforms meanwhile. Documentation
+follow-ups to 4C.3: the software-deployment design's
+section 12/section 8b ordering notes and the `version_match`
+64 bound in [`docs/design/software-deployment.md`](design/software-deployment.md),
+and stale CLI help text. No Part 3 gap row was left without a
+deterministic seam: the F7 window boundaries are pinned at the
+policy function (`TestPolicyV3GettersAndWindows`), and the F8
+identity swap is pinned by the pre-signal re-read suite cited
+above, so neither needed a duplicate row.
+
+#### Running the hostile matrix
+
+Canonical commands (Go version from `go.mod`; race list copied
+from `ci.yml`, Linux only):
+
+```bash
+gofmt -l .
+go vet ./...
+CGO_ENABLED=0 go build ./...
+CGO_ENABLED=0 go test ./... -count=1
+go list -m all
+# one new fuzz target, sanity bound (CI runs 10s per target):
+CGO_ENABLED=0 go test -run '^$' -fuzz '^FuzzParseOSRelease$' -fuzztime=5s ./agent/internal/commands/systeminfo/
+# race: use the pinned package list in .github/workflows/ci.yml
+GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build ./...
+```
+
 
 ## 5. Accepted residual powers of a compromised server
 

@@ -287,3 +287,45 @@ func replaceStringOnce(s, old, new string) string {
 	}
 	return s
 }
+
+// TestUpdatesInstallAuthorisationBindsExactList proves the
+// operator authorisation digest binds the exact ordered
+// update_ids list: a reordered or substituted list fails
+// operator_authorisation_mismatch, and a duplicated id
+// fails the typed grammar at step 12 (parameters_invalid)
+// before any authorisation check. No row reaches the
+// admission re-collection hook or the next stage.
+func TestUpdatesInstallAuthorisationBindsExactList(t *testing.T) {
+	authorised := updatesParams(`"openssl","curl"`, "never")
+	cases := []struct {
+		name   string
+		params string
+		code   string
+	}{
+		{"reordered list", updatesParams(`"curl","openssl"`, "never"), rejection.CodeOperatorAuthorisationMismatch},
+		{"substituted id", updatesParams(`"openssl","wget"`, "never"), rejection.CodeOperatorAuthorisationMismatch},
+		{"duplicated id", updatesParams(`"openssl","openssl"`, "never"), rejection.CodeParametersInvalid},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			calls := 0
+			setup := setupUpdates(t, e, updatesPolicy(""), true, installableHook(&calls))
+			now := e.nowFn()
+			nonce := fmt.Sprintf("ui-bind-%d", i)
+			auth := longAuth(t, e, jobID(1), "updates.install", authorised, longTestAuthID, nonce, now.Add(-30*time.Second), now.Add(300*time.Second))
+			e.serveEnvelopes(t, longJob(t, e, jobID(1), "updates.install", tc.params, auth, 1))
+			pollOnceExpect(t, e)
+			if code := lastRejectionCode(t, e); code != tc.code {
+				t.Fatalf("code = %s, want %s (audit=%v)", code, tc.code, e.faudit.snapshot())
+			}
+			if calls != 0 {
+				t.Fatal("admission hook must not run for a list the authorisation does not bind")
+			}
+			if len(setup.next.jobs) != 0 {
+				t.Fatal("mutated list must not reach the next stage")
+			}
+			authUnconsumed(t, e, longTestAuthID, nonce)
+		})
+	}
+}

@@ -6,10 +6,11 @@
 // this driver opens the service per call with exactly the
 // rights that call needs and closes every handle.
 //
-// Read opens use SERVICE_QUERY_STATUS |
-// SERVICE_QUERY_CONFIG because QueryServiceConfig requires
-// the query-config right; a config read failure alone never
-// fails the snapshot. Control opens use exactly
+// Read opens use SERVICE_QUERY_STATUS for the status
+// read; the config read then opens a second handle with
+// SERVICE_QUERY_CONFIG only, best-effort, so a missing
+// query-config grant never loses the whole snapshot.
+// Control opens use exactly
 // SERVICE_START | SERVICE_QUERY_STATUS for start and
 // SERVICE_STOP | SERVICE_QUERY_STATUS for stop.
 package helper
@@ -71,7 +72,7 @@ func (d *windowsServiceDriver) Snapshot(_ context.Context, name string) serviceD
 		return serviceDriverSnapshot{State: "unknown", Err: true}
 	}
 	defer d.api.CloseHandle(manager)
-	service, code := d.api.OpenService(manager, name, scServiceQuery|scServiceQueryConfig)
+	service, code := d.api.OpenService(manager, name, scServiceQuery)
 	if code != 0 {
 		switch code {
 		case scErrNoService:
@@ -91,8 +92,15 @@ func (d *windowsServiceDriver) Snapshot(_ context.Context, name string) serviceD
 		return serviceDriverSnapshot{State: "unknown", Err: true}
 	}
 	snap := serviceDriverSnapshot{State: mapWindowsControlState(state, win32Exit)}
-	if startType, ccode := d.api.QueryConfigStartType(service); ccode == 0 && startType == scStartTypeDisabled {
-		snap.Disabled = true
+	// Close the config handle whenever one was returned,
+	// even alongside an error code.
+	if cfgService, ccode := d.api.OpenService(manager, name, scServiceQueryConfig); cfgService != 0 {
+		if ccode == 0 {
+			if startType, qcode := d.api.QueryConfigStartType(cfgService); qcode == 0 && startType == scStartTypeDisabled {
+				snap.Disabled = true
+			}
+		}
+		d.api.CloseHandle(cfgService)
 	}
 	return snap
 }

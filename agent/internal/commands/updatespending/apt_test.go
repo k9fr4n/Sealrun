@@ -519,3 +519,92 @@ func TestSuiteAndListFileGrammar(t *testing.T) {
 		}
 	}
 }
+
+func TestAptSnapshotEvidenceDebianGreatestAcrossArches(t *testing.T) {
+	plain := "/var/lib/apt/lists/plain_Packages"
+	src := &fakeLinuxSource{
+		statusContent: []byte(
+			"Package: mypkg\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1.9\n\n" +
+				"Package: mypkg\nStatus: install ok installed\nArchitecture: arm64\nVersion: 1.10\n\n"),
+		statusPresent:  true,
+		markerReadable: true,
+		files:          []listFile{{path: plain, mtime: testMtime, mtimeOK: true}},
+		fileContents: map[string][]byte{
+			plain: []byte("Package: mypkg\nVersion: 1.9\nArchitecture: amd64\n\nPackage: mypkg\nVersion: 1.11\nArchitecture: arm64\n\n"),
+		},
+	}
+	backend := &linuxBackend{source: src}
+	res, err := backend.List(context.Background(), context.Background(), requestOptions{wantInstalled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.installedVersions["mypkg"]; got != "1.10" {
+		t.Errorf("installed evidence version = %q, want Debian-greatest 1.10", got)
+	}
+	if got := res.candidateVersions["mypkg"]; got != "1.11" {
+		t.Errorf("candidate evidence version = %q, want Debian-greatest 1.11", got)
+	}
+}
+
+func TestEvidenceVersionGreaterTotalOrder(t *testing.T) {
+	pick := func(versions []string) string {
+		best := versions[0]
+		for _, v := range versions[1:] {
+			if evidenceVersionGreater(v, best) {
+				best = v
+			}
+		}
+		return best
+	}
+	cases := []struct {
+		name string
+		sets [][]string
+		want string
+	}{
+		{
+			name: "mixed valid and invalid picks Debian-greatest valid in any order",
+			sets: [][]string{
+				{"1.9", "1.10", "1.2:3"},
+				{"1.9", "1.2:3", "1.10"},
+				{"1.10", "1.9", "1.2:3"},
+				{"1.10", "1.2:3", "1.9"},
+				{"1.2:3", "1.9", "1.10"},
+				{"1.2:3", "1.10", "1.9"},
+			},
+			want: "1.10",
+		},
+		{
+			name: "Debian-equal distinct strings pick lexicographically greater in any order",
+			sets: [][]string{
+				{"1.0", "1.00"},
+				{"1.00", "1.0"},
+			},
+			want: "1.00",
+		},
+		{
+			name: "valid beats invalid even when invalid is lexicographically greater",
+			sets: [][]string{
+				{"2.0", "zzz"},
+				{"zzz", "2.0"},
+			},
+			want: "2.0",
+		},
+		{
+			name: "invalid-only picks lexicographically greater in any order",
+			sets: [][]string{
+				{"beta", "alpha"},
+				{"alpha", "beta"},
+			},
+			want: "beta",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, set := range tc.sets {
+				if got := pick(set); got != tc.want {
+					t.Errorf("pick(%v) = %q, want %q (order-independent)", set, got, tc.want)
+				}
+			}
+		})
+	}
+}

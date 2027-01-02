@@ -331,7 +331,7 @@ func (b *windowsBackend) listRecord(manager uintptr, entry enumEntry) record {
 		win32ExitCode:   entry.win32Exit,
 		winProcessID:    entry.processID,
 	}
-	service, errno := b.api.openService(manager, entry.name, serviceAccess)
+	service, errno := b.api.openService(manager, entry.name, serviceQueryStatus)
 	if service == 0 || errno != errorSuccess {
 		rec.startModeReason = degradeReason(errno)
 		if errno == 0 {
@@ -350,7 +350,20 @@ func (b *windowsBackend) listRecord(manager uintptr, entry enumEntry) record {
 	rec.win32ExitCode = status.win32ExitCode
 	rec.winProcessID = status.processID
 
-	startType, errno := b.configStartType(service, false)
+	// The config read uses its own query-config handle,
+	// best-effort: a missing grant degrades only the start
+	// mode, never the status fields read above.
+	cfgService, errno := b.api.openService(manager, entry.name, serviceQueryConfig)
+	// Close the config handle whenever one was returned,
+	// even alongside an error code.
+	if cfgService != 0 {
+		defer b.api.closeHandle(cfgService)
+	}
+	if cfgService == 0 || errno != errorSuccess {
+		rec.startModeReason = degradeReason(errno)
+		return rec
+	}
+	startType, errno := b.configStartType(cfgService, false)
 	if errno != errorSuccess {
 		rec.startModeReason = degradeReason(errno)
 		return rec
@@ -360,7 +373,7 @@ func (b *windowsBackend) listRecord(manager uintptr, entry enumEntry) record {
 	// Delayed-auto-start is read best-effort where available;
 	// the normalised start mode is automatic either way, so a
 	// failure here degrades nothing.
-	_, _ = b.configStartType(service, true)
+	_, _ = b.configStartType(cfgService, true)
 	return rec
 }
 
@@ -376,7 +389,7 @@ func (b *windowsBackend) Status(ctx context.Context, name string) (record, statu
 	}
 	defer b.api.closeHandle(manager)
 
-	service, errno := b.api.openService(manager, name, serviceAccess)
+	service, errno := b.api.openService(manager, name, serviceQueryStatus)
 	switch errno {
 	case errorServiceNotExist:
 		return record{}, statusNotFound, nil
@@ -407,13 +420,26 @@ func (b *windowsBackend) Status(ctx context.Context, name string) (record, statu
 		win32ExitCode:   status.win32ExitCode,
 		winProcessID:    status.processID,
 	}
-	startType, errno := b.configStartType(service, false)
-	if errno != errorSuccess {
-		rec.startModeReason = degradeReason(errno)
+	// The config read uses its own query-config handle,
+	// best-effort: a missing grant degrades only the start
+	// mode below, never the status already read.
+	cfgService, cfgErrno := b.api.openService(manager, name, serviceQueryConfig)
+	// Close the config handle whenever one was returned,
+	// even alongside an error code.
+	if cfgService != 0 {
+		defer b.api.closeHandle(cfgService)
+	}
+	if cfgService == 0 || cfgErrno != errorSuccess {
+		rec.startModeReason = degradeReason(cfgErrno)
 	} else {
-		rec.winStartType = startType
-		rec.winStartKnown = true
-		_, _ = b.configStartType(service, true)
+		startType, errno := b.configStartType(cfgService, false)
+		if errno != errorSuccess {
+			rec.startModeReason = degradeReason(errno)
+		} else {
+			rec.winStartType = startType
+			rec.winStartKnown = true
+			_, _ = b.configStartType(cfgService, true)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return record{}, statusFound, err

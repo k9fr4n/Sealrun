@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -360,5 +361,63 @@ func TestWithDefaults(t *testing.T) {
 	entry.Defaults = map[string]json.RawMessage{"limit": json.RawMessage(`"x"`)}
 	if _, err := NewContracts(entry); err == nil {
 		t.Error("ill-typed default accepted")
+	}
+}
+
+// TestReadOnlyExfiltrationBoundSustainedRefill pins the
+// worst-case read-only data volume a hostile job-signing
+// server can pull through the compiled contracts. The
+// limiter is a token bucket (agent/internal/ratelimit):
+// capacity RateBurst, one token refilled per
+// RateIntervalSeconds, so the sustained executions per
+// hour per command are burst + 3600/interval. The sums
+// below are over the production read-only contracts at
+// their registry output caps. The shared sliding-hour
+// read-only cap (policy default and maximum: 120
+// executions/hour across all read-only commands, applied
+// in jobs admitRate) tightens the total further; the
+// greedy fill caps-descending under that cap is the
+// achievable ceiling under the default policy.
+func TestReadOnlyExfiltrationBoundSustainedRefill(t *testing.T) {
+	contracts := ProductionContracts()
+	const sharedHourlyCap = 120
+	var (
+		total       int
+		readOnly    int
+		slotCaps    []int
+		logsPerHour int
+	)
+	for _, id := range contracts.IDs() {
+		c, ok := contracts.Lookup(id)
+		if !ok || c.Risk != RiskReadOnly {
+			continue
+		}
+		readOnly++
+		executions := c.RateBurst + 3600/c.RateIntervalSeconds
+		perHour := executions * c.OutputCapBytes
+		total += perHour
+		if id == LogsQueryCommandID {
+			logsPerHour = perHour
+		}
+		for range executions {
+			slotCaps = append(slotCaps, c.OutputCapBytes)
+		}
+	}
+	if readOnly != 13 {
+		t.Fatalf("read-only contracts = %d, want 13", readOnly)
+	}
+	if logsPerHour != 16384000 {
+		t.Errorf("logs.query sustained bound = %d, want 16384000 (125 x 131072)", logsPerHour)
+	}
+	if total != 99827712 {
+		t.Errorf("per-command sustained sum = %d, want 99827712", total)
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(slotCaps)))
+	shared := 0
+	for i := 0; i < sharedHourlyCap && i < len(slotCaps); i++ {
+		shared += slotCaps[i]
+	}
+	if shared != 20185088 {
+		t.Errorf("shared-hourly-cap bound = %d, want 20185088 (120 executions, largest caps first)", shared)
 	}
 }

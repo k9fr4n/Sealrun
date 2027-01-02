@@ -259,7 +259,7 @@ func decodeProbeStringArray(body []byte) ([]string, error) {
 		return nil, fmt.Errorf("probe: truncated array")
 	}
 	total := int(binary.LittleEndian.Uint32(body[0:4]))
-	if total < 0 || total > len(body) {
+	if total < 0 || total > len(body)-4 {
 		return nil, fmt.Errorf("probe: array exceeds body")
 	}
 	end := 4 + total

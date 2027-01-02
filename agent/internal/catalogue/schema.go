@@ -597,6 +597,9 @@ func checkValueConstraints(prop Property, value typedValue) error {
 			if err := checkValueConstraints(*prop.Items, typedValue{str: item}); err != nil {
 				return fmt.Errorf("array item: %v", err)
 			}
+			if prop.Items.Enum != nil && !enumContains(*prop.Items, typedValue{str: item}) {
+				return fmt.Errorf("array item is not in enum")
+			}
 		}
 	}
 	return nil

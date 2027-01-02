@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -487,5 +488,142 @@ func TestHelperOperationBindingMismatches(t *testing.T) {
 	resp = roundTripOperation(t, cfg, goodCancel)
 	if resp.Status != helperipc.StatusOK || resp.OperationState != "cancelled" {
 		t.Fatalf("matching cancel resp = %+v", resp)
+	}
+}
+
+func TestHelperRefreshDenylistRefusesPersistedRecord(t *testing.T) {
+	// The denylisted names are per-GOOS (the compiled lists
+	// judge by runtime.GOOS): pick a name denied on the host.
+	deniedService := "dbus"
+	deniedProcess := "systemd"
+	if runtime.GOOS == "windows" {
+		deniedService = "rpcss"
+		deniedProcess = "svchost.exe"
+	}
+	cases := []struct {
+		name       string
+		operation  string
+		command    string
+		params     string
+		deniedName string
+		wantDetail string
+		phase      string
+	}{
+		{
+			name:       "start_service denylisted service",
+			operation:  helperipc.OperationStartService,
+			command:    "service.start",
+			params:     `{"service_name":"` + deniedService + `"}`,
+			deniedName: deniedService,
+			wantDetail: "os_authorisation_denied",
+			phase:      "queued",
+		},
+		{
+			name:       "terminate_process denylisted process",
+			operation:  helperipc.OperationTerminateProcess,
+			command:    "process.terminate",
+			deniedName: deniedProcess,
+			wantDetail: "refused_critical",
+			phase:      "signalling",
+		},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			backend := func(_ context.Context, rec operationRecord) (operationBackendResult, error) {
+				calls++
+				return operationBackendResult{State: "running", Phase: tc.phase}, nil
+			}
+			// Build the server (not serving) with an allowlist
+			// that allows the denylisted name on either host
+			// platform: only the compiled denylist may refuse
+			// the refresh.
+			cfg, clock, _, _ := baseTestConfig(t)
+			writeAllowlistFile(t, cfg.AllowlistPath, fmt.Sprintf(
+				`{"version":1,"machine_id":%q,"allowed_operations":["start_service","terminate_process"],"allowed_services":["dbus","rpcss"],"allowed_processes":["systemd","svchost.exe"]}`,
+				testMachineID))
+			srv, err := NewServer(cfg)
+			if err != nil {
+				t.Fatalf("NewServer: %v", err)
+			}
+			t.Cleanup(func() { srv.Close() })
+			srv.operationBackend = backend
+			params := tc.params
+			if tc.operation == helperipc.OperationTerminateProcess {
+				params = termPipelineParams(clock, 4242, tc.deniedName, false)
+			}
+			now := clock.At()
+			rec := &operationRecord{
+				OperationID: opUUID(8000 + i), Operation: tc.operation,
+				CommandID: tc.command, JobID: testJobID, MachineID: testMachineID,
+				CatalogueVersion: testCatalogue, ParametersSHA256: strings.Repeat("a", 64),
+				Parameters: json.RawMessage(params),
+				ExecuteAt:  formatHelperSeconds(now), State: "admitted", Phase: tc.phase,
+				RegisteredAt: formatHelperSeconds(now), UpdatedAt: formatHelperSeconds(now),
+			}
+			if err := srv.opsStore.create(rec); err != nil {
+				t.Fatalf("seed record: %v", err)
+			}
+			base := baseEntry("test-peer", now)
+			actx := auditContext{requestID: opUUID(9000 + i), jobID: testJobID, operation: tc.operation, commandID: tc.command, catalogueVer: testCatalogue}
+			updated := srv.refreshOperation(base, actx, now, rec, now, now, 4242)
+			if calls != 0 {
+				t.Fatalf("backend invoked %d times on refresh, want 0 (denylist must win)", calls)
+			}
+			if updated.State != "failed" || !updated.terminal() {
+				t.Fatalf("updated = %+v, want terminal failed", updated)
+			}
+			if updated.Outcome == nil || updated.Outcome.ReasonCode == nil || *updated.Outcome.ReasonCode != rejection.CodeHelperRejected {
+				t.Fatalf("outcome = %+v, want helper_rejected", updated.Outcome)
+			}
+			if updated.Outcome.Detail == nil || *updated.Outcome.Detail != tc.wantDetail {
+				t.Fatalf("detail = %v, want %q", updated.Outcome.Detail, tc.wantDetail)
+			}
+			stored, found := srv.opsStore.lookup(rec.OperationID)
+			if !found || stored.State != "failed" {
+				t.Fatalf("stored = %+v found=%v, want persisted failed", stored, found)
+			}
+		})
+	}
+}
+
+func TestHelperPurgeOperationRecordsTerminalOnly(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	term := func(id, state string, termAt *string) *operationRecord {
+		return &operationRecord{
+			OperationID: id, Operation: helperipc.OperationStartService,
+			CommandID: "service.start", JobID: testJobID, MachineID: testMachineID,
+			CatalogueVersion: testCatalogue, ParametersSHA256: strings.Repeat("a", 64),
+			Parameters: json.RawMessage(`{"service_name":"svc1"}`),
+			ExecuteAt:  formatHelperSeconds(now), State: state, Phase: "queued",
+			RegisteredAt: formatHelperSeconds(now), UpdatedAt: formatHelperSeconds(now),
+			TerminalAt: termAt,
+		}
+	}
+	old := formatHelperSeconds(now.Add(-31 * 24 * time.Hour))
+	recent := formatHelperSeconds(now.Add(-29 * 24 * time.Hour))
+	boundary := formatHelperSeconds(now.Add(-30 * 24 * time.Hour))
+	records := []*operationRecord{
+		term(opUUID(8101), "succeeded", &old),
+		term(opUUID(8102), "failed", &recent),
+		term(opUUID(8103), "outcome_unknown", &boundary),
+		term(opUUID(8104), "running", &old),
+		term(opUUID(8105), "admitted", nil),
+	}
+	out := purgeOperationRecords(records, now)
+	kept := map[string]bool{}
+	for _, rec := range out {
+		kept[rec.OperationID] = true
+	}
+	if kept[opUUID(8101)] {
+		t.Error("terminal record past 30-day retention must be purged")
+	}
+	for _, id := range []string{opUUID(8102), opUUID(8103), opUUID(8104), opUUID(8105)} {
+		if !kept[id] {
+			t.Errorf("record %s must be retained (recent, at-boundary, non-terminal, or no terminal time)", id)
+		}
+	}
+	if len(out) != 4 {
+		t.Errorf("kept = %d records, want 4", len(out))
 	}
 }

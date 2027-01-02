@@ -44,6 +44,9 @@ type fakeSCM struct {
 	queryConfigFor  []uintptr
 	queryDelayedFor []uintptr
 	configCalls     int
+	configErrHandle uintptr
+	configOpenErr   uint32
+	denyConfigOpen  bool
 	onOpen          func(name string)
 }
 
@@ -85,6 +88,16 @@ func (f *fakeSCM) openService(manager uintptr, name string, access uint32) (uint
 	}
 	if svc.openErrno != 0 {
 		return 0, svc.openErrno
+	}
+	if f.denyConfigOpen && access&serviceQueryConfig != 0 {
+		return 0, errorAccessDeniedWin
+	}
+	if f.configOpenErr != 0 && access&serviceQueryConfig != 0 {
+		handle := f.configErrHandle
+		if handle == 0 {
+			handle = 9999
+		}
+		return handle, f.configOpenErr
 	}
 	return svc.handle, errorSuccess
 }
@@ -273,9 +286,12 @@ func TestWindowsBackendListAndMaskPurity(t *testing.T) {
 		t.Errorf("service access mask = %#x, want query-only %#x", serviceAccess, 0x0001|0x0004)
 	}
 	for _, call := range fake.openCalls {
-		if call.access != serviceAccess {
-			t.Errorf("open access = %#x, want query-only %#x", call.access, serviceAccess)
+		if call.access != serviceQueryStatus && call.access != serviceQueryConfig {
+			t.Errorf("open access = %#x, want status-only %#x or config-only %#x", call.access, serviceQueryStatus, serviceQueryConfig)
 		}
+	}
+	if len(fake.openCalls) != 2 || fake.openCalls[0].access != serviceQueryStatus || fake.openCalls[1].access != serviceQueryConfig {
+		t.Errorf("open calls = %+v, want status open then config open", fake.openCalls)
 	}
 	if fake.enumType != serviceWin32 || fake.enumState != serviceStateAll {
 		t.Errorf("enum args type=%#x state=%#x", fake.enumType, fake.enumState)
@@ -530,5 +546,55 @@ func TestWindowsConfigBufferCap(t *testing.T) {
 	data := execStatus(t, inv, `{"service_name":"Spooler"}`)
 	if data.Service.StartMode != "unknown" || !hasUnavailable(data, "service.start_mode", datacontract.ReasonSourceUnavailable) {
 		t.Errorf("oversized config = %+v %+v", data.Service, data.Unavailable)
+	}
+}
+
+func TestWindowsBackendConfigOpenDeniedKeepsStatus(t *testing.T) {
+	fake := spoolerFake()
+	fake.denyConfigOpen = true
+	backend := &windowsBackend{api: fake}
+	inv := newInventory("windows", backend, func() time.Time { return fixedTime })
+	data := execStatus(t, inv, `{"service_name":"Spooler"}`)
+	if data.Service == nil {
+		t.Fatalf("status denied wholesale by config mask: %+v", data)
+	}
+	if data.Service.State != "running" || data.Service.StartMode != "unknown" {
+		t.Errorf("service = %+v, want running with unknown start mode", data.Service)
+	}
+	if !hasUnavailable(data, "service.start_mode", datacontract.ReasonPermissionDenied) {
+		t.Errorf("unavailable = %+v, want service.start_mode permission_denied", data.Unavailable)
+	}
+	// List path must also still query status per service.
+	fake2 := spoolerFake()
+	fake2.denyConfigOpen = true
+	inv2 := newInventory("windows", &windowsBackend{api: fake2}, func() time.Time { return fixedTime })
+	list := execList(t, inv2, `{}`)
+	if len(list.Items) != 1 || list.Items[0].State != "running" || list.Items[0].StartMode != "unknown" {
+		t.Errorf("list = %+v, want running item with unknown start mode", list.Items)
+	}
+	if len(fake2.queryStatusFor) == 0 {
+		t.Error("status query never ran when config open is denied")
+	}
+}
+
+func TestWindowsBackendClosesConfigHandleOnOpenError(t *testing.T) {
+	fake := spoolerFake()
+	fake.configOpenErr = errorAccessDeniedWin
+	fake.configErrHandle = 9999
+	inv := newInventory("windows", &windowsBackend{api: fake}, func() time.Time { return fixedTime })
+	data := execStatus(t, inv, `{"service_name":"Spooler"}`)
+	if data.Service == nil || data.Service.State != "running" || data.Service.StartMode != "unknown" {
+		t.Fatalf("service = %+v unavailable=%+v, want running degraded start mode", data.Service, data.Unavailable)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	found := false
+	for _, h := range fake.closed {
+		if h == 9999 {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("config handle 9999 returned with an error was not closed: %v", fake.closed)
 	}
 }

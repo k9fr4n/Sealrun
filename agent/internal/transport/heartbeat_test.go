@@ -102,6 +102,7 @@ func TestHeartbeatPayloadGoldenFields(t *testing.T) {
 		"command.logs.query.v1",
 		"command.network.interfaces.v1",
 		"command.process.list.v1",
+		"command.process.terminate.v1",
 		"command.security.posture.v1",
 		"command.service.list.v1",
 		"command.service.restart.v1",

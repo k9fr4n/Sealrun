@@ -139,6 +139,43 @@ terminal and never retried automatically. Installed
 proofs under real polkit/SCM grants and across a real
 reboot are deferred to 4C.2.
 
+Process termination (issue #71) adds a capability whose
+central race is PID reuse. Identity binds PID, executable
+base name and start second (and the native session
+identifier when supplied), is re-read by the agent at
+admission, by the helper at dispatch, and by the helper
+again immediately before each mechanism; a changed start
+time before any signal proves the authorised instance gone
+and nothing else is signalled in its place. The honest
+residual is same-second reuse: a new process reusing the
+PID within the same second with the same name and session
+is indistinguishable by this identity, bounded by the
+exact-name allowlists and the 900-second authorisation
+window. A compromised server still cannot widen the schema,
+downgrade the risk, flip `force`, kill a critical or
+protected process (compiled lists agent- and helper-side,
+including kernel threads, `svchost.exe`, and both
+supervision chains under 64-step ancestry walks that fail
+closed), signal a group or tree (single positive PID only),
+or obtain owner, command-line, path or session data. Force
+needs three independent yeses and escalates once in the
+normal sequence (bounded crash-before-persist residual in
+[`docs/command-contracts.md`](command-contracts.md) excepted);
+without them, Windows windowless processes end
+`graceful_unavailable` with no silent escalation. Accepted
+residuals stated plainly: an allowlisted generic name
+exposes every instance of that name (including other
+users' instances when `session_id` is omitted);
+operation state stores only the lock-key hash, so no
+process name persists agent-side; and on real Linux the
+start time is currently unverifiable (no pure-stdlib
+tick-rate query), so every real Linux admission refuses
+identity verification and nothing is signalled — a
+fail-closed degradation, not a deferral. Installed proof
+(also other users' processes, Windows session/window
+behaviour, protected processes, `hidepid` hosts, real PID
+churn) is deferred to 4C.2.
+
 ## 5. Accepted residual powers of a compromised server
 
 These powers are **accepted and documented**, not denied. Reducing them is a design objective; pretending they do not exist would be false.

@@ -372,7 +372,7 @@ func clonePointer[T any](p *T) *T {
 var productionContracts = mustContracts(systemInfoContract(), serviceRestartContract(),
 	systemResourcesContract(), storageVolumesContract(), networkInterfacesContract(),
 	serviceListContract(), serviceStatusContract(), processListContract(), softwareInventoryContract(), updatesPendingContract(), securityPostureContract(), certificatesInventoryContract(), sessionListContract(), logsQueryContract(),
-	serviceStartContract(), serviceStopContract(), systemRebootContract(), rebootCancelContract())
+	serviceStartContract(), serviceStopContract(), systemRebootContract(), rebootCancelContract(), processTerminateContract())
 
 // ProductionContracts returns the commands compiled into the agent.
 func ProductionContracts() *Contracts { return productionContracts }
@@ -480,6 +480,45 @@ func systemRebootContract() Contract {
 		Defaults: map[string]json.RawMessage{
 			"delay_seconds": json.RawMessage(`300`),
 			"reason_code":   json.RawMessage(`"operator_request"`),
+		},
+	}
+}
+
+// processTerminateContract is the issue #71 production entry:
+// a sensitive, identity-bound long operation. session_id is
+// optional with NO default (omission is the no-session form;
+// an explicit null fails the schema subset), while force
+// defaults to false and is materialised before hashing.
+func processTerminateContract() Contract {
+	pidMinimum, pidMaximum := 2.0, 4194304.0
+	sessionMinimum, sessionMaximum := 0.0, 4294967295.0
+	nameMin, nameMax := 1, 256
+	startedMin, startedMax := 20, 20
+	return Contract{
+		ID:                  ProcessTerminateCommandID,
+		SchemaVersion:       1,
+		Risk:                RiskSensitive,
+		DataSensitivity:     SensitivitySensitiveData,
+		Platforms:           []string{"linux", "windows"},
+		HelperOperation:     "terminate_process",
+		TimeoutCapSeconds:   60,
+		OutputCapBytes:      16384,
+		RateIntervalSeconds: 30,
+		OperationFamily:     OperationFamilyProcessTerminate,
+		RateBurst:           1,
+		Parameters: Schema{
+			Type: "object",
+			Properties: map[string]Property{
+				"pid":          {Type: "integer", Minimum: &pidMinimum, Maximum: &pidMaximum},
+				"process_name": {Type: "string", MinLength: &nameMin, MaxLength: &nameMax},
+				"started_at":   {Type: "string", MinLength: &startedMin, MaxLength: &startedMax},
+				"session_id":   {Type: "integer", Minimum: &sessionMinimum, Maximum: &sessionMaximum},
+				"force":        {Type: "boolean"},
+			},
+			Required: []string{"pid", "process_name", "started_at"},
+		},
+		Defaults: map[string]json.RawMessage{
+			"force": json.RawMessage(`false`),
 		},
 	}
 }

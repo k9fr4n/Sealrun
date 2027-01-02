@@ -49,7 +49,9 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/catalogue"
 	"github.com/sealrun/sealrun-agent/agent/internal/cataloguesync"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands/processterminate"
 	"github.com/sealrun/sealrun-agent/agent/internal/config"
+	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
 	"github.com/sealrun/sealrun-agent/agent/internal/operations"
 	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
 	"github.com/sealrun/sealrun-agent/agent/internal/policy"
@@ -286,6 +288,14 @@ type Deps struct {
 	// (the executor re-enqueues the stored admission result
 	// idempotently). Nil keeps the merged behaviour.
 	OperationRedelivered func(ctx context.Context, jobID string) error
+	// ProcessIdentityCheck, when set, is the agent identity
+	// checker for process.terminate (issue #71): it runs
+	// after the long-operation gate and before authorisation
+	// reservation. Nil fails closed for process.terminate
+	// with process_identity_mismatch (the standalone path
+	// refuses operation_channel_unavailable at the gate
+	// before this hook is reached).
+	ProcessIdentityCheck func(params helperipc.TerminateParams) processterminate.Classification
 }
 
 // Poller polls GET /v1/jobs, verifies each batch sequentially in
@@ -329,6 +339,7 @@ type Poller struct {
 	readOnlyFresh        func() bool
 	operations           *operations.Manager
 	operationRedelivered func(ctx context.Context, jobID string) error
+	processIdentityCheck func(params helperipc.TerminateParams) processterminate.Classification
 
 	jitterRand io.Reader
 	// minInterval is the poll floor across all triggers
@@ -506,6 +517,7 @@ func NewPoller(deps Deps) (*Poller, error) {
 		readOnlyFresh:        deps.ReadOnlyFresh,
 		operations:           deps.Operations,
 		operationRedelivered: deps.OperationRedelivered,
+		processIdentityCheck: deps.ProcessIdentityCheck,
 	}
 	p.status.JobsRejected = map[string]uint64{}
 	p.status.SensitiveRefusals = map[string]uint64{}

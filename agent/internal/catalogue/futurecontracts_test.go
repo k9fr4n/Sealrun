@@ -23,12 +23,12 @@ type futureVectorRow struct {
 
 // TestFutureContractsVectors executes the operations-vectors
 // registry rows (issue #70: four rows are now production
-// entries, two remain future) and proves the two remaining
-// pinned entries validate as one set, stay out of the
-// production registry, the four production rows match the
-// production registry, and every invariant holds (burst 1
-// sensitive, burst 5 operate, the single reboot_cancel
-// helper exception with no family).
+// entries; issue #71: process.terminate joined them, one
+// remains future) and proves the remaining pinned entry
+// validates, stays out of the production registry, the five
+// production rows match the production registry, and every
+// invariant holds (burst 1 sensitive, burst 5 operate, the
+// single reboot_cancel helper exception with no family).
 func TestFutureContractsVectors(t *testing.T) {
 	raw, err := os.ReadFile("../../../spec/contracts/operations-vectors.json")
 	if err != nil {
@@ -44,8 +44,8 @@ func TestFutureContractsVectors(t *testing.T) {
 		t.Fatalf("registry rows = %d, want 6", len(file.Registry))
 	}
 	future := FutureContracts()
-	if len(future) != 2 {
-		t.Fatalf("FutureContracts = %d, want 2 (process.terminate, updates.install)", len(future))
+	if len(future) != 1 {
+		t.Fatalf("FutureContracts = %d, want 1 (updates.install)", len(future))
 	}
 	byID := map[string]Contract{}
 	for _, c := range future {
@@ -139,8 +139,8 @@ func TestContractBurstAndFamilyInvariants(t *testing.T) {
 	if _, err := NewContracts(c3); err == nil {
 		t.Fatal("reboot_cancel with a family must fail")
 	}
-	// Production invariants (issue #70): sensitive burst 1,
-	// non-sensitive burst 5; only the three long-operation
+	// Production invariants (issues #70/#71): sensitive burst
+	// 1, non-sensitive burst 5; only the four long-operation
 	// commands carry a family, reboot_cancel carries none.
 	for _, id := range ProductionContracts().IDs() {
 		contract, _ := ProductionContracts().Lookup(id)
@@ -152,6 +152,10 @@ func TestContractBurstAndFamilyInvariants(t *testing.T) {
 		case "system.reboot":
 			if contract.OperationFamily != OperationFamilySystemReboot {
 				t.Errorf("%s: family = %q, want system_reboot", id, contract.OperationFamily)
+			}
+		case "process.terminate":
+			if contract.OperationFamily != OperationFamilyProcessTerminate {
+				t.Errorf("%s: family = %q, want process_terminate", id, contract.OperationFamily)
 			}
 		default:
 			if contract.OperationFamily != "" {

@@ -52,9 +52,10 @@ func ProductionConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	opsBackend := newProductionOperationBackend(
+	opsBackend := newProductionOperationBackendWithTerminate(
 		newServiceControlBackend(&windowsServiceDriver{api: windowsSCMAPI{}}),
 		windowsShutdownInitiator{},
+		newTerminateBackend(newTerminateDriver()),
 	)
 	return &Config{
 		OperationBackend:          opsBackend.Backend,

@@ -33,6 +33,7 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/cataloguesync"
 	"github.com/sealrun/sealrun-agent/agent/internal/checks"
 	"github.com/sealrun/sealrun-agent/agent/internal/commands"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands/processterminate"
 	"github.com/sealrun/sealrun-agent/agent/internal/config"
 	"github.com/sealrun/sealrun-agent/agent/internal/helperclient"
 	"github.com/sealrun/sealrun-agent/agent/internal/identity"
@@ -1325,6 +1326,7 @@ func buildManagedLoop(deps transport.ServeDeps, pre *managedPreflight, register 
 		OperateNext:           opsExecutor,
 		Operations:            opsManager,
 		OperationRedelivered:  opsExecutor.EnsureAdmissionResultQueued,
+		ProcessIdentityCheck:  processterminate.NewChecker().Check,
 		RevocationRevoked:     revocationRevokedFn,
 		SensitiveFresh: func() bool {
 			st := activeRevStore.Load()

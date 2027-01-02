@@ -560,18 +560,34 @@ func operationLockKey(rec *operationRecord) string {
 	case helperipc.OperationInstallUpdates:
 		return "updates_install"
 	case helperipc.OperationTerminateProcess:
-		key := "process_terminate:"
-		if pid, ok := helperipc.OperationPID(rec.Parameters); ok {
-			key += fmt.Sprintf("%d", pid)
-		} else {
-			key += rec.OperationID
-		}
-		if start, ok := helperipc.OperationStartTime(rec.Parameters); ok && start != "" {
-			key += ":" + start
-		}
-		return key
+		// Issue #71: the full identity tuple key, exactly as
+		// the agent derives it. A record whose parameters do
+		// not strictly extract cannot exist (schema gate), so
+		// the tolerant key is only defence in depth.
+		return helperipc.TerminateLockKey(rec.Parameters)
 	}
 	return rec.OperationID
+}
+
+// peerPIDContextKey carries the authenticated agent peer PID
+// into backend invocations (issue #71 ancestry checks). The
+// peer verdict comes from Accept (SO_PEERCRED on Linux, pipe
+// client PID on Windows); a zero value means unknown and the
+// backend fails closed for terminate_process.
+type peerPIDContextKey struct{}
+
+func contextWithPeerPID(ctx context.Context, pid int64) context.Context {
+	return context.WithValue(ctx, peerPIDContextKey{}, pid)
+}
+
+func peerPIDFromContext(ctx context.Context) int64 {
+	if ctx == nil {
+		return 0
+	}
+	if pid, ok := ctx.Value(peerPIDContextKey{}).(int64); ok {
+		return pid
+	}
+	return 0
 }
 
 func (s *Server) operationConflict(candidate *operationRecord) bool {
@@ -745,6 +761,18 @@ func (s *Server) handleOperation(conn net.Conn, acc acceptedConn, frame []byte, 
 		serviceName, _ = helperipc.OperationServiceName(req.Parameters)
 		actx.serviceName = serviceName
 	}
+	// Issue #71: for terminate_process the validated process
+	// name rides the existing helper-audit target field,
+	// exactly as service_name does for restart_service.
+	terminateName := ""
+	var terminateParams helperipc.TerminateParams
+	if req.Operation == helperipc.OperationTerminateProcess {
+		if parsed, ok := helperipc.OperationTerminateParams(req.Parameters); ok {
+			terminateParams = parsed
+			terminateName = parsed.ProcessName
+			actx.serviceName = terminateName
+		}
+	}
 	if s.opsStore == nil || s.opsStore.Corrupt() {
 		s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
 		return
@@ -759,7 +787,7 @@ func (s *Server) handleOperation(conn net.Conn, acc acceptedConn, frame []byte, 
 	// Idempotent status re-presentation: lookup by
 	// operation_id before any temporal check (amendment F).
 	if rec, found := s.opsStore.lookup(req.OperationID); found {
-		s.handleRePresentation(conn, base, actx, started, req, rec, now, acceptAt)
+		s.handleRePresentation(conn, base, actx, started, req, rec, now, acceptAt, int64(acc.peer.PID))
 		return
 	}
 
@@ -772,7 +800,19 @@ func (s *Server) handleOperation(conn net.Conn, acc acceptedConn, frame []byte, 
 		s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
 		return
 	}
-	if s.allowlist == nil || !s.allowlist.AllowsOperation(req.Operation, serviceName, req.MachineID, req.CatalogueVersion) {
+	if req.Operation == helperipc.OperationTerminateProcess {
+		if s.allowlist == nil || !s.allowlist.AllowsTerminate(terminateName, terminateParams.Force, req.MachineID, req.CatalogueVersion) {
+			s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
+			return
+		}
+		// Compiled critical-process list, after the allowlist
+		// and before any backend contact; it wins over every
+		// allowlist (issue #71).
+		if helperipc.ProcessNameDenied(terminateName) {
+			s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
+			return
+		}
+	} else if s.allowlist == nil || !s.allowlist.AllowsOperation(req.Operation, serviceName, req.MachineID, req.CatalogueVersion) {
 		s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
 		return
 	}
@@ -934,6 +974,7 @@ func (s *Server) handleOperation(conn net.Conn, acc acceptedConn, frame []byte, 
 	}
 	ctx, cancel := context.WithDeadline(context.Background(), acceptAt.Add(maxOperationWindow))
 	defer cancel()
+	ctx = contextWithPeerPID(ctx, int64(acc.peer.PID))
 	backendResult, berr := s.operationBackend(ctx, *draft)
 	completedAt := s.nowFn()
 	if berr != nil || !operationStates[backendResult.State] {
@@ -1031,7 +1072,7 @@ func applyBackendResult(rec *operationRecord, result operationBackendResult, now
 // temporal re-check), window due-check for schedule_reboot,
 // backend refresh where a test backend exists, and the
 // recorded state with no re-execution.
-func (s *Server) handleRePresentation(conn net.Conn, base AuditEntry, actx auditContext, started time.Time, req *helperipc.OperationRequest, rec *operationRecord, now time.Time, acceptAt time.Time) {
+func (s *Server) handleRePresentation(conn net.Conn, base AuditEntry, actx auditContext, started time.Time, req *helperipc.OperationRequest, rec *operationRecord, now time.Time, acceptAt time.Time, peerPID int64) {
 	recomputed, _, derr := operatorauth.ParametersDigest(req.Parameters)
 	if derr != nil {
 		s.refuseOperation(conn, base, actx, started, rejection.CodeHelperRejected, req.RequestID)
@@ -1085,7 +1126,7 @@ func (s *Server) handleRePresentation(conn net.Conn, base AuditEntry, actx audit
 			s.muWindowConfirm(rec.OperationID, acceptAt, executeAt)
 		}
 	}
-	updated := s.refreshOperation(base, actx, started, rec, now, acceptAt)
+	updated := s.refreshOperation(base, actx, started, rec, now, acceptAt, peerPID)
 	auditID := newAuditEntryID()
 	s.respondOperation(conn, operationResponseForRecord(req.RequestID, updated, auditID, s.nowFn()), started)
 }
@@ -1118,6 +1159,16 @@ func (s *Server) recordAllowlistAllows(rec *operationRecord) bool {
 	if s.allowlist == nil {
 		return false
 	}
+	// Issue #71: terminate refreshes re-check operation,
+	// exact name and force permission — the new gates never
+	// repeat the #70 denylist-refresh gap for these fields.
+	if rec.Operation == helperipc.OperationTerminateProcess {
+		parsed, ok := helperipc.OperationTerminateParams(rec.Parameters)
+		if !ok {
+			return false
+		}
+		return s.allowlist.AllowsTerminate(parsed.ProcessName, parsed.Force, rec.MachineID, rec.CatalogueVersion)
+	}
 	serviceName := ""
 	if rec.Operation == helperipc.OperationStartService || rec.Operation == helperipc.OperationStopService {
 		serviceName, _ = helperipc.OperationServiceName(rec.Parameters)
@@ -1127,11 +1178,18 @@ func (s *Server) recordAllowlistAllows(rec *operationRecord) bool {
 
 // failRefreshAllowlist terminalises a refresh whose
 // execution-time allowlist re-check failed, through the same
-// persist+audit path as a backend transition.
+// persist+audit path as a backend transition. The detail is
+// per-operation: terminate_process records stay inside their
+// pinned 8-detail enumeration (refused_critical), while every
+// other operation keeps the merged os_authorisation_denied.
 func (s *Server) failRefreshAllowlist(base AuditEntry, actx auditContext, started time.Time, rec *operationRecord, now time.Time) *operationRecord {
+	detail := "os_authorisation_denied"
+	if rec.Operation == helperipc.OperationTerminateProcess {
+		detail = "refused_critical"
+	}
 	return s.persistBackendTransition(base, actx, started, rec, operationBackendResult{
 		State: "failed", Phase: "terminal",
-		ReasonCode: rejection.CodeHelperRejected, Detail: "os_authorisation_denied",
+		ReasonCode: rejection.CodeHelperRejected, Detail: detail,
 	}, now)
 }
 
@@ -1143,12 +1201,13 @@ func (s *Server) failRefreshAllowlist(base AuditEntry, actx auditContext, starte
 // invocation the allowlist is re-checked (M2); backend calls
 // run under an acceptAt-based deadline (M3), mirroring
 // registration.
-func (s *Server) refreshOperation(base AuditEntry, actx auditContext, started time.Time, rec *operationRecord, now time.Time, acceptAt time.Time) *operationRecord {
+func (s *Server) refreshOperation(base AuditEntry, actx auditContext, started time.Time, rec *operationRecord, now time.Time, acceptAt time.Time, peerPID int64) *operationRecord {
 	if rec.terminal() {
 		return rec
 	}
 	refreshCtx, cancel := context.WithDeadline(context.Background(), acceptAt.Add(maxOperationWindow))
 	defer cancel()
+	refreshCtx = contextWithPeerPID(refreshCtx, peerPID)
 	if rec.Operation == helperipc.OperationScheduleReboot && rec.State == StateScheduledHelper {
 		executeAt, ok := parseStrictSecondsHelper(rec.ExecuteAt)
 		if ok && !now.Before(executeAt) {

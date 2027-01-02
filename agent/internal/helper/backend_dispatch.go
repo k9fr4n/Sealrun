@@ -1,11 +1,12 @@
 // The production long-operation dispatcher (issue #70):
 // routes start_service/stop_service to the shared
 // service-control orchestration and schedule_reboot to
-// presentation-driven initiation. terminate_process and
-// install_updates stay unavailable (their owning issues
-// 4B.3/4B.4): the availability pre-check in handleOperation
-// refuses them exactly like a missing backend — audited
-// helper_rejected with no record created.
+// presentation-driven initiation. terminate_process routes
+// to the terminate backend (issue #71). install_updates
+// stays unavailable (its owning issue 4B.4): the
+// availability pre-check in handleOperation refuses it
+// exactly like a missing backend — audited helper_rejected
+// with no record created.
 package helper
 
 import (
@@ -33,20 +34,30 @@ type rebootInitiator interface {
 }
 
 type productionOperationBackend struct {
-	control *serviceControlBackend
-	reboot  rebootInitiator
+	control   *serviceControlBackend
+	reboot    rebootInitiator
+	terminate *terminateBackend
 }
 
 func newProductionOperationBackend(control *serviceControlBackend, reboot rebootInitiator) *productionOperationBackend {
 	return &productionOperationBackend{control: control, reboot: reboot}
 }
 
+func newProductionOperationBackendWithTerminate(control *serviceControlBackend, reboot rebootInitiator, terminate *terminateBackend) *productionOperationBackend {
+	return &productionOperationBackend{control: control, reboot: reboot, terminate: terminate}
+}
+
 // Available reports whether the production dispatcher serves
 // this operation today.
 func (d *productionOperationBackend) Available(operation string) bool {
+	if d == nil {
+		return false
+	}
 	switch operation {
 	case helperipc.OperationStartService, helperipc.OperationStopService, helperipc.OperationScheduleReboot:
-		return d != nil
+		return true
+	case helperipc.OperationTerminateProcess:
+		return d.terminate != nil
 	}
 	return false
 }
@@ -61,6 +72,11 @@ func (d *productionOperationBackend) Backend(ctx context.Context, rec operationR
 		return d.control.Invoke(ctx, rec)
 	case helperipc.OperationScheduleReboot:
 		return d.invokeReboot(ctx, rec)
+	case helperipc.OperationTerminateProcess:
+		if d.terminate == nil {
+			return operationBackendResult{}, fmt.Errorf("terminate backend unavailable")
+		}
+		return d.terminate.Invoke(ctx, rec)
 	default:
 		return operationBackendResult{}, fmt.Errorf("operation backend unavailable for %q", rec.Operation)
 	}

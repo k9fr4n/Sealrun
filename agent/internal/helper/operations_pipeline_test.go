@@ -36,7 +36,7 @@ func startOpsServer(t *testing.T, backend operationBackendFunc, allowOps []strin
 		quoted[i] = fmt.Sprintf("%q", op)
 	}
 	writeAllowlistFile(t, cfg.AllowlistPath, fmt.Sprintf(
-		`{"version":1,"machine_id":%q,"allowed_operations":[%s],"allowed_services":["svc1","svc2"]}`,
+		`{"version":1,"machine_id":%q,"allowed_operations":[%s],"allowed_services":["svc1","svc2"],"allowed_processes":["sshd"]}`,
 		testMachineID, strings.Join(quoted, ",")))
 	srv, err := NewServer(cfg)
 	if err != nil {
@@ -298,7 +298,7 @@ func TestHelperOperationLocksAndConcurrency(t *testing.T) {
 	// Concurrency cap: three more distinct-service terminations
 	// fill the 4 slots (svc1 + 3), the fifth is refused.
 	for i := 1; i <= 4; i++ {
-		p := fmt.Sprintf(`{"pid":%d}`, 100+i)
+		p := fmt.Sprintf(`{"pid":%d,"process_name":"sshd","started_at":"2026-01-01T00:00:00Z","force":false}`, 100+i)
 		e := opAuthEnvelope(t, clock, "process.terminate", p, opUUID(300+i), opUUID(400+i), fmt.Sprintf("cap-nonce-%d", i))
 		r := roundTripOperation(t, cfg, opRequest(clock, helperipc.OperationTerminateProcess, "process.terminate", opUUID(500+i), opUUID(400+i), p, e, clock.At(), nil, 10+i))
 		if i <= 3 && r.Status != helperipc.StatusOK {

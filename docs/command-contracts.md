@@ -9,7 +9,9 @@ The contracts every phase 4A command consumes. The binary implements
 `logs.query`, plus the phase-4B service-control and reboot
 commands `service.start`, `service.stop`, `system.reboot` and
 `system.reboot_cancel` (issue #70, documented at the end of
-this page); `system.reboot_cancel` is the single compiled
+this page), and the identity-bound `process.terminate`
+(issue #71, documented at the end of this page);
+`system.reboot_cancel` is the single compiled
 `operate` command. The
 [security posture](security-posture.md) command documents
 its per-platform evidence in its own page, as do the
@@ -50,8 +52,9 @@ and authorises nothing.
 | `service.stop` | 1 | `sensitive` | `operational` | `stop_service` | 120 s | 16 KiB | 60 s |
 | `system.reboot` | 1 | `sensitive` | `operational` | `schedule_reboot` | 30 s | 16 KiB | 60 s |
 | `system.reboot_cancel` | 1 | `operate` | `operational` | `cancel_reboot` | 30 s | 16 KiB | 10 s |
+| `process.terminate` | 1 | `sensitive` | `sensitive-data` | `terminate_process` | 60 s | 16 KiB | 30 s |
 
-All eighteen run on Linux and Windows. Dispatch of `service.restart` stays
+All nineteen run on Linux and Windows. Dispatch of `service.restart` stays
 additionally bounded by the helper IPC deadline. The registry is
 compiled in and immutable.
 
@@ -79,19 +82,19 @@ I): the pinned ID `system.reboot_cancel` is valid, no
 previously valid ID changes, and previously invalid underscore
 IDs become syntactically valid inert unknowns.
 
-Remaining pinned future 4B entries (not compiled in; timeouts are
-admission timeouts, never operation durations). The first four
-rows of the original 4B.1 table — `service.start`,
-`service.stop`, `system.reboot`, `system.reboot_cancel` — are
-compiled in the production registry above since issue #70:
+Remaining pinned future 4B entry (not compiled in; timeouts are
+admission timeouts, never operation durations). The first
+five rows of the original 4B.1 table — `service.start`,
+`service.stop`, `system.reboot`, `system.reboot_cancel` and
+`process.terminate` — are compiled in the production registry
+above since issues #70/#71:
 
 | `id` | schema | risk | data | platforms | helper | family | admission timeout | output cap | rate interval | burst |
 |---|---:|---|---|---|---|---|---:|---:|---:|---:|
-| `process.terminate` | 1 | `sensitive` | `sensitive-data` | linux, windows | `terminate_process` | `process_terminate` | 60 s | 16 KiB | 30 s | 1 |
 | `updates.install` | 1 | `sensitive` | `operational` | linux, windows | `install_updates` | `updates_install` | 120 s | 128 KiB | 3600 s | 1 |
 
-Until their owning issues compile them, a catalogue declaring
-one declares an unknown command: inert, refused
+Until its owning issue compiles it, a catalogue declaring
+it declares an unknown command: inert, refused
 `command_not_implemented`, and no `command.<id>.v1` capability
 is announced. The catalogue carries no operation, window,
 concurrency or execution field; one declaring such a field is
@@ -186,6 +189,7 @@ After the unchanged steps 0 to 10:
 | 20d | long-operation channel: server opt-in and queue/state reserve rule | `operation_channel_unavailable`, `job_state_invalid` (corrupt state) |
 | 20e | long-operation window and ceilings: reboot `execute_at` inside a window and within `reboot.max_delay_seconds`; updates start inside a window | `maintenance_window_closed`, `policy_sensitive_not_authorised` |
 | 20f | long-operation concurrency slot and family lock | `operation_conflict` |
+| 20g | `process.terminate` identity pre-check (after the gate, before reservation) | `process_identity_mismatch`, `policy_sensitive_not_authorised` |
 | 21 | reserve (atomic replay bundle) and dispatch | existing codes |
 | 22–24 | long operations: create the operation, persist intent, register with the helper, persist the admission result envelope | `job_state_invalid`, helper codes |
 
@@ -1987,3 +1991,325 @@ stored result with no second helper call; a second
 distinct cancel after success is
 `operation_not_cancellable`. The original reboot
 authorisation is consumed at admission and never refunded.
+
+## Phase 4B process termination (issue #71)
+
+`process.terminate` is a sensitive `process_terminate`
+operation (burst 1, 30-second refill, 60-second admission
+timeout, 16 KiB output ceiling). It is catalogue format 2
+only: a format 1 declaration is `catalogue_invalid`.
+Heartbeat capability `command.process.terminate.v1`
+announces compiled code and authorises nothing;
+`operations.v1` plus server opt-in still gate every long
+admission.
+
+### Parameters and identity
+
+Parameters are exactly `pid`, `process_name`, `started_at`,
+`force` and optionally `session_id`:
+
+- `pid`: required integer 2..4194304. PID 0 and 1 are
+  `parameters_invalid`; there is no negative (process-group)
+  form.
+- `process_name`: required string, 1..256 code points,
+  valid UTF-8, no `/` or `\`, no control character, not `.`
+  or `..`, no leading or trailing space. Comparison is
+  exact and bytewise with no case folding. Copy the name
+  from a fresh `process.list` row exactly: on Linux that is
+  the kernel `comm` truncated to 15 visible characters, and
+  the truncated form is the only form that can match there.
+- `started_at`: required string of exactly 20 characters,
+  RFC 3339 UTC at second precision ending in `Z`, year at
+  least 2000, at most 300 seconds in the future. A
+  `process.list` row with `started_at: null` cannot be
+  terminated through Sealrun at all; there is no null or
+  unknown-start form.
+- `session_id`: optional integer 0..4294967295. Omitting it
+  is the (only) no-session-constraint form; an explicit
+  `null` is `parameters_invalid` (the merged schema subset
+  rejects null property values). When supplied it must
+  equal the native session identifier re-read at action
+  time — a platform-native value whose meaning differs
+  between Linux (session leader PID) and Windows
+  (`ProcessIdToSessionId`); the two are not comparable
+  across platforms. `process.list` returns no session
+  identifier.
+- `force`: optional boolean, default `false`, materialised
+  before hashing, so omitting it and spelling `false` are
+  the same authorisation. `force: true` authorises one
+  forced escalation in the normal sequence after the
+  graceful attempt (subject only to the bounded
+  crash-before-persist residual below, which can add one
+  further forced invocation against the same re-verified
+  instance in the admitted-record 30-second window), never
+  skips it, and needs all three
+  independent yeses (operator
+  authorisation binding, agent policy
+  `process.allow_force`, helper `allow_force_terminate`).
+
+Unknown fields, duplicate keys, wrong types and
+out-of-range values are `parameters_invalid`. No other
+parameter exists: no signal choice, path, command line,
+owner, reason, ticket, delay or post-kill action.
+
+The identity tuple is (`pid`, `process_name`, `started_at`,
+and `session_id` when supplied). It holds exactly when a
+native re-read yields the same base name bytewise, a start
+time truncating to the same UTC second, and the same native
+session identifier when supplied. Truncation to the second
+is deliberate: a process that exits and whose PID is reused
+within the same second by a new process of the same name
+and session is indistinguishable by this identity; the
+allowlist, the operator authorisation and the helper
+re-read bound that residual risk. Identity is verified
+three times (agent at admission, helper at dispatch, helper
+again immediately before each mechanism); every verification
+is a hard gate, and a mismatch means nothing dies.
+
+**Linux start-time degradation, stated plainly.** The pure
+standard-library build has no sysconf-style tick-rate query,
+so merged `process.list` emits `started_at: null` on Linux
+for every process, and both identity readers degrade the
+same way: a real Linux `started_at` is always unverifiable
+here, every real Linux admission refuses with
+`process_identity_mismatch`, and nothing is signalled. The
+mechanics are proven against fake backends with injected
+tick rates; adopting a tick-rate source (for example
+`AT_CLKTCK` from `/proc/self/auxv`) together in
+`process.list` and both identity readers is future work, not
+part of this command. No rate is ever assumed.
+
+### Gating and refusal order
+
+Steps 0–11 are unchanged (catalogue format 2 consistency,
+`allowed_commands`, mode `operate`, `data.max_sensitivity:
+sensitive-data`). Policy versions 1 and 2 refuse this
+command through the empty defaults below. At step 12b,
+before any platform read: the shared grammar runs first
+(`parameters_invalid`), then exact `sensitive_processes`
+membership for `process_name` (bytewise; a name with a space
+or longer than 64 characters can never be allowlisted and
+always refuses `policy_sensitive_not_authorised`), then
+`process.allow_force` when `force` is true (same code).
+Steps 13–20b are unchanged. At step 20g — after the
+long-operation gate (channel, window (none), lock) and
+before authorisation reservation — the agent re-reads the
+identity natively and proves the target disjoint from the
+agent process and every agent ancestor (at most 64 steps):
+
+- mismatch, absent or unreadable identity:
+  `process_identity_mismatch`, authorisation unconsumed;
+- critical or protected target:
+  `policy_sensitive_not_authorised`, authorisation
+  unconsumed.
+
+A lock or channel refusal therefore always beats an
+identity refusal, and no refusal at 20g consumes the
+authorisation. The family lock is per identity tuple
+(`process_terminate:` plus PID, `started_at`,
+`process_name` and `session_id` when supplied, hashed): a
+second admission for the same tuple while non-terminal is
+`operation_conflict` with its authorisation unconsumed.
+No maintenance window is required (an empty window list
+never blocks termination — windows are not a kill control).
+
+Critical and protected processes are refused at admission
+and again in the helper, whatever any allowlist or
+authorisation says: PID 0/1; Sealrun's own processes (agent
+and its ancestors at admission; helper, agent peer and both
+ancestry chains in the helper; a cycle, unreadable link or
+overlong walk refuses); Linux kernel threads (PF_KTHREAD
+flag or parent PID 0 — the helper read set is
+`/proc/<pid>/stat` only, never a command-line probe) and
+the enumerated truncated Linux names `init`, `systemd`,
+`kthreadd`, `systemd-journal`, `systemd-udevd`,
+`systemd-logind`, `dbus-daemon` plus the prefixes
+`kworker/`, `ksoftirqd/`, `migration/`, `rcu_`, `watchdog/`,
+`kcompactd`, `khugepaged`; and the enumerated Windows names
+`System`, `Registry`, `smss.exe`, `csrss.exe`, `wininit.exe`,
+`winlogon.exe`, `services.exe`, `lsass.exe`, `svchost.exe`,
+`fontdrvhost.exe`, `Memory Compression`, `Secure System`.
+Comparison is bytewise. A generic service host such as
+`svchost.exe` is refused finally for this command: stop the
+service through `service.stop` instead. Listing a critical
+name in an allowlist is valid configuration that simply
+never takes effect for that name; do not list one.
+
+When `session_id` is omitted, ownership by another user
+does not by itself refuse the operation: terminating an
+allowlisted process owned by another user is by design,
+bounded by the exact-name allowlists (agent policy and
+helper `allowed_processes`) and the operator authorisation.
+Owner identity is never read, returned or audited. Warning:
+allowlisting a generic name (a language runtime, a shell
+interpreter, `sshd`) allowlists every instance of that name,
+including instances other users started, subject to identity
+and authorisation per instance. Allowlist only
+workload-specific names, and review `sensitive_processes`
+and `allowed_processes` together.
+
+### Admission, progress and terminal outcomes
+
+Admission returns the six-field operation envelope with
+state `running`, `execute_at` = admission time,
+`cancellable: false`. No PID, name, session or force value
+appears in the envelope. Progress phases are `queued`,
+`signalling`, `waiting_exit`, `forcing`, `terminal`, with
+`percent: null` always. The terminal `result` is the merged
+outcome object `{result, reason_code, detail}`; `detail` is
+exactly one of the following, with `reason_code` null on
+success:
+
+| detail | state | reason_code | meaning |
+|---|---|---|---|
+| `terminated_graceful` | `succeeded` | null | Graceful mechanism sent after identity re-verification; the instance then exited inside the graceful wait. |
+| `terminated_forced` | `succeeded` | null | Graceful failed or was unavailable, force authorised and allowed, one forced mechanism invoked in the normal sequence after identity re-verification (bounded crash-before-persist residual below excepted), instance exited inside the forced wait. |
+| `already_exited` | `succeeded` | null | After reservation the instance was already gone (or zombie) before any signal; nothing signalled. |
+| `identity_mismatch` | `failed` | `process_identity_mismatch` | Helper re-read before the first signal did not match; nothing died. |
+| `refused_critical` | `failed` | `helper_rejected` | Critical/protected check refused after reservation; nothing died. |
+| `graceful_unavailable` | `failed` | `execution_failed` | No graceful mechanism exists (Windows process without an applicable top-level window) and forced escalation was not authorised or not allowed; nothing died, no silent escalation. |
+| `timeout_still_running` | `failed` | `execution_timeout` (signal-permission sub-case: `execution_failed`) | Instance still running with matching identity after every authorised mechanism and wait. |
+| `outcome_unknown` | `outcome_unknown` | `execution_failed` | Crash/helper loss/state uncertainty after intention without proof; never re-executed. |
+
+Whether a forced mechanism was invoked is encoded by
+`detail` wherever provable on the wire (`terminated_forced`
+means one forced invocation happened in the presenting run;
+the bounded crash-before-persist residual below can add
+one further forced invocation against the same re-verified
+instance in the admitted-record window); for
+`timeout_still_running` and `outcome_unknown` the wire
+claims neither way, and the invocation count is asserted at
+the backend seam in tests. There is no `force_used` field.
+A refresh whose execution-time allowlist re-check fails
+(the helper allowlist was tightened after registration)
+terminalises `failed`/`helper_rejected` with detail
+`refused_critical` — the same pinned detail, no ninth
+detail — and the backend is never invoked for that refresh.
+Other operations keep their merged
+`os_authorisation_denied` detail on that path;
+`terminate_process` does not.
+
+Linux mechanics: identity from `/proc/<pid>/stat` only
+(comm between first `(` and last `)`, ppid, session field,
+PF_KTHREAD flag, state, starttime) plus `/proc/stat`
+`btime`, all under the tick-rate degradation above.
+Graceful is one SIGTERM to the single positive PID (never a
+group). The backend never blocks: the 20-second graceful
+wait and the 5-second forced wait are measured from the
+dispatch timestamps kept in memory and evaluated at each
+agent re-presentation (at the agent's ≥5-second cadence),
+so escalation and exit proof happen at the first
+presentation after the relevant wait expires — up to about
+5 seconds of granularity beyond the 20s/5s waits, with no
+finer poll in between. Exit is proven by absence, zombie
+state, or a changed start time (PID reuse). Forced (only
+when authorised and doubly allowed) re-reads identity,
+sends exactly one SIGKILL, then waits out the 5-second
+forced wait the same way. In that normal sequence no
+second signal of any kind follows; the only exception is
+the bounded crash-before-persist residual stated below.
+Permission failure on the signal after identity matched is
+`timeout_still_running` with `execution_failed` only when
+the process is then proven still running with matching
+identity; otherwise `outcome_unknown`.
+
+Windows mechanics: Toolhelp32 snapshot plus
+`GetProcessTimes` through a query-limited handle, plus
+`ProcessIdToSessionId` when `session_id` is supplied.
+Graceful posts WM_CLOSE to each top-level window of the PID
+(at most 64) and is applicable only when at least one such
+window exists in a reachable session; a process with no
+window, a service process, or an unreachable session window
+is `graceful_unavailable` with no silent escalation. Forced
+opens with exactly
+`PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE`,
+calls `TerminateProcess` once with exit code 1, and waits at
+most 5 seconds. Handles are closed on every path and never
+inherited; no privilege beyond the installed helper identity
+is ever enabled.
+
+PID reuse during the graceful wait is graceful success (the
+authorised instance is proven gone by the changed start,
+and the reused PID is never signalled), and the same rule
+holds before forced escalation: a changed start means the
+earned success stands and the forced mechanism is not
+invoked against the reused PID. The backend is invoked once
+per presentation and never blocks: registration verifies,
+re-verifies identity immediately before the graceful
+mechanism and sends it (`running`/`signalling`); the next
+presentation polls in `waiting_exit` and escalates once in
+the normal sequence after the 20-second wait;
+dispatch state is in memory by `operation_id`, and losing it
+after a persisted dispatch intention terminalises
+`outcome_unknown` without re-signalling. One bounded
+residual remains, stated plainly: a crash after the
+graceful call but before the `running`/`signalling` result
+is persisted leaves the record still `admitted`/`queued`
+with an empty dispatch map, indistinguishable from a
+genuine first sight. A re-presentation inside the bounded
+registration window (30 seconds) may therefore send one
+further graceful signal to the same verified instance —
+identity is still re-verified immediately before it —
+while a re-presentation past that window terminalises
+`outcome_unknown` without signalling. The same
+admitted-record window also covers the immediate Windows
+graceful-unavailable-to-force path, which goes straight to
+Force while the record is still `admitted`/`queued`: a
+crash after Force returns ok but before `running`/`forcing`
+persists leaves `admitted` with an empty map, so one
+further forced invocation against the same re-verified
+instance (allowlist and criticality re-checked) is possible
+only in that narrow crash-before-persist window. Persisted
+dispatch intentions never re-fire after map loss. The forced path never
+re-fires after map loss: a persisted `forcing` record ends
+`outcome_unknown` under the map-loss guard above. A process
+merely absent at recovery is never proof of success.
+Recovery follows the merged
+table exactly (no-intent `failed` with
+`operator_authorisation_expired`, intent without proof
+`outcome_unknown`); this family adds no recovery path.
+
+There is no cancellation for this family: a cancellation
+attempt refuses `operation_not_cancellable` for a known
+operation and `operation_not_found` for an unknown one.
+Children of a terminated process are the operating system's
+and the workload's concern; this command never signals a
+group or a tree.
+
+### Policy and helper configuration
+
+Agent policy v3 (graceful-only machine):
+
+```yaml
+version: 3
+mode: operate
+allowed_commands: [process.terminate]
+data:
+  max_sensitivity: sensitive-data
+sensitive_processes: [myworkload]
+process:
+  allow_force: false
+```
+
+Additionally allowing forced escalation sets
+`process.allow_force: true`. The helper allowlist carries
+the independent veto (`allowed_processes` exact names under
+the same grammar, `allow_force_terminate` boolean; absent
+fields default to empty/false):
+
+```json
+{"version":1,"machine_id":"<uuid>","allowed_operations":["terminate_process"],"allowed_services":[],"allowed_processes":["myworkload"],"allow_force_terminate":false}
+```
+
+Deployment order is helper binary first, then the new
+allowlist fields, then agent policy, so an older helper
+never silently accepts the new operation or fields. Both
+sides must say yes; either refusing is sufficient. Agent
+audit carries parameter names and the canonical digest
+only (never the PID, name, `started_at`, `session_id`,
+owner, command line or path); the helper audits the
+validated process name in its existing target field.
+Installed-system proof (real termination under the packaged
+unprivileged agent and installed helper identities, other
+users' processes, Windows session/window behaviour, PID
+reuse under real churn) is deferred to phase 4C.2.

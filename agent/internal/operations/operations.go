@@ -249,54 +249,22 @@ func IsReasonCode(code string) bool { return closedReasonCodes[code] }
 // LockKeyFor returns the raw family lock key for the given
 // effective parameters (issue #69): service_control per exact
 // service name, system_reboot and updates_install singletons,
-// process_terminate per PID plus the optional start-time
-// identity when the parameters carry one (the process issue
-// pins the exact identity; until then a bare PID is the key).
+// process_terminate per full identity tuple (issue #71: PID,
+// started_at, process_name and session_id when supplied,
+// read from the real parameter fields).
 func LockKeyFor(family string, params json.RawMessage) string {
 	switch family {
 	case FamilyServiceControl:
 		name, _ := helperipc.OperationServiceName(params)
 		return FamilyServiceControl + ":" + name
 	case FamilyProcessTerminate:
-		key := FamilyProcessTerminate + ":"
-		if pid, ok := helperipc.OperationPID(params); ok {
-			key += int64String(pid)
-		} else {
-			key += "?"
-		}
-		if start, ok := helperipc.OperationStartTime(params); ok && start != "" {
-			key += ":" + start
-		}
-		return key
+		return helperipc.TerminateLockKey(params)
 	case FamilySystemReboot:
 		return FamilySystemReboot
 	case FamilyUpdatesInstall:
 		return FamilyUpdatesInstall
 	}
 	return family
-}
-
-func int64String(v int64) string {
-	if v == 0 {
-		return "0"
-	}
-	neg := v < 0
-	var buf [20]byte
-	i := len(buf)
-	u := uint64(v)
-	if neg {
-		u = uint64(-v)
-	}
-	for u > 0 {
-		i--
-		buf[i] = byte('0' + u%10)
-		u /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }
 
 // LockKeySHA256 hashes a raw lock key (SHA-256 of the exact

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"pid\":42,\"process_name\":\"sshd\",\"started_at\":\"2026-12-30T08:15:00Z\",\"force\":false}")

@@ -83,6 +83,7 @@ var emittableReasonCodes = map[string]bool{
 	rejection.CodeUpdateInvalid:                   true,
 	rejection.CodeAuditChainInvalid:               true,
 	rejection.CodeMaintenanceWindowClosed:         true,
+	rejection.CodeProcessIdentityMismatch:         true,
 }
 
 // EmittableReasonCode reports whether code is a reason code a

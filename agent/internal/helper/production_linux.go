@@ -81,9 +81,10 @@ func ProductionConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	opsBackend := newProductionOperationBackend(
+	opsBackend := newProductionOperationBackendWithTerminate(
 		newServiceControlBackend(&linuxServiceDriver{newTransport: dialSystemBus}),
 		&linuxRebootInitiator{newTransport: dialSystemBus},
+		newTerminateBackend(newLinuxTerminateDriver()),
 	)
 	return &Config{
 		OperationBackend:          opsBackend.Backend,

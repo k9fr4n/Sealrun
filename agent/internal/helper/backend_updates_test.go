@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,7 +19,13 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/rejection"
 )
 
+// fakeUpdatesDriver is accessed concurrently by the
+// asynchronous driver goroutine and the test goroutine:
+// every field a driver method reads or writes is guarded
+// by mu, and tests read counters/slices only through the
+// locked accessors (issue #72 CI correction, race fix).
 type fakeUpdatesDriver struct {
+	mu            sync.Mutex
 	pendingBefore []updatesNativeItem
 	pendingAfter  []updatesNativeItem
 	collectOK     bool
@@ -37,32 +44,61 @@ type fakeUpdatesDriver struct {
 	batchItems   []updatesNativeItem
 }
 
+// installCount returns the number of InstallBatch calls.
+func (d *fakeUpdatesDriver) installCount() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.installCalls
+}
+
+// batchItemsSnapshot returns a copy of the last batch's items.
+func (d *fakeUpdatesDriver) batchItemsSnapshot() []updatesNativeItem {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]updatesNativeItem(nil), d.batchItems...)
+}
+
 func (d *fakeUpdatesDriver) Source() string { return "packagekit" }
 
 func (d *fakeUpdatesDriver) CollectPending(context.Context) ([]updatesNativeItem, bool) {
-	if d.onCollect != nil {
-		d.onCollect()
+	d.mu.Lock()
+	onCollect := d.onCollect
+	collectOK := d.collectOK
+	installed := d.installCalls > 0
+	pendingBefore := d.pendingBefore
+	pendingAfter := d.pendingAfter
+	d.mu.Unlock()
+	if onCollect != nil {
+		onCollect()
 	}
-	if !d.collectOK {
+	if !collectOK {
 		return nil, false
 	}
-	if d.installCalls > 0 {
-		return d.pendingAfter, true
+	if installed {
+		return pendingAfter, true
 	}
-	return d.pendingBefore, true
+	return pendingBefore, true
 }
 
 func (d *fakeUpdatesDriver) InstalledEvidence(context.Context, []updatesNativeItem) (map[string]updatesInstalledEvidence, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	return d.evidence, true
 }
 
 func (d *fakeUpdatesDriver) InstallBatch(_ context.Context, items []updatesNativeItem, _ func(string)) (map[string]string, bool, bool) {
+	d.mu.Lock()
 	d.installCalls++
 	d.batchItems = append([]updatesNativeItem(nil), items...)
-	if d.batchGate != nil {
-		<-d.batchGate
+	gate := d.batchGate
+	outcomes := d.batchOutcomes
+	reboot := d.batchReboot
+	ok := d.batchOK
+	d.mu.Unlock()
+	if gate != nil {
+		<-gate
 	}
-	return d.batchOutcomes, d.batchReboot, d.batchOK
+	return outcomes, reboot, ok
 }
 
 type updatesTestRig struct {
@@ -83,17 +119,12 @@ func newUpdatesRig(t *testing.T, driver updatesDriver, allow *Allowlist) *update
 
 func (r *updatesTestRig) draft(t *testing.T, ids []string, policy string, windowEnd time.Time) operationRecord {
 	t.Helper()
-	paramsRaw, _ := json.Marshal(map[string]any{
-		"update_ids": ids, "reboot_policy": policy, "max_duration_minutes": 240,
-	})
-	// Marshal of a map is key-sorted; rebuild in pinned
-	// order via the typed struct instead.
 	typed := struct {
 		UpdateIDs          []string `json:"update_ids"`
 		RebootPolicy       string   `json:"reboot_policy"`
 		MaxDurationMinutes int      `json:"max_duration_minutes"`
 	}{ids, policy, 240}
-	paramsRaw, _ = json.Marshal(typed)
+	paramsRaw, _ := json.Marshal(typed)
 	source := "packagekit"
 	windowText := windowEnd.Format(time.RFC3339)
 	boot := strings.Repeat("a", 64)
@@ -195,8 +226,8 @@ func TestUpdatesBackendHappyPath(t *testing.T) {
 	if got := outcomeOf(t, result, "openssl"); got != "installed" {
 		t.Fatalf("outcome = %s", got)
 	}
-	if driver.installCalls != 1 || len(driver.batchItems) != 1 {
-		t.Fatalf("install calls = %d items=%v", driver.installCalls, driver.batchItems)
+	if driver.installCount() != 1 || len(driver.batchItemsSnapshot()) != 1 {
+		t.Fatalf("install calls = %d items=%v", driver.installCount(), driver.batchItemsSnapshot())
 	}
 }
 
@@ -212,7 +243,7 @@ func TestUpdatesBackendCategoryForbiddenAtCollect(t *testing.T) {
 	if result.State != "failed" || result.ReasonCode != rejection.CodeHelperRejected {
 		t.Fatalf("result = %+v, want failed/helper_rejected", result)
 	}
-	if driver.installCalls != 0 {
+	if driver.installCount() != 0 {
 		t.Fatal("nothing may be installed on a forbidden category")
 	}
 }
@@ -253,8 +284,8 @@ func TestUpdatesBackendVanishedItemNotApplicable(t *testing.T) {
 	if got := outcomeOf(t, result, "curl"); got != "not_applicable" {
 		t.Fatalf("curl outcome = %s", got)
 	}
-	if len(driver.batchItems) != 1 || driver.batchItems[0].ID != "openssl" {
-		t.Fatalf("batch items = %+v, want openssl only", driver.batchItems)
+	if batched := driver.batchItemsSnapshot(); len(batched) != 1 || batched[0].ID != "openssl" {
+		t.Fatalf("batch items = %+v, want openssl only", batched)
 	}
 }
 
@@ -270,7 +301,7 @@ func TestUpdatesBackendEulaExcluded(t *testing.T) {
 	if got := outcomeOf(t, result, "openssl"); got != "eula_required" {
 		t.Fatalf("outcome = %s, want eula_required", got)
 	}
-	if driver.installCalls != 0 {
+	if driver.installCount() != 0 {
 		t.Fatal("EULA item must never reach the batch")
 	}
 }
@@ -283,7 +314,7 @@ func TestUpdatesBackendWindowClosedAtStart(t *testing.T) {
 	if result.State != "failed" || result.ReasonCode != rejection.CodeMaintenanceWindowClosed {
 		t.Fatalf("result = %+v, want failed/maintenance_window_closed", result)
 	}
-	if driver.installCalls != 0 {
+	if driver.installCount() != 0 {
 		t.Fatal("nothing may start outside the window")
 	}
 }
@@ -318,7 +349,7 @@ func TestUpdatesBackendRebootNeverPolicy(t *testing.T) {
 	if result.UpdatesRebootPending == nil || !*result.UpdatesRebootPending {
 		t.Fatalf("reboot_pending = %v, want true", result.UpdatesRebootPending)
 	}
-	if len(initiator.calls) != 0 {
+	if initiator.count() != 0 {
 		t.Fatal("never policy must not reboot")
 	}
 	if got := outcomeOf(t, result, "openssl"); got != "reboot_required" {
@@ -342,7 +373,7 @@ func TestUpdatesBackendRebootInWindowThenResume(t *testing.T) {
 	// First drive: installs, verifies, records intention,
 	// initiates — then the goroutine ends non-terminal.
 	deadline := time.Now().Add(5 * time.Second)
-	for len(initiator.calls) == 0 {
+	for initiator.count() == 0 {
 		if _, err := rig.backend.Invoke(context.Background(), rec); err != nil {
 			t.Fatal(err)
 		}
@@ -369,8 +400,8 @@ func TestUpdatesBackendRebootInWindowThenResume(t *testing.T) {
 	if got := outcomeOf(t, result, "openssl"); got != "installed" {
 		t.Fatalf("post-reboot outcome = %s, want installed", got)
 	}
-	if len(initiator.calls) != 1 {
-		t.Fatalf("initiator calls = %d, want exactly 1", len(initiator.calls))
+	if initiator.count() != 1 {
+		t.Fatalf("initiator calls = %d, want exactly 1", initiator.count())
 	}
 }
 
@@ -395,7 +426,7 @@ func TestUpdatesBackendPreBatchAllowlistRecheck(t *testing.T) {
 	if result.State != "failed" || result.ReasonCode != rejection.CodeHelperRejected {
 		t.Fatalf("result = %+v, want failed/helper_rejected", result)
 	}
-	if driver.installCalls != 0 {
+	if driver.installCount() != 0 {
 		t.Fatal("revoked category must stop the batch before InstallBatch")
 	}
 }
@@ -417,7 +448,7 @@ func TestUpdatesBackendRevokeMidInstallNoResurrection(t *testing.T) {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for driver.installCalls == 0 {
+	for driver.installCount() == 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("driver never reached the batch")
 		}
@@ -454,8 +485,8 @@ func TestUpdatesBackendRevokeMidInstallNoResurrection(t *testing.T) {
 		*after.Outcome.ReasonCode != rejection.CodeHelperRejected {
 		t.Fatalf("record after revoke = %+v found=%v, want the refresh failure preserved", after, found)
 	}
-	if driver.installCalls != 1 {
-		t.Fatalf("install calls = %d, want exactly the in-flight batch", driver.installCalls)
+	if driver.installCount() != 1 {
+		t.Fatalf("install calls = %d, want exactly the in-flight batch", driver.installCount())
 	}
 	if err := rig.store.update(after.clone()); err == nil {
 		t.Fatal("store.update on a terminal record must refuse")

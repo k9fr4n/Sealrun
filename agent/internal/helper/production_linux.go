@@ -81,7 +81,7 @@ func ProductionConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	updatesBackend := newUpdatesBackend(&linuxUpdatesDriver{newTransport: dialSystemBus})
+	updatesBackend := newUpdatesBackend(newNativeUpdatesDriver())
 	updatesBackend.reboot = &linuxRebootInitiator{newTransport: dialSystemBus}
 	opsBackend := newProductionOperationBackendWithUpdates(
 		newServiceControlBackend(&linuxServiceDriver{newTransport: dialSystemBus}),

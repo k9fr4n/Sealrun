@@ -15,7 +15,6 @@ import (
 
 type fakePKTransport struct {
 	mu           sync.Mutex
-	signals      []*dbusMessage
 	signalCh     chan *dbusMessage
 	calls        []string
 	callBodies   map[string][]byte

@@ -1,0 +1,492 @@
+{
+  "description": "Deployment key-set v1 conformance vectors (design only; TEST-ONLY keys).",
+  "test_keys": [
+    {
+      "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+      "name": "deployment-root",
+      "public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+      "seed_label": "sealrun-test-only-deployment-root-v1"
+    },
+    {
+      "keyid": "1c9c32e3c600a4d5ef3d57a43a91c840e5d1a5f5cca8778c649c9c3288ca956f",
+      "name": "deployment-signing",
+      "public_key_base64": "u3nqGue2Cg1ZxodsTMyjoGBUDQRd7Gj1nIGqNQa1UXo=",
+      "seed_label": "sealrun-test-only-deployment-signing-v1"
+    },
+    {
+      "keyid": "bad1f348d737f7d9dadffe98718eee7857b5d16a1fe2d7c8c2064afad9caf227",
+      "name": "deployment-signing-revoked",
+      "public_key_base64": "YckCnee24KfIQUoSq3w+6AhQdPh9thkx7Nfu/wfuDog=",
+      "seed_label": "sealrun-test-only-deployment-signing-revoked-v1"
+    },
+    {
+      "keyid": "ce157ca5edaa585730c6d2f3e87812c2acfdac41ab0f7bf3479c4c57f31988ca",
+      "name": "deployment-unknown",
+      "public_key_base64": "mi0DjnzJNJeQb8GxdA+ATn6SrnicOkfqM69txdVQObQ=",
+      "seed_label": "sealrun-test-only-deployment-unknown-v1"
+    }
+  ],
+  "vectors": [
+    {
+      "name": "valid_key_set",
+      "description": "Valid deployment key set signed by pinned root.",
+      "kind": "valid",
+      "expected": {
+        "outcome": "accept"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNS0wMVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Mywia2V5cyI6W3sia2V5X2lkIjoiMWM5YzMyZTNjNjAwYTRkNWVmM2Q1N2E0M2E5MWM4NDBlNWQxYTVmNWNjYTg3NzhjNjQ5YzljMzI4OGNhOTU2ZiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzFUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwicHVibGljX2tleSI6InUzbnFHdWUyQ2cxWnhvZHNUTXlqb0dCVURRUmQ3R2oxbklHcU5RYTFVWG89In0seyJrZXlfaWQiOiJiYWQxZjM0OGQ3MzdmN2Q5ZGFkZmZlOTg3MThlZWU3ODU3YjVkMTZhMWZlMmQ3YzhjMjA2NGFmYWQ5Y2FmMjI3Iiwibm90X2FmdGVyIjoiMjAyNy0xMi0zMVQwMDowMDowMFoiLCJub3RfYmVmb3JlIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJwdWJsaWNfa2V5IjoiWWNrQ25lZTI0S2ZJUVVvU3Ezdys2QWhRZFBoOXRoa3g3TmZ1L3dmdURvZz0ifV0sInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "4U0wvoXAEX7Pj9u7f+fq1MkneJPym4tYdBWXC5kC93pVw5tqEGz1xJme28DbYJTu1FQASqVkHlvFnloMWpyfAw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_keyset_rollback_pure",
+      "description": "Key-set version equals prior accepted version.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "keyset_rollback"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNS0wMVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Miwia2V5cyI6W3sia2V5X2lkIjoiMWM5YzMyZTNjNjAwYTRkNWVmM2Q1N2E0M2E5MWM4NDBlNWQxYTVmNWNjYTg3NzhjNjQ5YzljMzI4OGNhOTU2ZiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzFUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwicHVibGljX2tleSI6InUzbnFHdWUyQ2cxWnhvZHNUTXlqb0dCVURRUmQ3R2oxbklHcU5RYTFVWG89In0seyJrZXlfaWQiOiJiYWQxZjM0OGQ3MzdmN2Q5ZGFkZmZlOTg3MThlZWU3ODU3YjVkMTZhMWZlMmQ3YzhjMjA2NGFmYWQ5Y2FmMjI3Iiwibm90X2FmdGVyIjoiMjAyNy0xMi0zMVQwMDowMDowMFoiLCJub3RfYmVmb3JlIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJwdWJsaWNfa2V5IjoiWWNrQ25lZTI0S2ZJUVVvU3Ezdys2QWhRZFBoOXRoa3g3TmZ1L3dmdURvZz0ifV0sInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "s0VtJcWAXreztXKA+w4WQBf0b5jp9R0A6H1SOFaFp0w77N1ku7nNseta31eMwwnY8eATZ/ibar8cs/vsoESrDg=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_keyset_stale_pure",
+      "description": "Accepted key-set state older than 7 days.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "stale_keyset"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-20T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNS0wMVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Mywia2V5cyI6W3sia2V5X2lkIjoiMWM5YzMyZTNjNjAwYTRkNWVmM2Q1N2E0M2E5MWM4NDBlNWQxYTVmNWNjYTg3NzhjNjQ5YzljMzI4OGNhOTU2ZiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzFUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwicHVibGljX2tleSI6InUzbnFHdWUyQ2cxWnhvZHNUTXlqb0dCVURRUmQ3R2oxbklHcU5RYTFVWG89In0seyJrZXlfaWQiOiJiYWQxZjM0OGQ3MzdmN2Q5ZGFkZmZlOTg3MThlZWU3ODU3YjVkMTZhMWZlMmQ3YzhjMjA2NGFmYWQ5Y2FmMjI3Iiwibm90X2FmdGVyIjoiMjAyNy0xMi0zMVQwMDowMDowMFoiLCJub3RfYmVmb3JlIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJwdWJsaWNfa2V5IjoiWWNrQ25lZTI0S2ZJUVVvU3Ezdys2QWhRZFBoOXRoa3g3TmZ1L3dmdURvZz0ifV0sInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "4U0wvoXAEX7Pj9u7f+fq1MkneJPym4tYdBWXC5kC93pVw5tqEGz1xJme28DbYJTu1FQASqVkHlvFnloMWpyfAw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_keyset_not_root_signed_pure",
+      "description": "Key set signed by signing key.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "keyset_not_root_signed"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNS0wMVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Mywia2V5cyI6W3sia2V5X2lkIjoiMWM5YzMyZTNjNjAwYTRkNWVmM2Q1N2E0M2E5MWM4NDBlNWQxYTVmNWNjYTg3NzhjNjQ5YzljMzI4OGNhOTU2ZiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzFUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwicHVibGljX2tleSI6InUzbnFHdWUyQ2cxWnhvZHNUTXlqb0dCVURRUmQ3R2oxbklHcU5RYTFVWG89In0seyJrZXlfaWQiOiJiYWQxZjM0OGQ3MzdmN2Q5ZGFkZmZlOTg3MThlZWU3ODU3YjVkMTZhMWZlMmQ3YzhjMjA2NGFmYWQ5Y2FmMjI3Iiwibm90X2FmdGVyIjoiMjAyNy0xMi0zMVQwMDowMDowMFoiLCJub3RfYmVmb3JlIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJwdWJsaWNfa2V5IjoiWWNrQ25lZTI0S2ZJUVVvU3Ezdys2QWhRZFBoOXRoa3g3TmZ1L3dmdURvZz0ifV0sInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "1c9c32e3c600a4d5ef3d57a43a91c840e5d1a5f5cca8778c649c9c3288ca956f",
+            "sig": "C2z8MsBz/JSoVS6ieYQpKIrlvcO4m7FvH1NdKc35LaOPlCpbZQ8nNx2ZDfGjZ3/eDSmTwKla6cKzxJPXLIXtDg=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_keyset_bad_signature_pure",
+      "description": "Key-set signature does not verify under pinned root.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "keyset_bad_signature"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNS0wMVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Mywia2V5cyI6W3sia2V5X2lkIjoiMWM5YzMyZTNjNjAwYTRkNWVmM2Q1N2E0M2E5MWM4NDBlNWQxYTVmNWNjYTg3NzhjNjQ5YzljMzI4OGNhOTU2ZiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzFUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwicHVibGljX2tleSI6InUzbnFHdWUyQ2cxWnhvZHNUTXlqb0dCVURRUmQ3R2oxbklHcU5RYTFVWG89In0seyJrZXlfaWQiOiJiYWQxZjM0OGQ3MzdmN2Q5ZGFkZmZlOTg3MThlZWU3ODU3YjVkMTZhMWZlMmQ3YzhjMjA2NGFmYWQ5Y2FmMjI3Iiwibm90X2FmdGVyIjoiMjAyNy0xMi0zMVQwMDowMDowMFoiLCJub3RfYmVmb3JlIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJwdWJsaWNfa2V5IjoiWWNrQ25lZTI0S2ZJUVVvU3Ezdys2QWhRZFBoOXRoa3g3TmZ1L3dmdURvZz0ifV0sInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "Hk0wvoXAEX7Pj9u7f+fq1MkneJPym4tYdBWXC5kC93pVw5tqEGz1xJme28DbYJTu1FQASqVkHlvFnloMWpyfAw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "valid_key_set_idempotent_equal",
+      "description": "Equal version with byte-identical payload to the prior accepted hash is idempotent.",
+      "kind": "valid",
+      "expected": {
+        "outcome": "accept"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "1ed237d8dd89bdfb9d1d6c09599c3ff803060e89a72eb765b19045de76fc6da6",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNS0wMVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Miwia2V5cyI6W3sia2V5X2lkIjoiMWM5YzMyZTNjNjAwYTRkNWVmM2Q1N2E0M2E5MWM4NDBlNWQxYTVmNWNjYTg3NzhjNjQ5YzljMzI4OGNhOTU2ZiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzFUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwicHVibGljX2tleSI6InUzbnFHdWUyQ2cxWnhvZHNUTXlqb0dCVURRUmQ3R2oxbklHcU5RYTFVWG89In0seyJrZXlfaWQiOiJiYWQxZjM0OGQ3MzdmN2Q5ZGFkZmZlOTg3MThlZWU3ODU3YjVkMTZhMWZlMmQ3YzhjMjA2NGFmYWQ5Y2FmMjI3Iiwibm90X2FmdGVyIjoiMjAyNy0xMi0zMVQwMDowMDowMFoiLCJub3RfYmVmb3JlIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJwdWJsaWNfa2V5IjoiWWNrQ25lZTI0S2ZJUVVvU3Ezdys2QWhRZFBoOXRoa3g3TmZ1L3dmdURvZz0ifV0sInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "s0VtJcWAXreztXKA+w4WQBf0b5jp9R0A6H1SOFaFp0w77N1ku7nNseta31eMwwnY8eATZ/ibar8cs/vsoESrDg=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_keyset_invalid_pure",
+      "description": "Envelope carries two signatures.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "keyset_invalid"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNS0wMVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Mywia2V5cyI6W3sia2V5X2lkIjoiMWM5YzMyZTNjNjAwYTRkNWVmM2Q1N2E0M2E5MWM4NDBlNWQxYTVmNWNjYTg3NzhjNjQ5YzljMzI4OGNhOTU2ZiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzFUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwicHVibGljX2tleSI6InUzbnFHdWUyQ2cxWnhvZHNUTXlqb0dCVURRUmQ3R2oxbklHcU5RYTFVWG89In0seyJrZXlfaWQiOiJiYWQxZjM0OGQ3MzdmN2Q5ZGFkZmZlOTg3MThlZWU3ODU3YjVkMTZhMWZlMmQ3YzhjMjA2NGFmYWQ5Y2FmMjI3Iiwibm90X2FmdGVyIjoiMjAyNy0xMi0zMVQwMDowMDowMFoiLCJub3RfYmVmb3JlIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJwdWJsaWNfa2V5IjoiWWNrQ25lZTI0S2ZJUVVvU3Ezdys2QWhRZFBoOXRoa3g3TmZ1L3dmdURvZz0ifV0sInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "4U0wvoXAEX7Pj9u7f+fq1MkneJPym4tYdBWXC5kC93pVw5tqEGz1xJme28DbYJTu1FQASqVkHlvFnloMWpyfAw=="
+          },
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "4U0wvoXAEX7Pj9u7f+fq1MkneJPym4tYdBWXC5kC93pVw5tqEGz1xJme28DbYJTu1FQASqVkHlvFnloMWpyfAw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_keyset_unknown_field_pure",
+      "description": "Key-set payload has an unknown field.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "unknown_field"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNS0wMVQwMDowMDowMFoiLCJleHRyYV9maWVsZCI6IngiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Mywia2V5cyI6W3sia2V5X2lkIjoiMWM5YzMyZTNjNjAwYTRkNWVmM2Q1N2E0M2E5MWM4NDBlNWQxYTVmNWNjYTg3NzhjNjQ5YzljMzI4OGNhOTU2ZiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzFUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwicHVibGljX2tleSI6InUzbnFHdWUyQ2cxWnhvZHNUTXlqb0dCVURRUmQ3R2oxbklHcU5RYTFVWG89In0seyJrZXlfaWQiOiJiYWQxZjM0OGQ3MzdmN2Q5ZGFkZmZlOTg3MThlZWU3ODU3YjVkMTZhMWZlMmQ3YzhjMjA2NGFmYWQ5Y2FmMjI3Iiwibm90X2FmdGVyIjoiMjAyNy0xMi0zMVQwMDowMDowMFoiLCJub3RfYmVmb3JlIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJwdWJsaWNfa2V5IjoiWWNrQ25lZTI0S2ZJUVVvU3Ezdys2QWhRZFBoOXRoa3g3TmZ1L3dmdURvZz0ifV0sInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "hvQGxMuE8ZYpz0UuiNf717VTEUoeuKukazhy0NBRijZftKELIiU85r63d9OX3nzmAuFarhE9wkgfc54474QAAg=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_keyset_expiry_window_pure",
+      "description": "Key-set expires more than 180 days after issued.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "keyset_expiry_window"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNi0xNVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Mywia2V5cyI6W3sia2V5X2lkIjoiMWM5YzMyZTNjNjAwYTRkNWVmM2Q1N2E0M2E5MWM4NDBlNWQxYTVmNWNjYTg3NzhjNjQ5YzljMzI4OGNhOTU2ZiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzFUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwicHVibGljX2tleSI6InUzbnFHdWUyQ2cxWnhvZHNUTXlqb0dCVURRUmQ3R2oxbklHcU5RYTFVWG89In0seyJrZXlfaWQiOiJiYWQxZjM0OGQ3MzdmN2Q5ZGFkZmZlOTg3MThlZWU3ODU3YjVkMTZhMWZlMmQ3YzhjMjA2NGFmYWQ5Y2FmMjI3Iiwibm90X2FmdGVyIjoiMjAyNy0xMi0zMVQwMDowMDowMFoiLCJub3RfYmVmb3JlIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJwdWJsaWNfa2V5IjoiWWNrQ25lZTI0S2ZJUVVvU3Ezdys2QWhRZFBoOXRoa3g3TmZ1L3dmdURvZz0ifV0sInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "RgvkQgz86+DqqJynWxMim0CfOCuMZ5r2JbIANYUALo13xNWAE/detgevO43u3qjhocf9TxdEf4ObNGcsLp8oCw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_keyset_issued_in_future_pure",
+      "description": "Key-set issued_at more than 300s in the future.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "keyset_issued_in_future"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wMy0wMVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTMwVDEyOjEwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Mywia2V5cyI6W3sia2V5X2lkIjoiMWM5YzMyZTNjNjAwYTRkNWVmM2Q1N2E0M2E5MWM4NDBlNWQxYTVmNWNjYTg3NzhjNjQ5YzljMzI4OGNhOTU2ZiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzFUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwicHVibGljX2tleSI6InUzbnFHdWUyQ2cxWnhvZHNUTXlqb0dCVURRUmQ3R2oxbklHcU5RYTFVWG89In0seyJrZXlfaWQiOiJiYWQxZjM0OGQ3MzdmN2Q5ZGFkZmZlOTg3MThlZWU3ODU3YjVkMTZhMWZlMmQ3YzhjMjA2NGFmYWQ5Y2FmMjI3Iiwibm90X2FmdGVyIjoiMjAyNy0xMi0zMVQwMDowMDowMFoiLCJub3RfYmVmb3JlIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJwdWJsaWNfa2V5IjoiWWNrQ25lZTI0S2ZJUVVvU3Ezdys2QWhRZFBoOXRoa3g3TmZ1L3dmdURvZz0ifV0sInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "b1o/B2pYZirH1uCAwAXXmQ00UengHneYXCvLzuxVHA8y/8CjGJvcil8yAXAPNZ2mh+jJFTvFelXB05srtJ//CQ=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_protocol_version_pure",
+      "description": "Key-set protocol_version is not 1.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_protocol_version"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNS0wMVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Mywia2V5cyI6W3sia2V5X2lkIjoiMWM5YzMyZTNjNjAwYTRkNWVmM2Q1N2E0M2E5MWM4NDBlNWQxYTVmNWNjYTg3NzhjNjQ5YzljMzI4OGNhOTU2ZiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzFUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwicHVibGljX2tleSI6InUzbnFHdWUyQ2cxWnhvZHNUTXlqb0dCVURRUmQ3R2oxbklHcU5RYTFVWG89In0seyJrZXlfaWQiOiJiYWQxZjM0OGQ3MzdmN2Q5ZGFkZmZlOTg3MThlZWU3ODU3YjVkMTZhMWZlMmQ3YzhjMjA2NGFmYWQ5Y2FmMjI3Iiwibm90X2FmdGVyIjoiMjAyNy0xMi0zMVQwMDowMDowMFoiLCJub3RfYmVmb3JlIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJwdWJsaWNfa2V5IjoiWWNrQ25lZTI0S2ZJUVVvU3Ezdys2QWhRZFBoOXRoa3g3TmZ1L3dmdURvZz0ifV0sInByb3RvY29sX3ZlcnNpb24iOiIyIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "giBH+PHaaVr89E9/QQoORZvxixMWF8C2zG3V1or8FeTYU5OSQCQt81OQhxcYG8Rb+pt1sTNTru7v70cAD2q0Bw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_key_set_version_pure",
+      "description": "Key-set version zero.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_key_set_version"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNS0wMVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6MCwia2V5cyI6W3sia2V5X2lkIjoiMWM5YzMyZTNjNjAwYTRkNWVmM2Q1N2E0M2E5MWM4NDBlNWQxYTVmNWNjYTg3NzhjNjQ5YzljMzI4OGNhOTU2ZiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzFUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwicHVibGljX2tleSI6InUzbnFHdWUyQ2cxWnhvZHNUTXlqb0dCVURRUmQ3R2oxbklHcU5RYTFVWG89In0seyJrZXlfaWQiOiJiYWQxZjM0OGQ3MzdmN2Q5ZGFkZmZlOTg3MThlZWU3ODU3YjVkMTZhMWZlMmQ3YzhjMjA2NGFmYWQ5Y2FmMjI3Iiwibm90X2FmdGVyIjoiMjAyNy0xMi0zMVQwMDowMDowMFoiLCJub3RfYmVmb3JlIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJwdWJsaWNfa2V5IjoiWWNrQ25lZTI0S2ZJUVVvU3Ezdys2QWhRZFBoOXRoa3g3TmZ1L3dmdURvZz0ifV0sInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "oqHHLOmv4OqGb8ZaDPHmlnLjSjVQVdL+yboc0nvgbchHQDa59TgnJe5vqdVTnh155/O4bveJU+UxF4/W8dmhCw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_keys_pure",
+      "description": "Key-set keys array empty.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_keys"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNS0wMVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Mywia2V5cyI6W10sInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "TdR5M9zVxZKvso7YazxU4IE9ugDrAjI4vMqH5DDfWI+lG/TJ6zyrysRHVuqo2/po67WgVx1vNCk22su0tMElBQ=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_key_id_pure",
+      "description": "Key entry key_id is not hex.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_key_id"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNS0wMVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Mywia2V5cyI6W3sia2V5X2lkIjoienp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6eiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzFUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwicHVibGljX2tleSI6InUzbnFHdWUyQ2cxWnhvZHNUTXlqb0dCVURRUmQ3R2oxbklHcU5RYTFVWG89In0seyJrZXlfaWQiOiJiYWQxZjM0OGQ3MzdmN2Q5ZGFkZmZlOTg3MThlZWU3ODU3YjVkMTZhMWZlMmQ3YzhjMjA2NGFmYWQ5Y2FmMjI3Iiwibm90X2FmdGVyIjoiMjAyNy0xMi0zMVQwMDowMDowMFoiLCJub3RfYmVmb3JlIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJwdWJsaWNfa2V5IjoiWWNrQ25lZTI0S2ZJUVVvU3Ezdys2QWhRZFBoOXRoa3g3TmZ1L3dmdURvZz0ifV0sInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "MuWk5O2Eg38wvSKp7ZMChoaWyhVQRrB+Obg9srQi6i882WYh6LEXXRomfZ99vKMOKF6c4CzrwOrMd5MMsr0QAw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_public_key_pure",
+      "description": "Key entry public_key is not canonical 32-byte base64.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_public_key"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNS0wMVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Mywia2V5cyI6W3sia2V5X2lkIjoiMWM5YzMyZTNjNjAwYTRkNWVmM2Q1N2E0M2E5MWM4NDBlNWQxYTVmNWNjYTg3NzhjNjQ5YzljMzI4OGNhOTU2ZiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzFUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwicHVibGljX2tleSI6IkFCIn0seyJrZXlfaWQiOiJiYWQxZjM0OGQ3MzdmN2Q5ZGFkZmZlOTg3MThlZWU3ODU3YjVkMTZhMWZlMmQ3YzhjMjA2NGFmYWQ5Y2FmMjI3Iiwibm90X2FmdGVyIjoiMjAyNy0xMi0zMVQwMDowMDowMFoiLCJub3RfYmVmb3JlIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJwdWJsaWNfa2V5IjoiWWNrQ25lZTI0S2ZJUVVvU3Ezdys2QWhRZFBoOXRoa3g3TmZ1L3dmdURvZz0ifV0sInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "UA9mBc8sJz1IxNp3rdOaP6cP1rkykhycfQHMZToODitHrXIrfT32nHXGT3F3OkQMSrh+mz0AG5jBPmtwwcI/DQ=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_not_before_pure",
+      "description": "Key entry not_before is a date without time.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_not_before"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNS0wMVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Mywia2V5cyI6W3sia2V5X2lkIjoiMWM5YzMyZTNjNjAwYTRkNWVmM2Q1N2E0M2E5MWM4NDBlNWQxYTVmNWNjYTg3NzhjNjQ5YzljMzI4OGNhOTU2ZiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzFUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMDEtMDEiLCJwdWJsaWNfa2V5IjoidTNucUd1ZTJDZzFaeG9kc1RNeWpvR0JVRFFSZDdHajFuSUdxTlFhMVVYbz0ifSx7ImtleV9pZCI6ImJhZDFmMzQ4ZDczN2Y3ZDlkYWRmZmU5ODcxOGVlZTc4NTdiNWQxNmExZmUyZDdjOGMyMDY0YWZhZDljYWYyMjciLCJub3RfYWZ0ZXIiOiIyMDI3LTEyLTMxVDAwOjAwOjAwWiIsIm5vdF9iZWZvcmUiOiIyMDI2LTAxLTAxVDAwOjAwOjAwWiIsInB1YmxpY19rZXkiOiJZY2tDbmVlMjRLZklRVW9TcTN3KzZBaFFkUGg5dGhreDdOZnUvd2Z1RG9nPSJ9XSwicHJvdG9jb2xfdmVyc2lvbiI6IjEifQ==",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "JHIWpDyu0u9N+cDJ9GVJ0PJSfSR11A69WUcJdOCdzgP0fH/jJd35tTGupZP4FgkVQEQIT52wlz99w1oWX36nDA=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_not_after_pure",
+      "description": "Key entry not_after is a date without time.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_not_after"
+      },
+      "context": {
+        "key_set_accepted_at": "2026-12-29T12:00:00Z",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_key_set_payload_sha256": "7252b57bc498105f4884d69ba7181743d00376b2aec55cffe1c332810b0676ab",
+        "prior_key_set_version": 2
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wNS0wMVQwMDowMDowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImtleV9zZXRfdmVyc2lvbiI6Mywia2V5cyI6W3sia2V5X2lkIjoiMWM5YzMyZTNjNjAwYTRkNWVmM2Q1N2E0M2E5MWM4NDBlNWQxYTVmNWNjYTg3NzhjNjQ5YzljMzI4OGNhOTU2ZiIsIm5vdF9hZnRlciI6IjIwMjctMTItMzEiLCJub3RfYmVmb3JlIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJwdWJsaWNfa2V5IjoidTNucUd1ZTJDZzFaeG9kc1RNeWpvR0JVRFFSZDdHajFuSUdxTlFhMVVYbz0ifSx7ImtleV9pZCI6ImJhZDFmMzQ4ZDczN2Y3ZDlkYWRmZmU5ODcxOGVlZTc4NTdiNWQxNmExZmUyZDdjOGMyMDY0YWZhZDljYWYyMjciLCJub3RfYWZ0ZXIiOiIyMDI3LTEyLTMxVDAwOjAwOjAwWiIsIm5vdF9iZWZvcmUiOiIyMDI2LTAxLTAxVDAwOjAwOjAwWiIsInB1YmxpY19rZXkiOiJZY2tDbmVlMjRLZklRVW9TcTN3KzZBaFFkUGg5dGhreDdOZnUvd2Z1RG9nPSJ9XSwicHJvdG9jb2xfdmVyc2lvbiI6IjEifQ==",
+        "payloadType": "application/vnd.sealrun.deployment-key-set.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "hqqmmtIsvpTAsnnxBO4G5ZkoIESSuFxp/OoOguoSUv2u6ZwgT3E0miucCNzAf3dijX1HEvoPv9eHRUYSz1MTDw=="
+          }
+        ]
+      }
+    }
+  ]
+}

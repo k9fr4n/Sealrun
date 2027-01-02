@@ -719,6 +719,214 @@ delivery: it pauses delivery until opt-in is re-signalled. The queue,
 coalescence, reserve rule and undelivered-terminal marker are pinned
 in [`docs/long-operations.md`](../../docs/long-operations.md).
 
+## 8b. Software deployment (design only, issue #73)
+
+Software deployment is **specified here and implemented
+nowhere**. There is no endpoint for any artefact in this
+section, no capability announcing it, no accepted policy
+field, and no product parser in the agent: the test-only
+validator named below is the sole executable consumer. The
+normative detail (trust roots, publisher verification, source
+derivation, compiled profiles, detection semantics,
+anti-rollback state, audit) lives in
+[`docs/design/software-deployment.md`](../../docs/design/software-deployment.md);
+this section carries the grammars, caps and verification
+order, consistent with the merged DSSE contract of section 6.
+No JSON schema files are added for these payloads by this
+issue, `openapi.json` is unchanged, and no reason code is
+minted: the mapping of every rule below onto the closed
+57-code registry of section 10 — including the explicit
+phase-5 mint-or-map decisions — is the refusal-mapping table
+in that design document (section 16.2).
+
+All four payloads travel in the section 6 DSSE envelope:
+exactly one Ed25519 signature, canonical standard base64,
+`keyid` the lowercase hex SHA-256 of the raw 32-byte signer
+public key, signature over the PAE of the exact presented
+payload bytes. Every decoded payload is strict JSON: unknown
+fields, missing fields and duplicate keys are defects, and
+integers use the section 1 plain-integer syntax. Every
+payload in this section is at most **65536 bytes** decoded;
+an oversized payload is refused before any signature work on
+its contents beyond the envelope checks.
+
+### Deployment key set
+
+Payload type exactly
+`application/vnd.sealrun.deployment-key-set.v1+json`, signed
+only by the locally provisioned deployment root. Exactly
+five fields:
+
+| Field | Grammar and bounds |
+|---|---|
+| protocol_version | String, exactly "1". |
+| key_set_version | Integer at least 1; monotone: above the prior accepted version, or equal with a byte-identical decoded payload (SHA-256 compared) as an idempotent re-presentation; equal-but-different and lower are rollback. |
+| issued_at | RFC 3339 UTC, Z suffix, second precision. |
+| expires_at | RFC 3339 UTC, Z suffix, second precision; strictly after issued_at, at most 180 days after it. |
+| keys | Array of 1 to 4 entries, sorted ascending by key_id, no duplicates. |
+
+Each keys entry has exactly four fields: key_id (64
+lowercase hex, equal to the SHA-256 of the decoded raw
+public key), public_key (canonical base64 of exactly 32
+bytes), not_before and not_after (RFC 3339 UTC, Z, second
+precision; not_after strictly after not_before and at most
+not_before plus 2 calendar years). The named deviations from the section 5a
+trust-bundle shape — no role field, no status or
+retire_after (acceptance is stop-on-acceptance), at most 4
+keys instead of 2, no certificate form, idempotence compared
+over the decoded payload hash rather than the envelope hash,
+no active-key-window acceptance check, no removed-key
+resurrection registry, and a windowless pinned root anchor —
+are normative in the design document section 3.
+
+### Deployment revocation list
+
+Payload type exactly
+`application/vnd.sealrun.deployment-revocation.v1+json`,
+signed only by the deployment root. Exactly five fields:
+
+| Field | Grammar and bounds |
+|---|---|
+| protocol_version | String, exactly "1". |
+| list_version | Integer at least 1; monotone: above the prior accepted version, or equal with a byte-identical decoded payload (SHA-256 compared) as an idempotent re-presentation; equal-but-different and lower are rollback. |
+| issued_at | RFC 3339 UTC, Z suffix, second precision. |
+| next_update | RFC 3339 UTC, Z suffix, second precision; strictly after issued_at, at most 24 hours after it. |
+| entries | Array of at most 512 entries, sorted ascending by (kind, value), no duplicates. |
+
+Each entry has exactly four fields: kind (exactly
+signing_key or manifest), value (64 lowercase hex: a revoked
+key_id, or the hex SHA-256 of an exact manifest payload),
+reason (exactly key_compromise, superseded,
+cessation_of_operation, privilege_withdrawn or unspecified —
+the phase-3 enum) and revoked_at (RFC 3339 UTC, Z, second
+precision, at most issued_at plus 120 s). No entry may name
+the signer: a signing_key entry whose value is the root
+signer's own keyid is invalid.
+
+Freshness for both lists above is pinned identically at
+admission: the accepted-state age must not exceed 7 days,
+the key set expires_at must be strictly after now, and
+admission requires now at most next_update for the
+revocation list. No skew extends either freshness bound,
+and fetch time never counts as freshness. Acceptance-time
+issued_at skews mirror their phase-3 precedents exactly and
+never extend freshness: a key set issued_at more than 300 s
+in the future is invalid (trust-bundle precedent), and a
+revocation issued_at more than 120 s in the future is
+invalid (revocation ClockSkew precedent).
+
+### Package manifest
+
+Payload type exactly
+`application/vnd.sealrun.package-manifest.v1+json`, signed
+by a deployment signing key in the accepted key set.
+Exactly seventeen fields:
+
+| Field | Grammar and bounds |
+|---|---|
+| product_id | Identifier: ^[a-z0-9][a-z0-9._-]{1,63}$ |
+| publisher_id | Same identifier grammar. |
+| version_code | Integer 1 to 9223372036854775807. |
+| display_version | String, 1 to 128 printable characters, no control characters. |
+| platform | Exactly windows or linux. |
+| arch | Exactly amd64, arm64 or all. |
+| installer_type | Exactly msi, deb or rpm. |
+| artifact_sha256 | Exactly 64 lowercase hex characters. |
+| artifact_size | Integer 1 to 2147483648. |
+| source_id | Same identifier grammar; never a URL or path. |
+| silent_profile_id | Same identifier grammar. |
+| detection | Object with exactly the five fields below. |
+| uninstall_profile_id | Same identifier grammar, or null. |
+| min_agent_version | Three dot-separated decimal components, each 0 to 99999, no leading zeros except the component 0 itself. |
+| issued_at | RFC 3339 UTC, Z suffix, second precision. |
+| expires_at | RFC 3339 UTC, Z suffix, second precision; strictly after issued_at, at most 90 days after it. |
+| supersedes | Integer with the version_code bounds, or null; when non-null strictly below version_code. |
+
+The detection object has exactly five fields: an inventory
+source (exactly windows_registry, debian or rpm), a name (1
+to 256 printable characters), a publisher (1 to 256
+printable characters, or null), an architecture (exactly
+x86, x86_64 or arm64, or null) and a version match (the only
+defined value is exact_display_version). Coupling rules,
+the architecture mapping (manifest amd64 matches inventory
+x86_64, arm64 matches arm64, all matches null), the
+per-field relevance rule for partial detection, and the
+rpm and 32-bit x86 limits are normative in the design
+document sections 5.1 and 6.
+
+### Rollback rescue
+
+Payload type exactly
+`application/vnd.sealrun.rollback-rescue.v1+json`, signed
+only by the deployment root itself. Exactly nine fields:
+protocol_version (exactly "1"), product_id (section 5
+identifier grammar), from_version_code and to_version_code
+(integers with the version_code bounds, the target strictly
+below the source), manifest_sha256 (64 lowercase hex),
+machine_scope, issued_at and expires_at (RFC 3339 UTC, Z,
+second precision; expires_at strictly after issued_at and
+at most 24 hours after it), and nonce (canonical base64 of
+exactly 32 bytes). The scope is exactly a machine object
+(kind machine, one canonical UUIDv4 machine_id) or a list
+object (kind list, 1 to 256 distinct canonical UUIDv4
+machine_ids); a wildcard in any scope string is invalid.
+
+### Verification order
+
+Manifest verification, first failure wins, in this order:
+strict envelope decode; exact payload type; payload size
+cap; key-set verification (exact payload type, pinned-root
+keyid and signature, exact fields and grammars including
+the 180-day expiry window, version above the prior accepted
+version or equal with a byte-identical payload hash,
+issued_at at most now plus 300 s, expires_at strictly after
+now, accepted-age at most 7 days); signer keyid present in
+the accepted key set, with its key window covering the
+manifest issued_at; revocation-list verification
+(pinned-root keyid and signature, exact fields and grammars
+including the 24-hour next_update window, issued_at at most
+now plus 120 s, the 512-entry cap before entries, per-entry
+grammars including the revoked_at bound and the
+signer-self-entry ban, entry sorting and duplicates,
+version above the prior accepted version or equal with a
+byte-identical payload hash, now at most next_update,
+accepted-age at most 7 days); signer key not revoked;
+manifest payload SHA-256 not revoked; Ed25519 signature over
+the PAE; strict payload decode; exact 17-field set; field
+types, grammars and bounds; coupling (installer/platform,
+arch-all, supersedes below version, the 90-day expiry
+window, then the detection couplings); temporal validity
+against the local clock; min_agent_version against the
+acting agent version; platform and arch against this
+machine; anti-rollback against the recorded version_code.
+The key-set and revocation-list lists above state their own
+internal orders identically. Rescue verification is: strict
+envelope decode; exact payload type; size cap; pinned-root
+keyid and signature; strict decode and exact fields;
+grammars; target below source; the 24-hour expiry window
+and temporal validity; scope shape with wildcards refused;
+this machine in scope; nonce not previously consumed.
+
+### Vectors
+
+Conformance vectors for all four payloads live at
+`testdata/conformance/software-deployment-manifest-v1/`
+(manifests, key sets, revocations and rescues, each with
+deterministic TEST-ONLY keys whose seed labels are printed
+in the files and in section 14's discipline). They are
+executed by the test-only validator
+`TestSoftwareDeploymentManifestVectors` in
+`spec/protocol/software_deployment_test.go` (package
+`protocol_test`, standard library only, importing no agent
+package and shipping in no binary), which loads the four
+files strictly, runs the order above including the
+freshness and anti-rollback context carried per vector,
+compares outcome and first-failure rule exactly, and
+asserts the vectors README verdict table names exactly the
+vector set. No product parser exists; if execution ever
+required product code, that would be a scope violation of
+this issue, not a shortcut.
+
 ## 9. Common error body
 
 Error body (`schemas/error.json`), exactly:
@@ -955,6 +1163,10 @@ anyone — never trust them in a deployment):** each seed below is
 | unknown signer (TEST-ONLY) | `sealrun-test-only-unknown-key-v1` | `3e9e22a1d5651615c58753d06918c875ff9df69b5495cee55fb6a0beda6be2d0` |
 | operator authorisation (TEST-ONLY) | `sealrun-test-only-operator-key-v1` | `daaefd5304cda64a30427fbc7a536e8a29376c4a465c6c3e10268bd0fe636cc9` |
 | revoked operator authorisation (TEST-ONLY) | `sealrun-test-only-operator-revoked-key-v1` | `64eec625848ff5741616e1897b98a5ea42b880fc2ff17b676f142baf30ee314f` |
+| deployment root (TEST-ONLY, §8b) | `sealrun-test-only-deployment-root-v1` | `a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987` |
+| deployment signing (TEST-ONLY, §8b) | `sealrun-test-only-deployment-signing-v1` | `1c9c32e3c600a4d5ef3d57a43a91c840e5d1a5f5cca8778c649c9c3288ca956f` |
+| deployment signing revoked (TEST-ONLY, §8b) | `sealrun-test-only-deployment-signing-revoked-v1` | `bad1f348d737f7d9dadffe98718eee7857b5d16a1fe2d7c8c2064afad9caf227` |
+| deployment unknown signer (TEST-ONLY, §8b) | `sealrun-test-only-deployment-unknown-v1` | `ce157ca5edaa585730c6d2f3e87812c2acfdac41ab0f7bf3479c4c57f31988ca` |
 | enrolment CA cert (TEST-ONLY) | `sealrun-test-only-enrol-ca-v1` | CA certificate, DER SHA-256 `5d7b79d52a15daee8104cb44c055d6ac10fe96f585cd763a8b0b3ac050634b72` |
 
 Minimum coverage per family (all present):
@@ -1116,6 +1328,7 @@ spec/protocol/
   examples/
     enrol.md  heartbeat.md  catalogue.md  jobs.md  result.md  errors.md  revocations.md
   conformance_test.go        stdlib-only vector/schema harness (package protocol_test)
+  software_deployment_test.go  test-only §8b deployment validator (package protocol_test)
 ```
 
 No other files under `spec/protocol/`. `spec/catalogue/` is untouched.

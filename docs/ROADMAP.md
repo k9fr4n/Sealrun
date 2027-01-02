@@ -12,8 +12,9 @@
 > [0001](adr/0001-catalogue-authorisation-manifest.md),
 > [0002](adr/0002-separate-trust-roots.md),
 > [0003](adr/0003-privilege-model.md),
-> [0004](adr/0004-v0-1-scope.md) and
-> [0005](adr/0005-apache-2-0-licence.md).
+> [0004](adr/0004-v0-1-scope.md),
+> [0005](adr/0005-apache-2-0-licence.md) and
+> [0006](adr/0006-software-deployment-trust-model.md).
 > Vulnerability reporting: [SECURITY.md](../SECURITY.md).
 
 # 1. Project presentation
@@ -757,8 +758,18 @@ claims — with the live-system residuals it names, not beyond them.
 ## Phase 4 — RMM commands and extensibility
 
 **Status: in progress.** The capability and command contracts (#58,
-[command contracts](command-contracts.md)) are in place; no new
-command ships yet. The filed scope is issues #58–#76:
+[command contracts](command-contracts.md)) are in place, and the
+phase 4A commands plus the 4B.1–4B.4 controlled actions have
+shipped. Software deployment is **designed, not implemented**:
+the frozen design
+([software deployment design](design/software-deployment.md),
+[ADR 0006](adr/0006-software-deployment-trust-model.md)) adds no
+command, capability, policy field, helper operation or reason
+code, and implementation remains gated on the design's
+go/no-go criteria (native invocation and publisher
+verification proven per installer type, detection sufficiency
+— rpm is no-go in v1 — and the maintainer's written acceptance
+of the residual powers). The filed scope is issues #58–#76:
 
 - Phase 4a — inventory and monitoring commands (system resources,
   storage, network, services, processes, software, pending updates,

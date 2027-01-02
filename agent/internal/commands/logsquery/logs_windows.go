@@ -2,9 +2,11 @@ package logsquery
 
 import (
 	"context"
+	"encoding/binary"
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"github.com/sealrun/sealrun-agent/agent/internal/datacontract"
@@ -136,15 +138,28 @@ scan:
 // evtNextBatch pulls one bounded batch. endOfSet reports
 // ERROR_NO_MORE_ITEMS; a zero count with no error is a
 // wait slice that elapsed before any event was ready.
+//
+// EvtNext(ResultSet, NumberOfRecords, Events, Timeout,
+// Flags, Returned *DWORD) BOOL returns BOOL: the number
+// of events read is written through the sixth Returned
+// argument, not returned in the BOOL result. Omitting
+// that argument leaves EvtNext writing the count through
+// whatever value occupies the sixth-argument slot, which
+// crashed the process (0xc0000005) on a real Windows host.
 func evtNextBatch(queryHandle syscall.Handle, handles []uintptr) (int, error, bool) {
-	r1, _, callErr := procEvtNext.Call(
+	var returned uint32
+	_, _, callErr := procEvtNext.Call(
 		uintptr(queryHandle),
 		uintptr(len(handles)),
 		uintptr(unsafe.Pointer(&handles[0])),
 		nextWaitMillis,
 		0,
+		uintptr(unsafe.Pointer(&returned)),
 	)
-	count := int(r1)
+	count := int(returned)
+	if count > len(handles) {
+		count = len(handles)
+	}
 	if count > 0 {
 		return count, nil, false
 	}
@@ -161,39 +176,50 @@ func evtNextBatch(queryHandle syscall.Handle, handles []uintptr) (int, error, bo
 // renderEventXML renders one event as XML (system
 // properties path only; no message formatting happens
 // here). The second return reports success.
+//
+// EvtRender(Context, Event, Flags, BufferSize, Buffer,
+// BufferUsed *DWORD, PropertyCount *DWORD) BOOL takes
+// exactly seven arguments: the required size arrives
+// through BufferUsed on ERROR_INSUFFICIENT_BUFFER. An
+// eighth argument (or a BufferSize/Buffer pair in the
+// wrong slots) leaves the size in a variable the API
+// never writes, so every render silently failed and
+// every event was skipped on a real Windows host.
+//
+// EvtRender returns the XML as UTF-16LE (without a BOM
+// on a real Windows host). parseEventXML feeds its input
+// to encoding/xml, which only accepts UTF-8, so the
+// rendered bytes are converted to UTF-8 here; returning
+// the raw UTF-16LE bytes made every event unparseable
+// and silently dropped.
 func renderEventXML(eventHandle syscall.Handle) ([]byte, bool) {
 	var used uint32
-	var size uint32
 	r1, _, callErr := procEvtRender.Call(
 		0,
 		uintptr(eventHandle),
 		evtRenderEventXML,
 		0, 0,
 		uintptr(unsafe.Pointer(&used)),
-		0,
-		uintptr(unsafe.Pointer(&size)),
 	)
 	if r1 != 0 {
-		if size == 0 {
+		if used == 0 {
 			return nil, false
 		}
 	} else if callErr != errInsufficientBuffer && callErr != errMoreData {
 		return nil, false
 	}
-	if size == 0 {
+	if used == 0 {
 		return nil, false
 	}
-	buffer := make([]byte, size)
+	buffer := make([]byte, used)
 	used = 0
-	var bufferSize = size
 	r1, _, _ = procEvtRender.Call(
 		0,
 		uintptr(eventHandle),
 		evtRenderEventXML,
-		0, 0,
-		uintptr(unsafe.Pointer(&used)),
+		uintptr(len(buffer)),
 		uintptr(unsafe.Pointer(&buffer[0])),
-		uintptr(unsafe.Pointer(&bufferSize)),
+		uintptr(unsafe.Pointer(&used)),
 	)
 	if r1 == 0 {
 		return nil, false
@@ -201,20 +227,59 @@ func renderEventXML(eventHandle syscall.Handle) ([]byte, bool) {
 	if used > 0 && used <= uint32(len(buffer)) {
 		buffer = buffer[:used]
 	}
-	return buffer, true
+	converted, ok := utf16LEToUTF8(buffer)
+	if !ok {
+		return nil, false
+	}
+	return converted, true
+}
+
+// utf16LEToUTF8 decodes UTF-16LE bytes (with an optional
+// FF FE byte-order mark) into UTF-8. An odd byte count
+// cannot be UTF-16 and fails closed. The output is
+// bounded by the input length: the input is already
+// capped by the size reported by EvtRender, and each
+// UTF-16 code unit decodes to at most three UTF-8 bytes.
+// A trailing U+0000 terminator (the wide-string
+// terminator EvtRender includes, as in formatEventMessage's
+// UTF16ToString path) is dropped.
+func utf16LEToUTF8(data []byte) ([]byte, bool) {
+	if len(data)%2 != 0 {
+		return nil, false
+	}
+	if len(data) >= 2 && data[0] == 0xff && data[1] == 0xfe {
+		data = data[2:]
+	}
+	units := make([]uint16, len(data)/2)
+	for i := range units {
+		units[i] = binary.LittleEndian.Uint16(data[2*i:])
+	}
+	var builder strings.Builder
+	builder.Grow(len(data))
+	builder.WriteString(strings.TrimRight(string(utf16.Decode(units)), "\x00"))
+	return []byte(builder.String()), true
 }
 
 // formatEventMessage renders the message text of one
 // event. It runs only when messages are allowed.
+//
+// EvtFormatMessage(Context, Event, PublisherId,
+// LocaleId, Flags, BufferSize, Buffer, BufferUsed
+// *DWORD) DWORD takes exactly eight arguments: Flags
+// is the fifth, BufferSize the sixth (a value, in
+// characters) and BufferUsed the eighth. An extra
+// zero before Flags shifted the flag constant into
+// BufferSize (a one-character buffer) and formatted
+// with Flags=0 on a real Windows host.
 func formatEventMessage(eventHandle syscall.Handle) (string, bool) {
 	var size uint32
 	r1, _, callErr := procEvtFormatMessage.Call(
 		0,
 		uintptr(eventHandle),
 		0,
-		0, 0,
-		evtFormatMessageEvent,
 		0,
+		evtFormatMessageEvent,
+		0, 0,
 		uintptr(unsafe.Pointer(&size)),
 	)
 	if r1 == 0 && callErr != errInsufficientBuffer && callErr != errMoreData {
@@ -229,8 +294,9 @@ func formatEventMessage(eventHandle syscall.Handle) (string, bool) {
 		0,
 		uintptr(eventHandle),
 		0,
-		0, 0,
+		0,
 		evtFormatMessageEvent,
+		uintptr(bufferSize),
 		uintptr(unsafe.Pointer(&buffer[0])),
 		uintptr(unsafe.Pointer(&bufferSize)),
 	)

@@ -41,3 +41,30 @@ func TestWindowsNativeStoreSmoke(t *testing.T) {
 		api.freeContext(prev)
 	}
 }
+
+// TestWindowsOpenStoreReturnsHandle is the regression test
+// for the retPtr holder trick. openStore("MY") must return
+// a non-nil handle: pre-fix the CertOpenStore result was
+// written through a uintptr alias into a typed holder
+// field and read back as nil under this toolchain, so
+// openStore returned (nil, 0) and every store degraded to
+// source_unavailable; this test fails pre-fix at the nil
+// check. The MY store may legitimately be empty, so the
+// DER check is conditional on a certificate existing;
+// closing the store is exercised on every path.
+func TestWindowsOpenStoreReturnsHandle(t *testing.T) {
+	api := certNativeAPI{}
+	store, hr := api.openStore("MY")
+	if hr != 0 || store == nil {
+		t.Fatalf("openStore(MY) = (%p, %d), want non-nil handle and success", store, hr)
+	}
+	defer api.closeStore(store)
+	current := api.enumNext(store, nil)
+	if current != nil {
+		der := api.certDER(current)
+		api.freeContext(current)
+		if len(der) == 0 {
+			t.Fatal("certDER returned empty DER for an enumerated context")
+		}
+	}
+}

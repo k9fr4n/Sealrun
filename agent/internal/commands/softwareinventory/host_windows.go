@@ -23,7 +23,7 @@ var (
 )
 
 const (
-	hklm               = 0x80000000 // HKEY_LOCAL_MACHINE
+	hklm               = 0x80000002 // HKEY_LOCAL_MACHINE (0x80000000 is HKEY_CLASSES_ROOT)
 	uninstallKeyPath   = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`
 	errorMoreData      = 234
 	maxEnumNameChars   = 256

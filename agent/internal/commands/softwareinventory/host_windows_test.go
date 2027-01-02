@@ -42,3 +42,25 @@ func TestWindowsNativeViewOpens(t *testing.T) {
 		t.Skip("uninstall key unavailable in every view on this host")
 	}
 }
+
+// TestWindowsUninstallHiveOpens is the regression test for
+// the hklm constant: openUninstall must reach
+// HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall
+// under KEY_WOW64_64KEY and enumerate a first subkey name.
+// With the former value 0x80000000 (HKEY_CLASSES_ROOT, not
+// HKEY_LOCAL_MACHINE) that path does not exist under the
+// hive, the open fails, and this test fails instead of
+// skipping (unlike the view smoke above, which tolerates
+// an unavailable key).
+func TestWindowsUninstallHiveOpens(t *testing.T) {
+	api := windowsNativeAPI{}
+	handle, errno := api.openUninstall(keyWow64_64Key)
+	if errno != winSuccess || handle == 0 {
+		t.Fatalf("openUninstall(KEY_WOW64_64KEY) = (handle %#x, errno %d), want success", handle, errno)
+	}
+	defer api.closeHandle(handle)
+	name, enumErrno := api.enumSubKey(handle, 0)
+	if enumErrno != winSuccess || name == "" {
+		t.Fatalf("enumSubKey(0) = (%q, errno %d), want a subkey name", name, enumErrno)
+	}
+}

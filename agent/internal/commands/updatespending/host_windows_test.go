@@ -56,3 +56,38 @@ func TestWindowsNativeOfflineSearch(t *testing.T) {
 	_ = present
 	_ = readable
 }
+
+// TestWindowsHKLMRegistryRead is the regression test for
+// the hklm constant. regOpenRead must reach
+// HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion, present
+// on every stock Windows image (the pending-reboot marker
+// probes open their keys under the same hive). With the
+// former value 0x80000000 (HKEY_CLASSES_ROOT, not
+// HKEY_LOCAL_MACHINE) that path is absent under the hive
+// and the open fails, so this test fails pre-fix.
+func TestWindowsHKLMRegistryRead(t *testing.T) {
+	handle, errno := regOpenRead(`SOFTWARE\Microsoft\Windows\CurrentVersion`)
+	if errno != 0 || handle == nil {
+		t.Fatalf("regOpenRead(CurrentVersion) = (handle %p, errno %d), want success", handle, errno)
+	}
+	regClose(handle)
+}
+
+// TestWindowsAllocBSTRRoundTrip is the regression test for
+// the allocBSTR holder trick: the allocated BSTR must be
+// non-nil and must round-trip through bstrToString. Pre-fix
+// the SysAllocString result was written through a uintptr
+// alias into a typed holder field and read back as nil
+// under this toolchain, so allocBSTR returned nil (and the
+// WUA search criteria BSTR was nil); this test fails
+// pre-fix at the nil check.
+func TestWindowsAllocBSTRRoundTrip(t *testing.T) {
+	bstr := allocBSTR("SealrunProbe")
+	if bstr == nil {
+		t.Fatal("allocBSTR(SealrunProbe) = nil, want non-nil BSTR")
+	}
+	defer freeBSTR(bstr)
+	if got := bstrToString(bstr); got != "SealrunProbe" {
+		t.Fatalf("bstrToString(allocBSTR) = %q, want %q", got, "SealrunProbe")
+	}
+}

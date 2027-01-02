@@ -38,14 +38,13 @@ func hostBackend() Backend {
 
 type certNativeAPI struct{}
 
-type ptrHolder struct{ p unsafe.Pointer }
-
-func retPtr(ret uintptr) unsafe.Pointer {
-	h := ptrHolder{}
-	*(*uintptr)(unsafe.Pointer(&h.p)) = ret
-	return h.p
-}
-
+// Syscall handles returned as uintptr are turned into
+// unsafe.Pointer with unsafe.Add(nil, ret): a direct
+// unsafe.Pointer(ret) conversion is rejected by go vet
+// (unsafeptr), and writing the value through a uintptr
+// alias into a typed pointer variable (the former holder
+// trick) reads back as nil under this toolchain, which
+// made every store open fail with a nil handle.
 func (certNativeAPI) openStore(name string) (unsafe.Pointer, uint32) {
 	if procCertOpenStore.Find() != nil {
 		return nil, 1
@@ -61,7 +60,7 @@ func (certNativeAPI) openStore(name string) (unsafe.Pointer, uint32) {
 	if ret == 0 {
 		return nil, openFailureCode(callErr)
 	}
-	return retPtr(ret), 0
+	return unsafe.Add(nil, ret), 0
 }
 
 // errnoOf extracts the Windows error code a lazy-DLL
@@ -92,7 +91,7 @@ func (certNativeAPI) enumNext(store, prev unsafe.Pointer) unsafe.Pointer {
 	if ret == 0 {
 		return nil
 	}
-	return retPtr(ret)
+	return unsafe.Add(nil, ret)
 }
 
 type certContext struct {

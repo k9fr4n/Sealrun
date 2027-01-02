@@ -25,3 +25,26 @@ func TestWindowsStructLayouts(t *testing.T) {
 		t.Errorf("stride constant = %d, want 56", enumEntryStride)
 	}
 }
+
+// TestWindowsEnumServices exercises the production
+// EnumServicesStatusExW call against the real SCM. It is
+// Windows-only by file suffix (skipped on Linux) and runs in
+// the windows CI job. Regression: enumServices omitted the
+// InfoLevel (SC_ENUM_PROCESS_INFO) argument, so dwServiceType
+// landed in that slot and every call failed with
+// ERROR_INVALID_LEVEL (124).
+func TestWindowsEnumServices(t *testing.T) {
+	api := windowsSCMAPI{}
+	manager, errno := api.openManager(scManagerAccess)
+	if manager == 0 || errno != errorSuccess {
+		t.Fatalf("openManager(scManagerAccess) = (%#x, %d), want handle and ERROR_SUCCESS", manager, errno)
+	}
+	defer api.closeHandle(manager)
+	_, _, count, errno := api.enumServices(manager, serviceWin32, serviceStateAll)
+	if errno != errorSuccess {
+		t.Fatalf("enumServices errno = %d, want ERROR_SUCCESS (%d)", errno, errorSuccess)
+	}
+	if count == 0 {
+		t.Errorf("enumServices count = 0, want > 0")
+	}
+}

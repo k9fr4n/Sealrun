@@ -33,8 +33,8 @@ var (
 const (
 	clsctxInprocServer   = 1
 	coinitMultithreaded  = 0
-	hklm                 = 0x80000000
-	maxBSTRUnits         = 8192 // UTF-16 code units retained per string; a surrogate split at the cap decodes cosmetically as U+FFFD
+	hklm                 = 0x80000002 // HKEY_LOCAL_MACHINE (0x80000000 is HKEY_CLASSES_ROOT)
+	maxBSTRUnits         = 8192       // UTF-16 code units retained per string; a surrogate split at the cap decodes cosmetically as U+FFFD
 	maxCategories        = 64
 	errFileNotFound      = 2
 	regQueryValueSizeCap = 1 << 20
@@ -89,17 +89,19 @@ func (windowsNativeAPI) release(ptr unsafe.Pointer) {
 	}
 }
 
-type bstrHolder struct{ p *uint16 }
-
 func allocBSTR(s string) *uint16 {
 	units, err := syscall.UTF16FromString(s)
 	if err != nil || len(units) == 0 {
 		return nil
 	}
 	ret, _, _ := procSysAllocString.Call(uintptr(unsafe.Pointer(&units[0])))
-	holder := bstrHolder{}
-	*(*uintptr)(unsafe.Pointer(&holder.p)) = ret
-	return holder.p
+	if ret == 0 {
+		return nil
+	}
+	// unsafe.Add form: see certificatesinventory for why
+	// the direct conversion and the former holder trick
+	// are both unusable here (vet / nil read-back).
+	return (*uint16)(unsafe.Add(nil, ret))
 }
 
 func freeBSTR(b *uint16) {

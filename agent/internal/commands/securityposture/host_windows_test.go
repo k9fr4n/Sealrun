@@ -161,3 +161,26 @@ func TestWindowsNativeEvidenceSmoke(t *testing.T) {
 
 	_, _ = src.rebootChecks()
 }
+
+// TestWindowsHKLMRegistryRead is the regression test for
+// the hklm constant. regOpenRead must reach
+// HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion, present
+// on every stock Windows image, and the
+// valuePresentNonEmpty helper must find its ProgramFilesDir
+// value there. With the former value 0x80000000
+// (HKEY_CLASSES_ROOT, not HKEY_LOCAL_MACHINE) that path is
+// absent under the hive, the open fails with
+// file-not-found, and both assertions fail post-fix-pass /
+// pre-fix-fail (pre-fix the collectors degraded to
+// source_unavailable instead of failing loudly).
+func TestWindowsHKLMRegistryRead(t *testing.T) {
+	handle, errno := regOpenRead(`SOFTWARE\Microsoft\Windows\CurrentVersion`)
+	if errno != 0 || handle == nil {
+		t.Fatalf("regOpenRead(CurrentVersion) = (handle %p, errno %d), want success", handle, errno)
+	}
+	regClose(handle)
+	present, readable := valuePresentNonEmpty(`SOFTWARE\Microsoft\Windows\CurrentVersion`, "ProgramFilesDir")
+	if !present || !readable {
+		t.Fatalf("valuePresentNonEmpty(ProgramFilesDir) = (%v, %v), want (true, true)", present, readable)
+	}
+}

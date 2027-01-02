@@ -56,3 +56,23 @@ func TestWindowsUpdateSlotConstants(t *testing.T) {
 		}
 	}
 }
+
+// TestWindowsUpdAllocBSTRRoundTrip is the regression test
+// for the updAllocBSTR holder trick (helper copy): the
+// allocated BSTR must be non-nil and must round-trip
+// through updBSTRToString. Pre-fix the SysAllocString
+// result was written through a uintptr alias into a typed
+// holder field and read back as nil under this toolchain,
+// so updAllocBSTR returned nil and every Windows
+// updates.install search failed before starting; this
+// test fails pre-fix at the nil check.
+func TestWindowsUpdAllocBSTRRoundTrip(t *testing.T) {
+	bstr := updAllocBSTR("SealrunProbe")
+	if bstr == nil {
+		t.Fatal("updAllocBSTR(SealrunProbe) = nil, want non-nil BSTR")
+	}
+	defer updFreeBSTR(bstr)
+	if got := updBSTRToString(bstr); got != "SealrunProbe" {
+		t.Fatalf("updBSTRToString(updAllocBSTR) = %q, want %q", got, "SealrunProbe")
+	}
+}

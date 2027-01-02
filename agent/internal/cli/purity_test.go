@@ -79,6 +79,29 @@ func TestAgentBinaryPurity(t *testing.T) {
 		"WTSQueryUserToken",
 		"CertExportCertificate",
 		"CryptExportKey",
+		// Termination entry points are forbidden in every
+		// agent package (issue #71): the agent proves identity
+		// read-only and never acts on a process. The scoped
+		// spellings are deliberate: the helperipc operation
+		// constant, the serve shutdown signal handling and the
+		// jobstate lock liveness probe are merged agent code
+		// whose spellings the bare tokens would falsely fire
+		// on, so the list pins the invocation shapes instead.
+		// The bare "syscall.Kill(" token stays out for the
+		// same reason: jobstate's merged lock_unix.go probes
+		// liveness with syscall.Kill(pid, 0), so only the
+		// SIGTERM/SIGKILL invocation shapes are pinned.
+		// ".Signal(" and "FindProcess" have no merged agent
+		// uses and are pinned bare (iteration 3).
+		`"TerminateProcess"`,
+		"EnumWindows",
+		"PostMessageW",
+		"syscall.Kill(pid, syscall.SIGTERM",
+		"syscall.Kill(pid, syscall.SIGKILL",
+		"syscall.SIGKILL",
+		"Kill(int(pid), sig)",
+		".Signal(",
+		"FindProcess",
 	}
 	// Read-only inventory tokens are allowed only inside the
 	// serviceinventory package: the pinned system-bus socket,
@@ -208,6 +231,7 @@ func TestAgentBinaryPurity(t *testing.T) {
 	// package is not).
 	for _, want := range []string{
 		purityModulePrefix + "agent/internal/cli",
+		purityModulePrefix + "agent/internal/commands/processterminate",
 		purityModulePrefix + "agent/internal/commands/processlist",
 		purityModulePrefix + "agent/internal/commands/serviceinventory",
 		purityModulePrefix + "agent/internal/commands/softwareinventory",

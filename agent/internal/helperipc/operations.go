@@ -258,9 +258,10 @@ func DecodeOperationRequest(frame []byte) (*OperationRequest, error) {
 // authorisation absence, and the per-operation parameter
 // extraction rules (start/stop carry exactly a grammar-valid
 // service_name; cancel carries exactly a UUIDv4 operation_id;
-// the remaining operations carry any strict object, their
-// detailed schemas arriving with their owning issues and the
-// digest recomputed in the pipeline).
+// terminate_process carries the strict typed identity
+// parameters; the remaining operation carries any strict
+// object, its detailed schema arriving with its owning issue
+// and the digest recomputed in the pipeline).
 func (r *OperationRequest) ValidateOperationSchema() bool {
 	if r == nil || r.Version != Version {
 		return false
@@ -297,6 +298,10 @@ func (r *OperationRequest) ValidateOperationSchema() bool {
 		}
 	case OperationScheduleReboot:
 		if _, _, ok := OperationRebootParams(r.Parameters); !ok {
+			return false
+		}
+	case OperationTerminateProcess:
+		if _, ok := OperationTerminateParams(r.Parameters); !ok {
 			return false
 		}
 	}
@@ -348,37 +353,6 @@ func OperationIDParam(raw json.RawMessage) (string, bool) {
 		return "", false
 	}
 	return strictStringField(fields["operation_id"])
-}
-
-// OperationPID extracts a plain-integer pid field from a
-// process_terminate parameter object, if present. The owning
-// issue pins the full schema; this helper only supports the
-// helper-side per-process lock key.
-func OperationPID(raw json.RawMessage) (int64, bool) {
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
-		return 0, false
-	}
-	field, present := obj["pid"]
-	if !present {
-		return 0, false
-	}
-	return strictInt64Field(field)
-}
-
-// OperationStartTime extracts an optional string start_time
-// field from a process_terminate parameter object.
-func OperationStartTime(raw json.RawMessage) (string, bool) {
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
-		return "", false
-	}
-	field, present := obj["start_time"]
-	if !present {
-		return "", true
-	}
-	s, ok := strictStringField(field)
-	return s, ok
 }
 
 func strictParamsObject(raw json.RawMessage, allowed map[string]bool) (map[string]json.RawMessage, bool) {

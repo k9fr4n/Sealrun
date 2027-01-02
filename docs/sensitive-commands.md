@@ -383,3 +383,34 @@ recorded as a follow-up decision; until that decision is
 taken, an administrator who allowlists a denylisted service
 in both lists can still restart it (with a fresh operator
 authorisation) but cannot start or stop it.
+
+## Issue #71 addendum: identity-bound process termination
+
+`process.terminate` is the second sensitive surface: it
+terminates exactly one process instance identified by
+(`pid`, `process_name`, `started_at`, and `session_id` when
+supplied), re-verified by the agent at admission and by the
+privileged helper immediately before each mechanism. The
+agent process never sends any mechanism itself; the helper
+`terminate_process` operation does, after its own
+allowlist (`allowed_processes` exact names plus
+`allow_force_terminate`), authorisation, replay and
+critical-process re-verification. Force needs three
+independent yeses (operator authorisation binding
+`force: true`, agent policy `process.allow_force`, helper
+`allow_force_terminate`) and escalates once in the normal
+sequence after the graceful attempt (bounded
+crash-before-persist residual in
+[`docs/command-contracts.md`](command-contracts.md)
+excepted). Terminating an allowlisted process
+owned by another user is possible by design when
+`session_id` is omitted; owner identity is never read,
+returned or audited. A PID alone never suffices, the
+critical-process list (including `svchost.exe` and kernel
+threads) cannot be shortened by any configuration, and on
+real Linux the start time is currently unverifiable (the
+merged tick-rate degradation), so every real Linux
+admission refuses `process_identity_mismatch` and nothing
+is signalled. Full semantics:
+[`docs/command-contracts.md`](command-contracts.md);
+installed proof remains with phase 4C.2.

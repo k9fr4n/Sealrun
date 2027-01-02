@@ -5,12 +5,11 @@ This document pins the long-operation contract landed in phase
 admission semantics, the outbound operation-updates channel,
 policy version 3, maintenance windows, concurrency and family
 locks, crash recovery, and the helper operation-registration
-framework. **No new business command ships in this issue**:
-`service.start`, `service.stop`, `system.reboot`,
-`system.reboot_cancel`, `process.terminate` and
-`updates.install` are pinned registry entries only (inert
-unknowns until their owning issues 4B.2–4B.4 compile them).
-Later siblings consume this contract verbatim.
+framework. The business commands consume it verbatim:
+`service.start`, `service.stop`, `system.reboot` and
+`system.reboot_cancel` compiled in 4B.2 (issue #70),
+`process.terminate` in 4B.3 (issue #71); `updates.install`
+remains a pinned future entry until 4B.4 compiles it.
 
 The security sentence, proven by the tests named in the README
 production-status table: a long operation is admitted exactly
@@ -128,8 +127,22 @@ and no rate token beyond that. For a long command:
 - **20f concurrency/locks.** A full `operations.max_concurrent`
   slot count (admitted+scheduled+running) or a held family
   lock (service per name, reboot/updates singletons,
-  process per PID/start-time) refuses `operation_conflict`.
-  There is no implicit admission queue.
+  process per full identity tuple — PID, `started_at`,
+  `process_name` and `session_id` when supplied, hashed)
+  refuses `operation_conflict`. There is no implicit
+  admission queue. For `process.terminate` (4B.3, issue
+  #71) an identity pre-check (step 20g) runs after this gate
+  and before reservation: lock and channel refusals always
+  beat identity refusals, and identity refusals consume no
+  authorisation.
+- **20g identity pre-check (4B.3).** Only
+  `process.terminate`: the agent re-reads the process
+  identity natively and proves the target disjoint from
+  the agent and its ancestors, refusing
+  `process_identity_mismatch` or
+  `policy_sensitive_not_authorised` (no authorisation
+  consumed, no helper contact). See
+  [docs/command-contracts.md](command-contracts.md).
 - **21–24.** Reserve the authorisation atomically, create and
   fsync the operation, audit `operation_admitted`, persist
   `dispatch_intent_at`, register with the helper, persist
@@ -261,6 +274,57 @@ record created; the framework is proven against a test-only
 fake backend that ships in no binary. See
 [`docs/privileged-helper.md`](privileged-helper.md).
 
+### 4B.3 consumption (issue #71)
+
+`terminate_process` now has a production backend: identity
+re-read immediately before each mechanism, one graceful
+attempt at registration (reported `running`/`signalling`,
+polling into `waiting_exit` on the next presentation),
+per-presentation polling, one forced escalation in the
+normal sequence after the pinned 20-second graceful wait
+(5-second forced
+wait), Windows `graceful_unavailable` when no top-level
+window exists and force is not authorised, and
+PID-reuse-during-wait as earned graceful
+success. The backend is invoked once per presentation and
+never blocks (the 20s/5s waits are measured from dispatch
+timestamps and evaluated at each ≥5s-cadence
+re-presentation, so escalation and exit proof land at the
+first presentation after expiry); dispatch state is in
+memory by `operation_id`, and losing it after a persisted
+dispatch intention terminalises `outcome_unknown` without
+re-signalling. The one bounded residual: a crash after the
+graceful call but before `running`/`signalling` is
+persisted leaves the record `admitted`/`queued` with an
+empty map, so a re-presentation inside the bounded 30s
+registration window may send one further graceful signal
+to the same verified instance, while one past the window
+ends `outcome_unknown` without signalling. Persisted
+dispatch intentions never re-fire after map loss (they end
+`outcome_unknown`); the admitted-record 30s registration
+window carries the same bounded residual as the graceful
+path, now including the immediate
+unavailable-to-force path — one further forced invocation
+against the same re-verified instance is possible only in
+that narrow crash-before-persist window. Terminal details are
+`terminated_graceful`,
+`terminated_forced`, `already_exited`, `identity_mismatch`,
+`refused_critical`, `graceful_unavailable`,
+`timeout_still_running`, `outcome_unknown`, carried in the
+merged `{result, reason_code, detail}` outcome object (no
+IPC result object, no `force_used` field; invocation counts
+are asserted at the backend seam in tests). Recovery is the
+merged table unchanged: no-intent ends
+`failed`/`operator_authorisation_expired`, intent without
+proof ends `outcome_unknown`, and a process merely absent
+at recovery is never proof of success. Real Linux
+`started_at` is always unverifiable today (no pure-stdlib
+tick-rate query; the merged `process.list` degradation), so
+every real Linux admission refuses
+`process_identity_mismatch` and nothing is signalled;
+installed proof is deferred to 4C.2. The family lock is the
+full identity tuple (see 20f above).
+
 ### 4B.2 consumption (issue #70)
 
 `start_service`, `stop_service` and `schedule_reboot` now
@@ -269,10 +333,11 @@ orchestration over platform drivers; presentation-driven
 reboot initiation at `execute_at` after the agent's window
 confirmation — the helper has no autonomous timer, and the
 due-check text above already describes that flow accurately).
-`terminate_process` and `install_updates` stay unavailable:
-the production dispatcher's availability pre-check refuses
-them exactly like the missing-backend path (`helper_rejected`,
-audited, no record) until 4B.3/4B.4. Responses gain one
+`install_updates` stays unavailable: the production
+dispatcher's availability pre-check refuses it exactly like
+the missing-backend path (`helper_rejected`, audited, no
+record) until 4B.4; `terminate_process` compiled in 4B.3
+(issue #71, above). Responses gain one
 additive field, `detail` (string token or null, always
 present; the operation response now has exactly ten fields),
 carrying the per-command detail enumeration into the terminal

@@ -205,9 +205,16 @@ after it ends; the other families need no window. With the
 defaults above, `system.reboot` is refused
 (`maintenance_window_closed`, empty windows), `updates.install`
 is refused (no category, no window) and `process.terminate` is
-refused (empty `sensitive_processes`) even when catalogued and
-allowlisted: opening each capability is a deliberate local
-administrator act. Downgrading an agent below 4B.1 while
+refused (empty `sensitive_processes`, `process.allow_force`
+false) even when catalogued and allowlisted: opening each
+capability is a deliberate local administrator act. For
+`process.terminate` (issue #71) the exact `sensitive_processes`
+entry and, for forced requests, `process.allow_force: true`
+are checked at pipeline step 12b before any platform read
+(`policy_sensitive_not_authorised` otherwise, authorisation
+unconsumed), independently of the helper's own
+`allowed_processes` / `allow_force_terminate` veto; both
+sides must say yes. Downgrading an agent below 4B.1 while
 operations are non-terminal is unsupported — drain them (or
 cancel a scheduled reboot) first. See
 [docs/long-operations.md](long-operations.md).

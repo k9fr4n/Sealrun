@@ -29,20 +29,23 @@ var (
 // docsNonCodeTokens are snake-case backticked identifiers in
 // the operator documents that are deliberately not reason
 // codes: configuration and policy field names
-// (ca_fingerprint, sensitive_services), a bundle field
+// (ca_fingerprint, sensitive_services, allowed_processes,
+// allow_force_terminate), a bundle field
 // (retire_after), audit event names (update_staged,
 // update_held, update_committed) and update outcome values
 // (update_outcome, rolled_back). Any other snake-case token
 // must be a registered reason code.
 var docsNonCodeTokens = map[string]bool{
-	"ca_fingerprint":     true,
-	"sensitive_services": true,
-	"retire_after":       true,
-	"update_staged":      true,
-	"update_held":        true,
-	"update_committed":   true,
-	"update_outcome":     true,
-	"rolled_back":        true,
+	"ca_fingerprint":        true,
+	"sensitive_services":    true,
+	"allowed_processes":     true,
+	"allow_force_terminate": true,
+	"retire_after":          true,
+	"update_staged":         true,
+	"update_held":           true,
+	"update_committed":      true,
+	"update_outcome":        true,
+	"rolled_back":           true,
 }
 
 // docsDeclaredCodes is the exact set of reason codes the

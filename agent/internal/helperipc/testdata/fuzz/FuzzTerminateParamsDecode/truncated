@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"pid\":42,\"process_name\":\"ss")

@@ -44,7 +44,7 @@ func decodeCommands(t *testing.T, format int, commands ...map[string]any) (*Cata
 
 func TestProductionContractsExact(t *testing.T) {
 	contracts := ProductionContracts()
-	if got := contracts.IDs(); !reflect.DeepEqual(got, []string{"certificates.inventory", "logs.query", "network.interfaces", "process.list", "security.posture", "service.list", "service.restart", "service.start", "service.status", "service.stop", "session.list", "software.inventory", "storage.volumes", "system.info", "system.reboot", "system.reboot_cancel", "system.resources", "updates.pending"}) {
+	if got := contracts.IDs(); !reflect.DeepEqual(got, []string{"certificates.inventory", "logs.query", "network.interfaces", "process.list", "process.terminate", "security.posture", "service.list", "service.restart", "service.start", "service.status", "service.stop", "session.list", "software.inventory", "storage.volumes", "system.info", "system.reboot", "system.reboot_cancel", "system.resources", "updates.pending"}) {
 		t.Fatalf("IDs = %v", got)
 	}
 	for _, tc := range []struct {
@@ -69,6 +69,7 @@ func TestProductionContractsExact(t *testing.T) {
 		{"service.stop", RiskSensitive, SensitivityOperational, "stop_service", 120, 16384, 60},
 		{"system.reboot", RiskSensitive, SensitivityOperational, "schedule_reboot", 30, 16384, 60},
 		{"system.reboot_cancel", RiskOperate, SensitivityOperational, "cancel_reboot", 30, 16384, 10},
+		{"process.terminate", RiskSensitive, SensitivitySensitiveData, "terminate_process", 60, 16384, 30},
 	} {
 		c, ok := contracts.Lookup(tc.id)
 		if !ok || c.SchemaVersion != 1 || c.Risk != tc.risk || c.DataSensitivity != tc.data ||
@@ -88,6 +89,7 @@ func TestProductionContractsExact(t *testing.T) {
 		"service.stop":         {OperationFamilyServiceControl, 1},
 		"system.reboot":        {OperationFamilySystemReboot, 1},
 		"system.reboot_cancel": {"", 5},
+		"process.terminate":    {OperationFamilyProcessTerminate, 1},
 	} {
 		c, ok := contracts.Lookup(id)
 		if !ok || c.OperationFamily != want.family || c.RateBurst != want.burst {
@@ -109,9 +111,40 @@ func TestProductionContractsExact(t *testing.T) {
 	if got := string(contracts.WithDefaults("system.reboot", json.RawMessage(`{"delay_seconds":60}`))); got != `{"delay_seconds":60,"reason_code":"operator_request"}` {
 		t.Errorf("reboot partial defaults = %s", got)
 	}
-	// Format 1 declaring any of the four is invalid (only
+	// Issue #71 pins: the completed identity schema (pid
+	// 2..4194304 required, process_name 1..256 required,
+	// started_at exactly 20 required, session_id optional with
+	// no default, force defaulting to false).
+	term, _ := contracts.Lookup("process.terminate")
+	pidProp := term.Parameters.Properties["pid"]
+	nameProp := term.Parameters.Properties["process_name"]
+	startedProp := term.Parameters.Properties["started_at"]
+	sessionProp := term.Parameters.Properties["session_id"]
+	forceProp := term.Parameters.Properties["force"]
+	if len(term.Parameters.Required) != 3 || pidProp.Type != "integer" ||
+		pidProp.Minimum == nil || *pidProp.Minimum != 2 ||
+		pidProp.Maximum == nil || *pidProp.Maximum != 4194304 ||
+		nameProp.Type != "string" || nameProp.MinLength == nil || *nameProp.MinLength != 1 ||
+		nameProp.MaxLength == nil || *nameProp.MaxLength != 256 ||
+		startedProp.Type != "string" || startedProp.MinLength == nil || *startedProp.MinLength != 20 ||
+		startedProp.MaxLength == nil || *startedProp.MaxLength != 20 ||
+		sessionProp.Type != "integer" || sessionProp.Minimum == nil || *sessionProp.Minimum != 0 ||
+		sessionProp.Maximum == nil || *sessionProp.Maximum != 4294967295 ||
+		forceProp.Type != "boolean" {
+		t.Fatalf("process.terminate schema = %+v", term.Parameters)
+	}
+	if _, hasSessionDefault := term.Defaults["session_id"]; hasSessionDefault {
+		t.Fatal("session_id must carry no default (omission is the no-session form)")
+	}
+	if got := string(term.Defaults["force"]); got != "false" {
+		t.Fatalf("force default = %s, want false", got)
+	}
+	if got := string(contracts.WithDefaults("process.terminate", json.RawMessage(`{"pid":42,"process_name":"sshd","started_at":"2026-12-30T08:15:00Z"}`))); got != `{"force":false,"pid":42,"process_name":"sshd","started_at":"2026-12-30T08:15:00Z"}` {
+		t.Errorf("terminate defaults materialise = %s", got)
+	}
+	// Format 1 declaring any of the five is invalid (only
 	// system.info and service.restart grandfather).
-	for _, id := range []string{"service.start", "service.stop", "system.reboot", "system.reboot_cancel"} {
+	for _, id := range []string{"service.start", "service.stop", "system.reboot", "system.reboot_cancel", "process.terminate"} {
 		c, _ := contracts.Lookup(id)
 		if err := format1Defaults(&Command{ID: id}, c); err == nil {
 			t.Errorf("format 1 declaration of %s accepted", id)

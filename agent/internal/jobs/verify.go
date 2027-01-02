@@ -48,6 +48,7 @@ import (
 	"github.com/sealrun/sealrun-agent/agent/internal/buildinfo"
 	"github.com/sealrun/sealrun-agent/agent/internal/catalogue"
 	"github.com/sealrun/sealrun-agent/agent/internal/cataloguesync"
+	"github.com/sealrun/sealrun-agent/agent/internal/commands/processterminate"
 	"github.com/sealrun/sealrun-agent/agent/internal/helperipc"
 	"github.com/sealrun/sealrun-agent/agent/internal/operations"
 	"github.com/sealrun/sealrun-agent/agent/internal/operatorauth"
@@ -812,6 +813,32 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 			return r
 		}
 	}
+	// process.terminate only (issue #71): strict identity
+	// grammar via the shared helperipc validators (the schema
+	// subset already rejected nulls, so a spelled null
+	// session_id is parameters_invalid at step 12), then the
+	// exact sensitive_processes allowlist for process_name,
+	// then the process.allow_force gate for force:true. All
+	// three precede any platform read or authorisation check.
+	if payload.CommandID == catalogue.ProcessTerminateCommandID {
+		termParams, ok := helperipc.OperationTerminateParams(payload.Parameters)
+		if !ok || !helperipc.ProcessNameValid(termParams.ProcessName) ||
+			!helperipc.StartedAtValid(termParams.StartedAt, now) {
+			r := reject(rejection.CodeParametersInvalid, 12)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
+		}
+		if !pol.SensitiveProcessAllowed(termParams.ProcessName) {
+			r := reject(rejection.CodePolicySensitiveNotAuthorised, 12)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
+		}
+		if termParams.Force && !pol.ProcessAllowForce() {
+			r := reject(rejection.CodePolicySensitiveNotAuthorised, 12)
+			r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+			return r
+		}
+	}
 	// system.reboot_cancel only (issue #70): operation_id
 	// must be in lowercase hyphenated UUIDv4 form, checked at
 	// step 12 (before the authorisation-presence and rate
@@ -996,6 +1023,33 @@ func (p *Poller) verifyJob(raw []byte, bs *batchState) verdict {
 					return r
 				}
 				executeAt = executeAt.Add(time.Duration(delay) * time.Second)
+			}
+			// Step 20g (issue #71): the agent identity
+			// pre-check for process.terminate, after the
+			// long-operation gate (channel, window, lock)
+			// and before authorisation reservation, so a
+			// lock or channel refusal always wins over an
+			// identity refusal and no refusal here consumes
+			// the authorisation. A nil hook fails closed as
+			// mismatch.
+			if contract.OperationFamily == catalogue.OperationFamilyProcessTerminate {
+				classification := processterminate.ClassificationMismatch
+				if termParams, ok := helperipc.OperationTerminateParams(payload.Parameters); ok && p.processIdentityCheck != nil {
+					classification = p.processIdentityCheck(termParams)
+				}
+				switch classification {
+				case processterminate.ClassificationOK:
+				case processterminate.ClassificationCritical:
+					r := reject(rejection.CodePolicySensitiveNotAuthorised, 20)
+					r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+					r.opKeyID = verified.KeyID
+					return r
+				default:
+					r := reject(rejection.CodeProcessIdentityMismatch, 20)
+					r.payload, r.job, r.now, r.catVersion = payload, v.job, now, snap.Version
+					r.opKeyID = verified.KeyID
+					return r
+				}
 			}
 		}
 		if failure := operatorauth.ReserveVerified(verified, p.operatorReplay, now); failure != nil {

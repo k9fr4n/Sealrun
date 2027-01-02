@@ -149,11 +149,12 @@ Phase 4A has landed: its contracts (compiled registry, catalogue
 format 2, policy version 2, heartbeat capabilities, common result
 envelope and ceilings) are frozen, and the inventory commands
 build on them. Phase 4B is in progress: the long-operation
-contract (4B.1) has landed, and service start/stop plus
-scheduled reboot (4B.2) now consume it; installed-system proof
+contract (4B.1) has landed, service start/stop plus
+scheduled reboot (4B.2) and identity-bound process
+termination (4B.3) now consume it; installed-system proof
 of the new backends is deferred to phase 4C.2.
 
-Eighteen commands exist today:
+Nineteen commands exist today:
 
 | Command | Kind | What it does |
 |---|---|---|
@@ -175,6 +176,7 @@ Eighteen commands exist today:
 | `service.stop` | Sensitive | Stops one named service as a long operation under the same four walls and denylist as `service.start`. A service that ignores stop ends terminal `outcome_unknown`, never killed. |
 | `system.reboot` | Sensitive | Schedules one machine reboot at admission time plus a bounded delay (60 seconds to 7 days, defaults materialised), only inside a local maintenance window, under the signed catalogue, policy delay ceiling, singleton lock and a fresh operator authorisation; the helper initiates only on the agent's window-confirmed re-presentation (stopping the agent vetoes it), and a changed boot identity proves the reboot after return. Default policy refuses it: no window exists until an administrator writes one. |
 | `system.reboot_cancel` | Operate | Cancels one scheduled reboot by operation identifier — the single operate command with helper access, because it only withdraws an already-authorised, not-yet-executed reboot. Unknown or non-scheduled operations are refused; cancellation racing initiation has exactly one winner on the helper. |
+| `process.terminate` | Sensitive | Terminates exactly one process instance identified by PID, base name and start second (plus native session when supplied), gracefully first and forcibly only under triple authorisation, as a long operation through the privileged helper. Only when the signed catalogue declares it, local policy allowlists the exact name (and allows force for forced requests) at sensitive-data level, a fresh operator authorisation binds the identity, the agent pre-check and the helper re-verify the identity, and the helper allowlist agrees. Critical processes (kernel threads, core system hosts, Sealrun's own chains) always refuse. On real Linux the start time is currently unverifiable, so every real Linux admission refuses without signalling; see [`docs/command-contracts.md`](docs/command-contracts.md). |
 
 Declarative local checks and signed outbound events (phase 4A):
 in managed mode the agent also evaluates catalogue-declared
@@ -419,6 +421,7 @@ names below are checked against the test tree by
 | Long-operation contract (4B.1): operation state machine, admission steps 20c–24, policy v3 with maintenance windows, signed updates channel with strict acknowledgement, helper registration framework and crash recovery, proven end to end with fake long operations and a fake helper backend | `TestLongOperationPipelineVectors`, `TestPolicyV3Vectors`, `TestFutureContractsVectors` | Linux, Windows CI | Proven at contract level in CI; no business command ships in 4B.1 — installed-system proofs for service control, reboot return, process termination and update installation are deferred to 4B.2–4B.4 and phase 4C |
 | Service control (4B.2): `service.start`/`service.stop` admitted as long operations through catalogue, shared `sensitive_services`, compiled denylist and fresh authorisation, restart conflict before consumption (`operation_conflict`), prior-state outcome table with one control call normally (bounded honesty after a helper restart: a waiting-state record settled opposite may receive one further call within the deadline; dispatching-phase records never re-dispatch) and no force-kill path, helper-side denylist and allowlist re-verification | `TestServiceControlPipeline`, `TestServiceControlPriorStateTable`, `TestServiceDeniedTable`, `TestHelperServiceControlDenylistAndAllowlist` | Linux, Windows CI | Proven against fake systemd/SCM drivers in CI; starting and stopping installed services under real polkit/SCM grants is deferred to phase 4C.2 |
 | Scheduled reboot and cancellation (4B.2): window-gated admission with materialised delay defaults, presentation-driven initiation after agent window confirmation (agent-stop veto), boot-identity proof transitions, and `system.reboot_cancel` mapping (`operation_not_found`, `operation_not_cancellable`, `maintenance_window_closed`) with the initiation race serialised helper-side in both orders | `TestRebootPresentationDrivenInitiation`, `TestHelperRebootCancelRaceOrders`, `TestBootProofDetails`, `TestRebootCancelOutcomes`, `TestServiceControlPipeline` | Linux, Windows CI | Proven against fake initiators, drivers and clocks in CI; a real scheduled reboot, its cancellation and boot proof across a real reboot are deferred to phase 4C.2 |
+| Process termination (4B.3): identity-bound sensitive long operation — step-12b grammar/allowlist/force gates, step-20g agent identity pre-check after the gate (lock and channel beat identity; refusals consume no authorisation), helper re-verification with `allowed_processes`/`allow_force_terminate`, compiled critical lists on both sides, per-presentation graceful-then-one-forced mechanics with PID-reuse races, merged outcome mapping and recovery | `TestProcessTerminatePipeline`, `TestTerminateRegistrationTable`, `TestTerminateGracefulWaitSequences`, `TestHelperTerminateAllowlistMatrix`, `TestHelperTerminateIdentityMismatchCrossesWire`, `TestLinuxCheckerClassification` | Linux, Windows CI | Proven against fake drivers, stat roots and clocks in CI; terminating real processes under the packaged identities (including Linux tick-rate adoption, other users' processes, Windows session/window behaviour) is deferred to phase 4C.2 |
 
 Deferred sibling criteria, mapped (by title; disposition
 follows the table above):

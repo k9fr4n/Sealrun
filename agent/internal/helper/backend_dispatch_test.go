@@ -47,9 +47,11 @@ func rebootRecord(state string) operationRecord {
 func TestProductionDispatcherAvailability(t *testing.T) {
 	d := newProductionOperationBackend(newServiceControlBackend(&fakeServiceDriver{}), &fakeRebootInitiator{kind: rebootOK})
 	for op, want := range map[string]bool{
-		helperipc.OperationStartService:     true,
-		helperipc.OperationStopService:      true,
-		helperipc.OperationScheduleReboot:   true,
+		helperipc.OperationStartService:   true,
+		helperipc.OperationStopService:    true,
+		helperipc.OperationScheduleReboot: true,
+		// Issue #71: terminate_process is available only
+		// with the terminate backend installed.
 		helperipc.OperationTerminateProcess: false,
 		helperipc.OperationInstallUpdates:   false,
 		helperipc.OperationCancelReboot:     false,
@@ -59,6 +61,13 @@ func TestProductionDispatcherAvailability(t *testing.T) {
 		if got := d.Available(op); got != want {
 			t.Errorf("Available(%q) = %v, want %v", op, got, want)
 		}
+	}
+	withTerm := newProductionOperationBackendWithTerminate(nil, nil, newTerminateBackend(&fakeTerminateDriver{parents: map[int64]int64{}}))
+	if !withTerm.Available(helperipc.OperationTerminateProcess) {
+		t.Error("terminate unavailable with the terminate backend installed")
+	}
+	if withTerm.Available(helperipc.OperationInstallUpdates) {
+		t.Error("install_updates must stay unavailable")
 	}
 }
 

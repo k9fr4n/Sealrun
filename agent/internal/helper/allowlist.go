@@ -15,6 +15,7 @@
 package helper
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -26,10 +27,16 @@ const maxAllowlistBytes = 1 << 20 // 1 MiB
 
 // Allowlist is one validated helper allowlist.
 type Allowlist struct {
-	MachineID        string
-	Operations       map[string]bool
-	Services         map[string]bool
-	CatalogueVersion *uint64 // nil = unpinned
+	MachineID  string
+	Operations map[string]bool
+	Services   map[string]bool
+	// Processes is the optional exact base-name allowlist for
+	// terminate_process (issue #71): absent means empty (no
+	// process may be terminated). MaxAllowlistProcesses
+	// bounds it; invalid or duplicate entries fail the load.
+	Processes           map[string]bool
+	AllowForceTerminate bool
+	CatalogueVersion    *uint64 // nil = unpinned
 	// Signed-update policy mirror (amendment C): the helper
 	// enforces these independently of the agent configuration.
 	// Absent fields default to manual mode, no pin, and the
@@ -43,11 +50,16 @@ type Allowlist struct {
 // window used when the allowlist carries no explicit value.
 const DefaultUpdateHealthWindowSeconds = 600
 
+// MaxAllowlistProcesses bounds allowed_processes entries.
+const MaxAllowlistProcesses = 64
+
 var allowlistFields = map[string]bool{
 	"version":                      true,
 	"machine_id":                   true,
 	"allowed_operations":           true,
 	"allowed_services":             true,
+	"allowed_processes":            true,
+	"allow_force_terminate":        true,
 	"catalogue_version":            true,
 	"update_mode":                  true,
 	"update_pinned_build":          true,
@@ -141,7 +153,37 @@ func LoadAllowlist(path string) (*Allowlist, error) {
 	}
 	allow := &Allowlist{
 		MachineID: machineID, Operations: operations, Services: services,
+		Processes:  map[string]bool{},
 		UpdateMode: "manual", UpdateHealthWindowSeconds: DefaultUpdateHealthWindowSeconds,
+	}
+	if raw, present := fields["allowed_processes"]; present {
+		rawProcesses, arrOK := splitRawArray(raw)
+		if !arrOK {
+			return nil, fail("allowed_processes is not an array")
+		}
+		if len(rawProcesses) > MaxAllowlistProcesses {
+			return nil, fail("allowed_processes exceeds %d entries", MaxAllowlistProcesses)
+		}
+		for _, entryRaw := range rawProcesses {
+			name, strOK := strictStringField(entryRaw)
+			if !strOK || !helperipc.ProcessAllowlistNameValid(name) {
+				return nil, fail("allowed_processes contains a name outside the pinned grammar")
+			}
+			if allow.Processes[name] {
+				return nil, fail("allowed_processes contains a duplicate")
+			}
+			allow.Processes[name] = true
+		}
+	}
+	if raw, present := fields["allow_force_terminate"]; present {
+		switch string(bytes.TrimSpace(raw)) {
+		case "true":
+			allow.AllowForceTerminate = true
+		case "false":
+			allow.AllowForceTerminate = false
+		default:
+			return nil, fail("allow_force_terminate is not a boolean")
+		}
 	}
 	if raw, present := fields["catalogue_version"]; present {
 		v, ok := strictUint64Field(raw)
@@ -184,6 +226,34 @@ func (a *Allowlist) Allows(operation, serviceName, machineID string, catalogueVe
 		return false
 	}
 	if !a.Services[serviceName] {
+		return false
+	}
+	if machineID != a.MachineID {
+		return false
+	}
+	if a.CatalogueVersion != nil && catalogueVersion != *a.CatalogueVersion {
+		return false
+	}
+	return true
+}
+
+// AllowsTerminate reports whether a terminate_process
+// request passes the helper allowlist veto (issue #71): the
+// operation must be listed, the exact process name must be in
+// allowed_processes, a forced request needs
+// allow_force_terminate, and machine/catalogue pin must
+// match. Absent fields default to empty/false (refusing).
+func (a *Allowlist) AllowsTerminate(processName string, force bool, machineID string, catalogueVersion uint64) bool {
+	if a == nil {
+		return false
+	}
+	if !a.Operations[helperipc.OperationTerminateProcess] {
+		return false
+	}
+	if !a.Processes[processName] {
+		return false
+	}
+	if force && !a.AllowForceTerminate {
 		return false
 	}
 	if machineID != a.MachineID {

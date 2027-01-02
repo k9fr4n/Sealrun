@@ -121,8 +121,12 @@ absent (a present authorisation is `helper_rejected`),
 `parameters` is exactly `{"operation_id": …}` and
 `parameters_sha256` its canonical digest. `start_service` /
 `stop_service` parameters are exactly `{"service_name": …}` in
-the pinned grammar; the other schemas arrive with their owning
-issues and the digest is always recomputed here from the typed
+the pinned grammar; `terminate_process` parameters are
+exactly `{pid, process_name, started_at, force}` plus
+`session_id` only when supplied, under the same strict
+grammar helper-side (issue #71); the remaining schema
+arrives with its owning issue and the digest is always
+recomputed here from the typed
 parameters. The `restart_service` and `apply_update` shapes are
 byte-identical to phase 3: neither carries any new field, and
 each decoder rejects the other's fields. Responses for the six
@@ -279,7 +283,15 @@ strict JSON with exactly `version` (1), `machine_id`
 operations, no duplicates; listing a 4B operation authorises
 nothing until its backend ships), `allowed_services`
 (exact grammar names; wildcard/regex/prefix/duplicate entries
-fail startup validation), optional `catalogue_version`
+fail startup validation), the optional `allowed_processes`
+(exact base names under
+`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`, at most 64, no
+wildcards or duplicates; absent means empty and refuses
+every termination) and the optional `allow_force_terminate`
+(strict boolean, default `false`) added by issue #71 —
+deployment order is helper binary first, then these fields,
+then agent policy, so an older helper never silently accepts
+the new operation or fields — optional `catalogue_version`
 (≥1; exact match when present, `restart_service` only), and
 the signed-update mirror fields `update_mode` (`manual`
 default or `auto`), `update_pinned_build` (default `0`) and
@@ -517,10 +529,10 @@ records, re-presentation, cancellation mechanics) has landed
 with test-only fake backends. Since issue #70 the production
 dispatcher (§11) serves `start_service`, `stop_service` and
 `schedule_reboot` (plus `cancel_reboot` state handling) in
-the shipped binary; `terminate_process` and
-`install_updates` still fail closed with no record until
-4B.3/4B.4, and installed-system proofs for all backends
-remain with 4C.2 and are not claimed here. End-to-end `service.restart` through a server job and result
+the shipped binary; since issue #71 it also serves
+`terminate_process`; `install_updates` still fails closed
+with no record until 4B.4, and installed-system proofs for
+all backends remain with 4C.2 and are not claimed here. End-to-end `service.restart` through a server job and result
 reporting landed in #41 (proven against fakes; see
 [`docs/sensitive-commands.md`](sensitive-commands.md));
 installed service accounts, socket/pipe permissions, and the
@@ -547,12 +559,13 @@ real controllers in #41) — #40/#39 pins govern here.
 
 The production dispatcher installed through `Config`
 (`OperationBackend` / `OperationBackendAvailable`) routes
-by typed operation. `terminate_process` and
-`install_updates` are unavailable: an availability
-pre-check refuses their first registration exactly like a
-missing backend (`helper_rejected`, audited, no record),
-while test fakes that set `Server.operationBackend`
-directly keep the older nil-means-available semantics.
+by typed operation. `install_updates` is unavailable: an
+availability pre-check refuses its first registration
+exactly like a missing backend (`helper_rejected`, audited,
+no record), while test fakes that set
+`Server.operationBackend` directly keep the older
+nil-means-available semantics. `terminate_process` has its
+backend since issue #71 (below).
 
 - **`start_service` / `stop_service`** — shared
   prior-state orchestration over a platform driver
@@ -604,6 +617,51 @@ directly keep the older nil-means-available semantics.
   `delay_seconds` 60..604800 and `reason_code` required;
   the agent materialises defaults, so legitimate flow
   always carries both).
+- **`terminate_process`** (issue #71) — per-presentation
+  orchestration (invoked once per presentation, never
+  blocking beyond one short platform action). Registration
+  re-verifies identity, criticality and both ancestry
+  chains (helper self plus the authenticated peer PID,
+  plumb from `Accept`), re-verifies identity immediately
+  before the mechanism, sends the graceful mechanism and
+  returns `running`/`signalling` (next presentation:
+  `waiting_exit`); refreshes re-read identity, poll exit,
+  and escalate once in the normal sequence after the
+  pinned 20-second graceful wait (5-second forced wait).
+  Dispatch state is in memory by `operation_id`; losing it
+  after a persisted dispatch intention terminalises
+  `outcome_unknown` without re-signalling. The one bounded
+  residual is a crash after the graceful call but before
+  `running`/`signalling` is persisted: inside the bounded
+  30-second registration window one further graceful signal
+  to the same verified instance may be sent, past it the
+  record ends `outcome_unknown` without signalling.
+  Persisted dispatch intentions never re-fire after map
+  loss (they end `outcome_unknown`); the admitted-record
+  30-second registration window carries the same bounded
+  residual as the graceful path, now including the
+  immediate unavailable-to-force path — one further forced
+  invocation against the same re-verified instance is
+  possible only in that narrow crash-before-persist window.
+  Linux reads
+  `/proc/<pid>/stat` only (plus `/proc/stat` `btime` under
+  an injected tick rate; production tick rate is unknown,
+  so real Linux identity is unverifiable and fails as
+  `identity_mismatch` without signalling — the merged
+  `process.list` degradation), SIGTERM then one SIGKILL to
+  the single positive PID only. Windows reads Toolhelp32
+  identity plus query-limited creation times, posts
+  WM_CLOSE to at most 64 top-level windows of the PID
+  (`graceful_unavailable` when none exists and force is
+  unauthorised), and forces through exactly
+  `PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE`
+  with exit code 1, handles closed always. Every refusal
+  before the first signal is audited with no platform
+  action; the validated process name rides the existing
+  audit target field. Helper allowlist failures (operation,
+  exact name, force permission) are `helper_rejected`, and
+  refresh re-checks all three. Replay of a consumed
+  authorisation is `operator_authorisation_replayed`.
 - **`cancel_reboot`** — unchanged mechanics: no operator
   authorisation, no separate allowlist gate, only a
   recorded `scheduled` reboot over the authenticated

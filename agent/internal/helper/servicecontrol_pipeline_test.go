@@ -121,9 +121,8 @@ func TestHelperUnavailableOperationsNoRecord(t *testing.T) {
 	driver := &fakeServiceDriver{snaps: []serviceDriverSnapshot{{State: "stopped"}}}
 	dispatcher := newProductionOperationBackend(newServiceControlBackend(driver), &fakeRebootInitiator{kind: rebootOK})
 	srv, cfg, clock := startServiceControlServer(t, dispatcher,
-		[]string{"terminate_process", "install_updates"}, []string{"svc1"})
+		[]string{"install_updates"}, []string{"svc1"})
 	for i, tc := range []struct{ op, cmd, params string }{
-		{helperipc.OperationTerminateProcess, "process.terminate", `{"pid":42}`},
 		{helperipc.OperationInstallUpdates, "updates.install", `{}`},
 	} {
 		env := opAuthEnvelope(t, clock, tc.cmd, tc.params, opUUID(4401+i), opUUID(4410+i), "unavail-"+tc.op)

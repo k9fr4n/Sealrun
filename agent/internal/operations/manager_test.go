@@ -424,11 +424,21 @@ func TestLockKeyFor(t *testing.T) {
 	if got := LockKeyFor(FamilyUpdatesInstall, []byte(`{}`)); got != "updates_install" {
 		t.Fatalf("updates lock = %q", got)
 	}
-	if got := LockKeyFor(FamilyProcessTerminate, []byte(`{"pid":42}`)); got != "process_terminate:42" {
+	// Issue #71: the lock key is the full identity tuple from
+	// the real fields (pid, started_at, process_name and
+	// session_id when supplied); missing components render as
+	// "?" and the legacy start_time spelling is ignored.
+	if got := LockKeyFor(FamilyProcessTerminate, []byte(`{"pid":42}`)); got != "process_terminate:42:?:?" {
 		t.Fatalf("pid lock = %q", got)
 	}
-	if got := LockKeyFor(FamilyProcessTerminate, []byte(`{"pid":42,"start_time":"2026-01-01T00:00:00Z"}`)); got != "process_terminate:42:2026-01-01T00:00:00Z" {
-		t.Fatalf("pid+start lock = %q", got)
+	if got := LockKeyFor(FamilyProcessTerminate, []byte(`{"pid":42,"start_time":"2026-01-01T00:00:00Z"}`)); got != "process_terminate:42:?:?" {
+		t.Fatalf("legacy start_time must be ignored, lock = %q", got)
+	}
+	if got := LockKeyFor(FamilyProcessTerminate, []byte(`{"pid":42,"started_at":"2026-01-01T00:00:00Z","process_name":"sshd","force":false}`)); got != "process_terminate:42:2026-01-01T00:00:00Z:sshd" {
+		t.Fatalf("identity lock = %q", got)
+	}
+	if got := LockKeyFor(FamilyProcessTerminate, []byte(`{"pid":42,"started_at":"2026-01-01T00:00:00Z","process_name":"sshd","session_id":7,"force":false}`)); got != "process_terminate:42:2026-01-01T00:00:00Z:sshd:7" {
+		t.Fatalf("identity+session lock = %q", got)
 	}
 	if LockKeySHA256("service_control:sshd") == LockKeySHA256("service_control:other") {
 		t.Fatal("lock hashes must differ per service")
@@ -463,6 +473,34 @@ func TestRecoveryTable(t *testing.T) {
 			_, _ = m.MarkDispatchIntent(rec.OperationID, testNow)
 			_, _ = m.Transition(rec.OperationID, StateRunning, "queued", nil, nil, testNow)
 		})
+		m.Reconcile(testNow, ReconcileDeps{})
+		got, _ := m.Lookup(rec.OperationID)
+		if got.State != StateOutcomeUnknown {
+			t.Fatalf("state = %s", got.State)
+		}
+	})
+	// Issue #71: the process_terminate family follows the
+	// merged recovery table exactly (nothing here is
+	// family-specific): no-intent -> failed/expired, intent
+	// without presentation -> outcome_unknown, never a
+	// re-signal (recovery performs no helper contact beyond
+	// an in-memory presentation query).
+	t.Run("process terminate no intent fails expired", func(t *testing.T) {
+		clock := &fakeClock{t: testNow}
+		m := newTestManager(t, t.TempDir(), clock, nil)
+		rec := mustCreate(t, m, testCreateInput(1, FamilyProcessTerminate, "process.terminate", testNow, nil))
+		m.Reconcile(testNow, ReconcileDeps{})
+		got, _ := m.Lookup(rec.OperationID)
+		if got.State != StateFailed || got.Outcome == nil || got.Outcome.ReasonCode == nil || *got.Outcome.ReasonCode != rejection.CodeOperatorAuthorisationExpired {
+			t.Fatalf("got %+v outcome %+v", got.State, got.Outcome)
+		}
+	})
+	t.Run("process terminate intent no presentation outcome_unknown", func(t *testing.T) {
+		clock := &fakeClock{t: testNow}
+		m := newTestManager(t, t.TempDir(), clock, nil)
+		rec := mustCreate(t, m, testCreateInput(1, FamilyProcessTerminate, "process.terminate", testNow, nil))
+		_, _ = m.MarkDispatchIntent(rec.OperationID, testNow)
+		_, _ = m.Transition(rec.OperationID, StateRunning, "waiting_exit", nil, nil, testNow)
 		m.Reconcile(testNow, ReconcileDeps{})
 		got, _ := m.Lookup(rec.OperationID)
 		if got.State != StateOutcomeUnknown {

@@ -1,0 +1,573 @@
+{
+  "description": "Deployment revocation-list v1 conformance vectors (design only; TEST-ONLY keys).",
+  "test_keys": [
+    {
+      "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+      "name": "deployment-root",
+      "public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+      "seed_label": "sealrun-test-only-deployment-root-v1"
+    },
+    {
+      "keyid": "1c9c32e3c600a4d5ef3d57a43a91c840e5d1a5f5cca8778c649c9c3288ca956f",
+      "name": "deployment-signing",
+      "public_key_base64": "u3nqGue2Cg1ZxodsTMyjoGBUDQRd7Gj1nIGqNQa1UXo=",
+      "seed_label": "sealrun-test-only-deployment-signing-v1"
+    },
+    {
+      "keyid": "bad1f348d737f7d9dadffe98718eee7857b5d16a1fe2d7c8c2064afad9caf227",
+      "name": "deployment-signing-revoked",
+      "public_key_base64": "YckCnee24KfIQUoSq3w+6AhQdPh9thkx7Nfu/wfuDog=",
+      "seed_label": "sealrun-test-only-deployment-signing-revoked-v1"
+    },
+    {
+      "keyid": "ce157ca5edaa585730c6d2f3e87812c2acfdac41ab0f7bf3479c4c57f31988ca",
+      "name": "deployment-unknown",
+      "public_key_base64": "mi0DjnzJNJeQb8GxdA+ATn6SrnicOkfqM69txdVQObQ=",
+      "seed_label": "sealrun-test-only-deployment-unknown-v1"
+    }
+  ],
+  "vectors": [
+    {
+      "name": "valid_revocation",
+      "description": "Valid empty deployment revocation list signed by pinned root.",
+      "kind": "valid",
+      "expected": {
+        "outcome": "accept"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbXSwiaXNzdWVkX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJsaXN0X3ZlcnNpb24iOjUsIm5leHRfdXBkYXRlIjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSJ9",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "mszy+fgm75uWoxDZkkiYyuUPpW/vHl02WNLGlpdTnjwk7Gx18XwzyQYEE/R2+OOFwHQR+yrT55EcIjjpPBccCQ=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_revocation_rollback_pure",
+      "description": "List version equals prior accepted version.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "revocation_rollback"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbXSwiaXNzdWVkX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJsaXN0X3ZlcnNpb24iOjQsIm5leHRfdXBkYXRlIjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSJ9",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "Okcx/5CncqIqGjml3HcYMQK20ztiQIXLhQIOfbQ8tTYh4pG1lShfCU2m+r1eRjVTJdmwJDTinuXrAoZk0gPFCA=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_revocation_stale_pure",
+      "description": "now after next_update.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "stale_revocation"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-29T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbXSwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yOFQwMDowMDowMFoiLCJsaXN0X3ZlcnNpb24iOjUsIm5leHRfdXBkYXRlIjoiMjAyNi0xMi0yOVQwMDowMDowMFoiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSJ9",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "EqYtEVKDpMgxWjIszVzn8YKCMevwkNcYRacuDxDT3KbnIhFniMUqdBT3ih3QIBxtE3hSiu8hKqOBX12eoDTFBg=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_revocation_not_root_signed_pure",
+      "description": "List signed by signing key.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "revocation_not_root_signed"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbXSwiaXNzdWVkX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJsaXN0X3ZlcnNpb24iOjUsIm5leHRfdXBkYXRlIjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSJ9",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "1c9c32e3c600a4d5ef3d57a43a91c840e5d1a5f5cca8778c649c9c3288ca956f",
+            "sig": "BUH2W1EJ3DLi8SlMnzadW+ObPVRJ4XI20vdkIlYobKFHhVhG2u9e58xq/tyzZNH1nSrLFAo8vPoe2u3KXPh9Bw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_revocation_bad_signature_pure",
+      "description": "List signature does not verify under pinned root.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "revocation_bad_signature"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbXSwiaXNzdWVkX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJsaXN0X3ZlcnNpb24iOjUsIm5leHRfdXBkYXRlIjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSJ9",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "Zczy+fgm75uWoxDZkkiYyuUPpW/vHl02WNLGlpdTnjwk7Gx18XwzyQYEE/R2+OOFwHQR+yrT55EcIjjpPBccCQ=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "valid_revocation_idempotent_equal",
+      "description": "Equal version with byte-identical payload to the prior accepted hash is idempotent.",
+      "kind": "valid",
+      "expected": {
+        "outcome": "accept"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "53d7763eeb8b662baa22cdf774b129f3d12853cd7985eac1bdbf262ac2d48642",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbXSwiaXNzdWVkX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJsaXN0X3ZlcnNpb24iOjQsIm5leHRfdXBkYXRlIjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSJ9",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "Okcx/5CncqIqGjml3HcYMQK20ztiQIXLhQIOfbQ8tTYh4pG1lShfCU2m+r1eRjVTJdmwJDTinuXrAoZk0gPFCA=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_revocation_invalid_pure",
+      "description": "Envelope carries two signatures.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "revocation_invalid"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbXSwiaXNzdWVkX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJsaXN0X3ZlcnNpb24iOjUsIm5leHRfdXBkYXRlIjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSJ9",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "mszy+fgm75uWoxDZkkiYyuUPpW/vHl02WNLGlpdTnjwk7Gx18XwzyQYEE/R2+OOFwHQR+yrT55EcIjjpPBccCQ=="
+          },
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "mszy+fgm75uWoxDZkkiYyuUPpW/vHl02WNLGlpdTnjwk7Gx18XwzyQYEE/R2+OOFwHQR+yrT55EcIjjpPBccCQ=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_revocation_unknown_field_pure",
+      "description": "Revocation payload has an unknown field.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "unknown_field"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbXSwiZXh0cmFfZmllbGQiOiJ4IiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJsaXN0X3ZlcnNpb24iOjUsIm5leHRfdXBkYXRlIjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSJ9",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "of4kcvDMtCuk9inLqUdH/YZZVQCLHieOoz+1U1XNew69y0cbKfrVc4of18otnQIglWHeUeMgCUIP5A0SOWcCAg=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_revocation_window_pure",
+      "description": "next_update more than 24h after issued_at.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "revocation_window"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbXSwiaXNzdWVkX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJsaXN0X3ZlcnNpb24iOjUsIm5leHRfdXBkYXRlIjoiMjAyNi0xMi0zMVQwMTowMDowMFoiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSJ9",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "azCA3L6xFLPru0mWqNDLcO729amHS2r/8Ex4R3iJSC+0eel5TQsH6MIqHj9350TdQOPxUHv5XvManzx9ebt+Dw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_revocation_issued_in_future_pure",
+      "description": "issued_at more than 120s in the future.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "revocation_issued_in_future"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbXSwiaXNzdWVkX2F0IjoiMjAyNi0xMi0zMFQxMjoxMDowMFoiLCJsaXN0X3ZlcnNpb24iOjUsIm5leHRfdXBkYXRlIjoiMjAyNi0xMi0zMVQxMDowMDowMFoiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSJ9",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "eDaC5u959WVvba497ol/vcKpXyot+NIKGqIwMc73JQ1ySYSwLcaNA8jqX0k/6cakejESMZUzXZFqsUznkxXmBg=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_revocation_revoked_at_after_issued_pure",
+      "description": "Entry revoked_at more than the 120s skew after issued_at.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_revoked_at"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbeyJraW5kIjoic2lnbmluZ19rZXkiLCJyZWFzb24iOiJrZXlfY29tcHJvbWlzZSIsInJldm9rZWRfYXQiOiIyMDI2LTEyLTMwVDA2OjAwOjAwWiIsInZhbHVlIjoiYmFkMWYzNDhkNzM3ZjdkOWRhZGZmZTk4NzE4ZWVlNzg1N2I1ZDE2YTFmZTJkN2M4YzIwNjRhZmFkOWNhZjIyNyJ9XSwiaXNzdWVkX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJsaXN0X3ZlcnNpb24iOjUsIm5leHRfdXBkYXRlIjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSJ9",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "YAgEf85P4Z8t2aC9ffZ1BKopKztzaekPInac5U+R0C0bFXSgwUieRvu6sc0tD+jbpNVuLm0LcwMCxG2V7ZSdBQ=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_revocation_signer_self_entry_pure",
+      "description": "Entry names the revocation signer itself.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "signer_self_entry"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbeyJraW5kIjoic2lnbmluZ19rZXkiLCJyZWFzb24iOiJrZXlfY29tcHJvbWlzZSIsInJldm9rZWRfYXQiOiIyMDI2LTEyLTI5VDAwOjAwOjAwWiIsInZhbHVlIjoiYTBjMTY4OTNmNDE2YzUyYjA1YWVhNTg3Yjk5ODM1NjJiMjJlNmY2ZjhmZGMyMDkyZjg1NTI3MDgxNzQ1Yjk4NyJ9XSwiaXNzdWVkX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJsaXN0X3ZlcnNpb24iOjUsIm5leHRfdXBkYXRlIjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSJ9",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "x6nY/O+B8j6U+aCIBSIXLA8lqiLirozLMfWN5jeaHPyA5jAKpuNgFuUYOk+B5juG9smKA0P1Z2fynezTvswLBw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_revocation_duplicate_entry_pure",
+      "description": "Duplicate revocation entries.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "duplicate_entry"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbeyJraW5kIjoic2lnbmluZ19rZXkiLCJyZWFzb24iOiJrZXlfY29tcHJvbWlzZSIsInJldm9rZWRfYXQiOiIyMDI2LTEyLTI5VDAwOjAwOjAwWiIsInZhbHVlIjoiYmFkMWYzNDhkNzM3ZjdkOWRhZGZmZTk4NzE4ZWVlNzg1N2I1ZDE2YTFmZTJkN2M4YzIwNjRhZmFkOWNhZjIyNyJ9LHsia2luZCI6InNpZ25pbmdfa2V5IiwicmVhc29uIjoia2V5X2NvbXByb21pc2UiLCJyZXZva2VkX2F0IjoiMjAyNi0xMi0yOVQwMDowMDowMFoiLCJ2YWx1ZSI6ImJhZDFmMzQ4ZDczN2Y3ZDlkYWRmZmU5ODcxOGVlZTc4NTdiNWQxNmExZmUyZDdjOGMyMDY0YWZhZDljYWYyMjcifV0sImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibGlzdF92ZXJzaW9uIjo1LCJuZXh0X3VwZGF0ZSI6IjIwMjYtMTItMzFUMDA6MDA6MDBaIiwicHJvdG9jb2xfdmVyc2lvbiI6IjEifQ==",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "+71jLcdcVyQS6btuvPej02TTN9CsJVkY+nBLl/QWCN9cd/0TXbFgnhX/afEvQXVa4vVd4wOyaoiQL7wEY8qMDw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_revocation_entries_unsorted_pure",
+      "description": "Entries out of (kind,value) ascending order.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "entries_unsorted"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbeyJraW5kIjoic2lnbmluZ19rZXkiLCJyZWFzb24iOiJrZXlfY29tcHJvbWlzZSIsInJldm9rZWRfYXQiOiIyMDI2LTEyLTI5VDAwOjAwOjAwWiIsInZhbHVlIjoiYmFkMWYzNDhkNzM3ZjdkOWRhZGZmZTk4NzE4ZWVlNzg1N2I1ZDE2YTFmZTJkN2M4YzIwNjRhZmFkOWNhZjIyNyJ9LHsia2luZCI6Im1hbmlmZXN0IiwicmVhc29uIjoia2V5X2NvbXByb21pc2UiLCJyZXZva2VkX2F0IjoiMjAyNi0xMi0yOVQwMDowMDowMFoiLCJ2YWx1ZSI6IjBjN2E1MjNhZTMyNTU5ZmVmZDc5OTQ1YTQxNzc1YTFlZjFhNTE1NTgyNDAwNWYwMjQ4OGVkZTQyNThjNzI2YzkifV0sImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibGlzdF92ZXJzaW9uIjo1LCJuZXh0X3VwZGF0ZSI6IjIwMjYtMTItMzFUMDA6MDA6MDBaIiwicHJvdG9jb2xfdmVyc2lvbiI6IjEifQ==",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "i2Cz6uCW8FpVL1Czw4Sx8rlj1sfWoKK5S0jpbg7d47eqJiE7WO1wV4+HwT5hi1WXRCpRca5wH9wKi1tCxmsjAg=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_entries_pure",
+      "description": "Entries is not an array.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_entries"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjoibm9uZSIsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibGlzdF92ZXJzaW9uIjo1LCJuZXh0X3VwZGF0ZSI6IjIwMjYtMTItMzFUMDA6MDA6MDBaIiwicHJvdG9jb2xfdmVyc2lvbiI6IjEifQ==",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "AWY4qCnG0U2onqz6mIBVYum2T13iPZqCZeoRw/MRFts/BOxu2GcT4cl/KXic6COxwM6GlBIWFG1waWi2rPooDA=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_kind_pure",
+      "description": "Entry kind outside its enum.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_kind"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbeyJraW5kIjoiY2VydGlmaWNhdGUiLCJyZWFzb24iOiJrZXlfY29tcHJvbWlzZSIsInJldm9rZWRfYXQiOiIyMDI2LTEyLTI5VDAwOjAwOjAwWiIsInZhbHVlIjoiYmFkMWYzNDhkNzM3ZjdkOWRhZGZmZTk4NzE4ZWVlNzg1N2I1ZDE2YTFmZTJkN2M4YzIwNjRhZmFkOWNhZjIyNyJ9XSwiaXNzdWVkX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJsaXN0X3ZlcnNpb24iOjUsIm5leHRfdXBkYXRlIjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSJ9",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "30GOjsc96T3Frg15BWPnjMMbtDYfI0KHUa04hsGGzE9p4fytsTVrQ/DBAXwgF1Z1m6gDriqOeDHkDNxUXYIwCg=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_value_pure",
+      "description": "Entry value is not hex64.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_value"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbeyJraW5kIjoic2lnbmluZ19rZXkiLCJyZWFzb24iOiJrZXlfY29tcHJvbWlzZSIsInJldm9rZWRfYXQiOiIyMDI2LTEyLTI5VDAwOjAwOjAwWiIsInZhbHVlIjoiWFlaIn1dLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTMwVDAwOjAwOjAwWiIsImxpc3RfdmVyc2lvbiI6NSwibmV4dF91cGRhdGUiOiIyMDI2LTEyLTMxVDAwOjAwOjAwWiIsInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "8dPDrmzAku52B+SkugDiEQSUW3hLog7ZkKNLrLXA/CX2x8FXk7Md4EDjsPRnxzgIhWR+MPhZdp/eFGMsGb6oDA=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_reason_pure",
+      "description": "Entry reason outside its enum.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_reason"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbeyJraW5kIjoic2lnbmluZ19rZXkiLCJyZWFzb24iOiJsb3N0IiwicmV2b2tlZF9hdCI6IjIwMjYtMTItMjlUMDA6MDA6MDBaIiwidmFsdWUiOiJiYWQxZjM0OGQ3MzdmN2Q5ZGFkZmZlOTg3MThlZWU3ODU3YjVkMTZhMWZlMmQ3YzhjMjA2NGFmYWQ5Y2FmMjI3In1dLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTMwVDAwOjAwOjAwWiIsImxpc3RfdmVyc2lvbiI6NSwibmV4dF91cGRhdGUiOiIyMDI2LTEyLTMxVDAwOjAwOjAwWiIsInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "1QyHWOghcPXyjghMcbw2SUN74t8ltB4fLPRE+EEx9vm1kSKt8YnouMASeFP7Mah6K69Zpf2yaOZBtgv2h/AbAw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_next_update_pure",
+      "description": "next_update is a date without time.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_next_update"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbXSwiaXNzdWVkX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJsaXN0X3ZlcnNpb24iOjUsIm5leHRfdXBkYXRlIjoiMjAyNi0xMi0zMSIsInByb3RvY29sX3ZlcnNpb24iOiIxIn0=",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "oLBamWEYKnQcKi0rAqSuiU63QgtfWT5DYOwKbI26QmZFPGFV5HumiQPOB/JYY7xGLUpe/GKfw8JuRJNqyp4yCQ=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_list_version_pure",
+      "description": "List version zero.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_list_version"
+      },
+      "context": {
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_revocation_payload_sha256": "b7064ab4932a06e1583670af56b44d3e2d064c5184be2c4df125c66f4b73cb3d",
+        "prior_revocation_version": 4,
+        "revocation_accepted_at": "2026-12-30T01:00:00Z"
+      },
+      "envelope": {
+        "payload": "eyJlbnRyaWVzIjpbXSwiaXNzdWVkX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJsaXN0X3ZlcnNpb24iOjAsIm5leHRfdXBkYXRlIjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSJ9",
+        "payloadType": "application/vnd.sealrun.deployment-revocation.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "g1qtkiDSw+yikrL4rbQT3db52UlwsXJtUqnqFQNHEo8Q5pwtRYR9e/w5GgoxjxPQBdvLdLKjNH32OdRqpuGBBA=="
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,500 @@
+{
+  "description": "Rollback-rescue v1 conformance vectors (design only; TEST-ONLY keys).",
+  "test_keys": [
+    {
+      "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+      "name": "deployment-root",
+      "public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+      "seed_label": "sealrun-test-only-deployment-root-v1"
+    },
+    {
+      "keyid": "1c9c32e3c600a4d5ef3d57a43a91c840e5d1a5f5cca8778c649c9c3288ca956f",
+      "name": "deployment-signing",
+      "public_key_base64": "u3nqGue2Cg1ZxodsTMyjoGBUDQRd7Gj1nIGqNQa1UXo=",
+      "seed_label": "sealrun-test-only-deployment-signing-v1"
+    },
+    {
+      "keyid": "bad1f348d737f7d9dadffe98718eee7857b5d16a1fe2d7c8c2064afad9caf227",
+      "name": "deployment-signing-revoked",
+      "public_key_base64": "YckCnee24KfIQUoSq3w+6AhQdPh9thkx7Nfu/wfuDog=",
+      "seed_label": "sealrun-test-only-deployment-signing-revoked-v1"
+    },
+    {
+      "keyid": "ce157ca5edaa585730c6d2f3e87812c2acfdac41ab0f7bf3479c4c57f31988ca",
+      "name": "deployment-unknown",
+      "public_key_base64": "mi0DjnzJNJeQb8GxdA+ATn6SrnicOkfqM69txdVQObQ=",
+      "seed_label": "sealrun-test-only-deployment-unknown-v1"
+    }
+  ],
+  "vectors": [
+    {
+      "name": "valid_rescue",
+      "description": "Valid root-signed rollback rescue for this machine.",
+      "kind": "valid",
+      "expected": {
+        "outcome": "accept"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibWFjaGluZSIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwNzMifSwibWFuaWZlc3Rfc2hhMjU2IjoiMDA3OGVmYzdlZDAxMzQzMzM4NzFmYjY5ZmY4MDU2MDc3NWUzOTc4MjY5ODVlNjA0NDhiN2Y4YzE0MTY3MTJjOSIsIm5vbmNlIjoiRnk2bmY4cFNrcFB6QUxsVGpjUkJ5Tkh6b2JiQ2FSbDZrMzBxOFMvK0oyVT0iLCJwcm9kdWN0X2lkIjoiZXhhbXBsZS1hZ2VudCIsInByb3RvY29sX3ZlcnNpb24iOiIxIiwidG9fdmVyc2lvbl9jb2RlIjoxMH0=",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "En65H6XFhxL/VtWdbnXU/NbDUSKkkCFKx2ZxY6S1KHBcAz31tkv03YmCHSuIMGZfTC6xQhy+5dyO4o4K2CMKCA=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_rescue_expiry_over_24h",
+      "description": "expires_at more than 24h after issued_at.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "rescue_expiry_over_24h"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMVQwMTowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibWFjaGluZSIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwNzMifSwibWFuaWZlc3Rfc2hhMjU2IjoiMDA3OGVmYzdlZDAxMzQzMzM4NzFmYjY5ZmY4MDU2MDc3NWUzOTc4MjY5ODVlNjA0NDhiN2Y4YzE0MTY3MTJjOSIsIm5vbmNlIjoiRnk2bmY4cFNrcFB6QUxsVGpjUkJ5Tkh6b2JiQ2FSbDZrMzBxOFMvK0oyVT0iLCJwcm9kdWN0X2lkIjoiZXhhbXBsZS1hZ2VudCIsInByb3RvY29sX3ZlcnNpb24iOiIxIiwidG9fdmVyc2lvbl9jb2RlIjoxMH0=",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "/GHlh+QtRHZhV6o1sV1oZBFrd1b1zabptX0B72X8P82neJ/IWlDxnbgs8JsoYQXF4iciC+tM9AkUrnNSUnUKBg=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_rescue_wildcard_scope",
+      "description": "Wildcard machine scope.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "rescue_wildcard_scope"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibWFjaGluZSIsIm1hY2hpbmVfaWQiOiIqIn0sIm1hbmlmZXN0X3NoYTI1NiI6IjAwNzhlZmM3ZWQwMTM0MzMzODcxZmI2OWZmODA1NjA3NzVlMzk3ODI2OTg1ZTYwNDQ4YjdmOGMxNDE2NzEyYzkiLCJub25jZSI6IkZ5Nm5mOHBTa3BQekFMbFRqY1JCeU5Iem9iYkNhUmw2azMwcThTLytKMlU9IiwicHJvZHVjdF9pZCI6ImV4YW1wbGUtYWdlbnQiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSIsInRvX3ZlcnNpb25fY29kZSI6MTB9",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "MN1Rzmx30LHdgENL2buiqGodO2dYSV17Qhx0J/UPZ1ub6cdr2toGDdeqPn1fR3ndMkasMWb1YdplF9Gf2NfoDA=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_rescue_not_root_signed",
+      "description": "Rescue signed by signing key, not deployment root.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "rescue_not_root_signed"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibWFjaGluZSIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwNzMifSwibWFuaWZlc3Rfc2hhMjU2IjoiMDA3OGVmYzdlZDAxMzQzMzM4NzFmYjY5ZmY4MDU2MDc3NWUzOTc4MjY5ODVlNjA0NDhiN2Y4YzE0MTY3MTJjOSIsIm5vbmNlIjoiRnk2bmY4cFNrcFB6QUxsVGpjUkJ5Tkh6b2JiQ2FSbDZrMzBxOFMvK0oyVT0iLCJwcm9kdWN0X2lkIjoiZXhhbXBsZS1hZ2VudCIsInByb3RvY29sX3ZlcnNpb24iOiIxIiwidG9fdmVyc2lvbl9jb2RlIjoxMH0=",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "1c9c32e3c600a4d5ef3d57a43a91c840e5d1a5f5cca8778c649c9c3288ca956f",
+            "sig": "lX6oTuX9WLr9P490qCeA+MQM9/oYQTiSWBkZ09zNNemsqBfOtM6vyTgr4cAJ8t+OB4Q+mWhrOnIiCGm2ZxlfBQ=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_rescue_replayed_nonce",
+      "description": "Nonce already consumed.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "rescue_replayed_nonce"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": [
+          "Fy6nf8pSkpPzALlTjcRByNHzobbCaRl6k30q8S/+J2U="
+        ]
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibWFjaGluZSIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwNzMifSwibWFuaWZlc3Rfc2hhMjU2IjoiMDA3OGVmYzdlZDAxMzQzMzM4NzFmYjY5ZmY4MDU2MDc3NWUzOTc4MjY5ODVlNjA0NDhiN2Y4YzE0MTY3MTJjOSIsIm5vbmNlIjoiRnk2bmY4cFNrcFB6QUxsVGpjUkJ5Tkh6b2JiQ2FSbDZrMzBxOFMvK0oyVT0iLCJwcm9kdWN0X2lkIjoiZXhhbXBsZS1hZ2VudCIsInByb3RvY29sX3ZlcnNpb24iOiIxIiwidG9fdmVyc2lvbl9jb2RlIjoxMH0=",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "En65H6XFhxL/VtWdbnXU/NbDUSKkkCFKx2ZxY6S1KHBcAz31tkv03YmCHSuIMGZfTC6xQhy+5dyO4o4K2CMKCA=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_rescue_wrong_machine",
+      "description": "Scope names another machine.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "rescue_wrong_machine"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibWFjaGluZSIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwOTkifSwibWFuaWZlc3Rfc2hhMjU2IjoiMDA3OGVmYzdlZDAxMzQzMzM4NzFmYjY5ZmY4MDU2MDc3NWUzOTc4MjY5ODVlNjA0NDhiN2Y4YzE0MTY3MTJjOSIsIm5vbmNlIjoiRnk2bmY4cFNrcFB6QUxsVGpjUkJ5Tkh6b2JiQ2FSbDZrMzBxOFMvK0oyVT0iLCJwcm9kdWN0X2lkIjoiZXhhbXBsZS1hZ2VudCIsInByb3RvY29sX3ZlcnNpb24iOiIxIiwidG9fdmVyc2lvbl9jb2RlIjoxMH0=",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "HHD1yKqOxLbHGY3ex9kcTtI/7dbcoe4gtU64XDZm0U/E1fKq2HFeK/lUZVEfPKHprxReZK+am4LNikeg6PTHAw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_rescue_bad_signature",
+      "description": "Rescue signature does not verify under pinned root.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "rescue_bad_signature"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibWFjaGluZSIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwNzMifSwibWFuaWZlc3Rfc2hhMjU2IjoiMDA3OGVmYzdlZDAxMzQzMzM4NzFmYjY5ZmY4MDU2MDc3NWUzOTc4MjY5ODVlNjA0NDhiN2Y4YzE0MTY3MTJjOSIsIm5vbmNlIjoiRnk2bmY4cFNrcFB6QUxsVGpjUkJ5Tkh6b2JiQ2FSbDZrMzBxOFMvK0oyVT0iLCJwcm9kdWN0X2lkIjoiZXhhbXBsZS1hZ2VudCIsInByb3RvY29sX3ZlcnNpb24iOiIxIiwidG9fdmVyc2lvbl9jb2RlIjoxMH0=",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "7X65H6XFhxL/VtWdbnXU/NbDUSKkkCFKx2ZxY6S1KHBcAz31tkv03YmCHSuIMGZfTC6xQhy+5dyO4o4K2CMKCA=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_rescue_version_order",
+      "description": "to_version_code is not below from_version_code.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "rescue_version_order"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibWFjaGluZSIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwNzMifSwibWFuaWZlc3Rfc2hhMjU2IjoiMDA3OGVmYzdlZDAxMzQzMzM4NzFmYjY5ZmY4MDU2MDc3NWUzOTc4MjY5ODVlNjA0NDhiN2Y4YzE0MTY3MTJjOSIsIm5vbmNlIjoiRnk2bmY4cFNrcFB6QUxsVGpjUkJ5Tkh6b2JiQ2FSbDZrMzBxOFMvK0oyVT0iLCJwcm9kdWN0X2lkIjoiZXhhbXBsZS1hZ2VudCIsInByb3RvY29sX3ZlcnNpb24iOiIxIiwidG9fdmVyc2lvbl9jb2RlIjoxMX0=",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "+mltuZVqArETvSlSn/GPRW+CIyM9oPH3gJv84yvdx9dfBgX7BZxamt5hvR9uKhATSU7+hzKOqIhN1+3Qv3FfAg=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_rescue_expiry_window",
+      "description": "expires_at not after issued_at.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "rescue_expiry_window"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibWFjaGluZSIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwNzMifSwibWFuaWZlc3Rfc2hhMjU2IjoiMDA3OGVmYzdlZDAxMzQzMzM4NzFmYjY5ZmY4MDU2MDc3NWUzOTc4MjY5ODVlNjA0NDhiN2Y4YzE0MTY3MTJjOSIsIm5vbmNlIjoiRnk2bmY4cFNrcFB6QUxsVGpjUkJ5Tkh6b2JiQ2FSbDZrMzBxOFMvK0oyVT0iLCJwcm9kdWN0X2lkIjoiZXhhbXBsZS1hZ2VudCIsInByb3RvY29sX3ZlcnNpb24iOiIxIiwidG9fdmVyc2lvbl9jb2RlIjoxMH0=",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "VrLSjJpW3P5xQKh82BEUtAMaY4cxQ/fN3MDWQiAxA2YRwJ9IArFFXPUhk0k/6LcOfljw4eggmJuWzEDnvYIXAg=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_rescue_expired",
+      "description": "Rescue already expired at now.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "rescue_expired"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMjlUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibWFjaGluZSIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwNzMifSwibWFuaWZlc3Rfc2hhMjU2IjoiMDA3OGVmYzdlZDAxMzQzMzM4NzFmYjY5ZmY4MDU2MDc3NWUzOTc4MjY5ODVlNjA0NDhiN2Y4YzE0MTY3MTJjOSIsIm5vbmNlIjoiRnk2bmY4cFNrcFB6QUxsVGpjUkJ5Tkh6b2JiQ2FSbDZrMzBxOFMvK0oyVT0iLCJwcm9kdWN0X2lkIjoiZXhhbXBsZS1hZ2VudCIsInByb3RvY29sX3ZlcnNpb24iOiIxIiwidG9fdmVyc2lvbl9jb2RlIjoxMH0=",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "ujM/goK9pamWNswCJk/e/EPKiiWevBnA+kJlt+ECcrMtDPJVxpIkqqBNyT2fxXO3DRHlQbcPXorp80FNCmmiDA=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_rescue_not_yet_valid",
+      "description": "Rescue issued_at is after now.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "rescue_not_yet_valid"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0wMS0wMVQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzFUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibWFjaGluZSIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwNzMifSwibWFuaWZlc3Rfc2hhMjU2IjoiMDA3OGVmYzdlZDAxMzQzMzM4NzFmYjY5ZmY4MDU2MDc3NWUzOTc4MjY5ODVlNjA0NDhiN2Y4YzE0MTY3MTJjOSIsIm5vbmNlIjoiRnk2bmY4cFNrcFB6QUxsVGpjUkJ5Tkh6b2JiQ2FSbDZrMzBxOFMvK0oyVT0iLCJwcm9kdWN0X2lkIjoiZXhhbXBsZS1hZ2VudCIsInByb3RvY29sX3ZlcnNpb24iOiIxIiwidG9fdmVyc2lvbl9jb2RlIjoxMH0=",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "kWpZqrdkFpjaRMQWfwGGft5VSRf8XwuHSC1CC2RJPVuH/21d9y/EKCjB2Z5/mbqhBS2DWGZhSeg4xOGvvg61Aw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_from_version_code",
+      "description": "from_version_code zero.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_from_version_code"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MCwiaXNzdWVkX2F0IjoiMjAyNi0xMi0zMFQwMDowMDowMFoiLCJtYWNoaW5lX3Njb3BlIjp7ImtpbmQiOiJtYWNoaW5lIiwibWFjaGluZV9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDA3MyJ9LCJtYW5pZmVzdF9zaGEyNTYiOiIwMDc4ZWZjN2VkMDEzNDMzMzg3MWZiNjlmZjgwNTYwNzc1ZTM5NzgyNjk4NWU2MDQ0OGI3ZjhjMTQxNjcxMmM5Iiwibm9uY2UiOiJGeTZuZjhwU2twUHpBTGxUamNSQnlOSHpvYmJDYVJsNmszMHE4Uy8rSjJVPSIsInByb2R1Y3RfaWQiOiJleGFtcGxlLWFnZW50IiwicHJvdG9jb2xfdmVyc2lvbiI6IjEiLCJ0b192ZXJzaW9uX2NvZGUiOjEwfQ==",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "uItAKxhrAyjg+v1SNBsN4wEgFFSAyPnS3+mWLaH9XhDjii+BKw+iui0Kbvbcisw/tzaRkgpXO/VjybQD1S2zCQ=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_to_version_code",
+      "description": "to_version_code zero.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_to_version_code"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibWFjaGluZSIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwNzMifSwibWFuaWZlc3Rfc2hhMjU2IjoiMDA3OGVmYzdlZDAxMzQzMzM4NzFmYjY5ZmY4MDU2MDc3NWUzOTc4MjY5ODVlNjA0NDhiN2Y4YzE0MTY3MTJjOSIsIm5vbmNlIjoiRnk2bmY4cFNrcFB6QUxsVGpjUkJ5Tkh6b2JiQ2FSbDZrMzBxOFMvK0oyVT0iLCJwcm9kdWN0X2lkIjoiZXhhbXBsZS1hZ2VudCIsInByb3RvY29sX3ZlcnNpb24iOiIxIiwidG9fdmVyc2lvbl9jb2RlIjowfQ==",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "W+FG2Q+oN05My1qT1l1lABzHE+YObNTCfpu0U7loqYnNg1e/XtgJlsmio4suO+uqjjb+RihHaC/gEtFQkrK1Bw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_manifest_sha256",
+      "description": "manifest_sha256 uppercase hex.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_manifest_sha256"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibWFjaGluZSIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwNzMifSwibWFuaWZlc3Rfc2hhMjU2IjoiQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQkFCQUJBQiIsIm5vbmNlIjoiRnk2bmY4cFNrcFB6QUxsVGpjUkJ5Tkh6b2JiQ2FSbDZrMzBxOFMvK0oyVT0iLCJwcm9kdWN0X2lkIjoiZXhhbXBsZS1hZ2VudCIsInByb3RvY29sX3ZlcnNpb24iOiIxIiwidG9fdmVyc2lvbl9jb2RlIjoxMH0=",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "mg+VYEQJ/DOe6tPCL0hmXpQe94rskISSb1NOURdP4DEC2eXOT3NseVpK4VBQCnAXQ+1n+lXNJjhgMbeRs6w1CQ=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_nonce",
+      "description": "Nonce is not canonical 32-byte base64.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_nonce"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibWFjaGluZSIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwNzMifSwibWFuaWZlc3Rfc2hhMjU2IjoiMDA3OGVmYzdlZDAxMzQzMzM4NzFmYjY5ZmY4MDU2MDc3NWUzOTc4MjY5ODVlNjA0NDhiN2Y4YzE0MTY3MTJjOSIsIm5vbmNlIjoiQUIiLCJwcm9kdWN0X2lkIjoiZXhhbXBsZS1hZ2VudCIsInByb3RvY29sX3ZlcnNpb24iOiIxIiwidG9fdmVyc2lvbl9jb2RlIjoxMH0=",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "NAVX7W3WrKj7dn4CxmSiLJEiUFvXCEnx304HIHxmKsbQTwOeqZrp82aplouoMP00Bfvz4sJBkNxqF9AhDn70Dg=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_machine_scope",
+      "description": "machine_scope is not an object.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_machine_scope"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6InRoaXMtbWFjaGluZSIsIm1hbmlmZXN0X3NoYTI1NiI6IjAwNzhlZmM3ZWQwMTM0MzMzODcxZmI2OWZmODA1NjA3NzVlMzk3ODI2OTg1ZTYwNDQ4YjdmOGMxNDE2NzEyYzkiLCJub25jZSI6IkZ5Nm5mOHBTa3BQekFMbFRqY1JCeU5Iem9iYkNhUmw2azMwcThTLytKMlU9IiwicHJvZHVjdF9pZCI6ImV4YW1wbGUtYWdlbnQiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSIsInRvX3ZlcnNpb25fY29kZSI6MTB9",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "J+bnI//m2KPBn/JqXZKqzYJbhO1Q0hih265To87WBuL6h8CzyghfQaQi9Gm+lFLTczW+eKOe4jvr6Vam+cxOBg=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_machine_id",
+      "description": "Scope machine_id is not a UUIDv4.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_machine_id"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibWFjaGluZSIsIm1hY2hpbmVfaWQiOiJub3QtYS11dWlkIn0sIm1hbmlmZXN0X3NoYTI1NiI6IjAwNzhlZmM3ZWQwMTM0MzMzODcxZmI2OWZmODA1NjA3NzVlMzk3ODI2OTg1ZTYwNDQ4YjdmOGMxNDE2NzEyYzkiLCJub25jZSI6IkZ5Nm5mOHBTa3BQekFMbFRqY1JCeU5Iem9iYkNhUmw2azMwcThTLytKMlU9IiwicHJvZHVjdF9pZCI6ImV4YW1wbGUtYWdlbnQiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSIsInRvX3ZlcnNpb25fY29kZSI6MTB9",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "qxijwEEpWmPZFyPVfLQYFsz1Wv+Cv/DIVUqbXms0O8cdXRLV0paZes/9k0kjopb9sszY78PdeGkZR64jsMYPAw=="
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_grammar_machine_ids",
+      "description": "Scope machine_ids list is empty.",
+      "kind": "invalid",
+      "expected": {
+        "outcome": "reject",
+        "rule": "grammar_machine_ids"
+      },
+      "context": {
+        "machine_id": "00000000-0000-4000-8000-000000000073",
+        "now": "2026-12-30T12:00:00Z",
+        "pinned_root_keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+        "pinned_root_public_key_base64": "XL/UcplyjBaZ9eXpvNu6CJ/I7uPBb9Kf3UowYcQe6y4=",
+        "prior_nonces": []
+      },
+      "envelope": {
+        "payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMVQwMDowMDowMFoiLCJmcm9tX3ZlcnNpb25fY29kZSI6MTEsImlzc3VlZF9hdCI6IjIwMjYtMTItMzBUMDA6MDA6MDBaIiwibWFjaGluZV9zY29wZSI6eyJraW5kIjoibGlzdCIsIm1hY2hpbmVfaWRzIjpbXX0sIm1hbmlmZXN0X3NoYTI1NiI6IjAwNzhlZmM3ZWQwMTM0MzMzODcxZmI2OWZmODA1NjA3NzVlMzk3ODI2OTg1ZTYwNDQ4YjdmOGMxNDE2NzEyYzkiLCJub25jZSI6IkZ5Nm5mOHBTa3BQekFMbFRqY1JCeU5Iem9iYkNhUmw2azMwcThTLytKMlU9IiwicHJvZHVjdF9pZCI6ImV4YW1wbGUtYWdlbnQiLCJwcm90b2NvbF92ZXJzaW9uIjoiMSIsInRvX3ZlcnNpb25fY29kZSI6MTB9",
+        "payloadType": "application/vnd.sealrun.rollback-rescue.v1+json",
+        "signatures": [
+          {
+            "keyid": "a0c16893f416c52b05aea587b9983562b22e6f6f8fdc2092f85527081745b987",
+            "sig": "T9xqpTGT4VHBH+gLX1v4OdXjE2GapPCcjBwR7Mje4KCcBf/W76xN5XcNrZAVhEw6rFAhhq0skcW/QiC+CeZzDw=="
+          }
+        ]
+      }
+    }
+  ]
+}

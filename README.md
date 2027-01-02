@@ -374,7 +374,7 @@ process never restarts a service itself.
 - [`spec/protocol/README.md`](spec/protocol/README.md) — protocol v1 specification: OpenAPI, JSON Schemas, conformance vectors and examples. Catalogue format: [`spec/catalogue/README.md`](spec/catalogue/README.md).
 - [Roadmap and detailed plan](docs/ROADMAP.md) — phases, objectives and acceptance criteria.
 - [Threat model](docs/THREAT_MODEL.md) — the security promise, attackers, assumptions and accepted residual powers.
-- Architecture Decision Records: [0001](docs/adr/0001-catalogue-authorisation-manifest.md) · [0002](docs/adr/0002-separate-trust-roots.md) · [0003](docs/adr/0003-privilege-model.md) · [0004](docs/adr/0004-v0-1-scope.md) · [0005](docs/adr/0005-apache-2-0-licence.md)
+- Architecture Decision Records: [0001](docs/adr/0001-catalogue-authorisation-manifest.md) · [0002](docs/adr/0002-separate-trust-roots.md) · [0003](docs/adr/0003-privilege-model.md) · [0004](docs/adr/0004-v0-1-scope.md) · [0005](docs/adr/0005-apache-2-0-licence.md) · [0006](docs/adr/0006-software-deployment-trust-model.md)
 - [Security policy](SECURITY.md) — how to report a vulnerability responsibly.
 
 ## Contributing
